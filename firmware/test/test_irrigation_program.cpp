@@ -24,6 +24,7 @@
 
 #include "greenhouse_logic.h"  // the fog force-off (F9, #1161) the device model's climate side uses
 #include "irrigation_program.h"
+#include "sntp_acquisition.h"
 
 #include <algorithm>
 #include <cmath>
@@ -222,6 +223,7 @@ struct Sim {
   uint16_t disabled_opened = 0;  // engine relays ON while their line is disabled (L03 has its own rule)
 
   void boot(bool power_on, const IrrProgram* prog) {
+    in.synced_local_day = 0;
     if (power_on) nvs.cache_has = false;  // the cache dies with the power
     nvs.cache = nvs.flash;
     nvs.cache_has = nvs.flash_has;
@@ -4286,7 +4288,213 @@ static void annual_watering_recovery() {
   CHECK(event_is(s.find_event(4, kL01), IrrOutcome::kCap, IrrReason::kCap), "daily cap ends the run explicitly");
 }
 
-int main() {
+#define EXPECT_CLAIM_LOG(actual, literal) CHECK(std::strcmp((actual), (literal)) == 0, "claim recovery log")
+
+static constexpr uint32_t kFutureDay0 = 1893481200u;  // 2030-01-01 00:00 MST
+static constexpr uint16_t kFutureDay = 21915;
+
+static void confirm_clock(Sim& s, bool completed = true) {
+  bool acquired = false;
+  uint32_t last_sync = 0;
+  if (record_sntp_acquisition(completed, s.clock_ok, s.ms, acquired, last_sync)) {
+    s.in.synced_local_day = irr_clock_from_epoch(s.epoch, s.offset).local_day;
+  }
+}
+
+// The old firmware ignores the reserved word. Exercise its actual claim-add
+// implementation against the new record, including its original CRC validation.
+static bool legacy_can_claim(IrrClaims c, uint16_t slot, uint16_t day) {
+  if (!irr_claims_valid(c)) return true;  // the old boot would discard a bad record
+  if (day > c.local_day) return true;
+  const uint16_t* ids = day == c.local_day ? c.today : c.prev;
+  const uint8_t count = day == c.local_day ? c.today_count : c.prev_count;
+  if (day != c.local_day && uint32_t(day) + 1u != c.local_day) return false;
+  for (uint8_t i = 0; i < count; ++i) if (ids[i] == slot) return false;
+  return count < kMaxSlots;
+}
+
+static void future_claim_clock_recovery() {
+  IrrProgram p = irr_rom_default();
+  add_slot(p, 10, kL01, 420, 60);
+  add_slot(p, 11, kL05, 1439, 60);  // its late window straddles midnight
+  Sim s;
+  s.epoch = kFutureDay0 + 420u * 60u - 5u;
+  s.boot(true, &p);
+  confirm_clock(s);
+  s.run_for(70);
+  CHECK(s.nvs.flash.local_day == kFutureDay && s.open_s[kL01] == 60, "a 2030 claim waters once");
+  s.epoch = at(419, 55);
+  // A sync of the wrong day is not evidence for the corrected day.
+  s.tick();
+  CHECK(s.eng.claims.recovery_cutoff == 0 && s.out.claim_recovery == 0, "old acquisition cannot repair a new day");
+  s.boot(false, &p);
+  confirm_clock(s, false);  // a retained-RTC callback is not a network sync
+  s.tick();
+  CHECK(s.eng.claims.local_day == kFutureDay && s.eng.claims.recovery_cutoff == 0,
+        "valid RTC without completed sync cannot drop claims");
+  s.clock_ok = false;
+  confirm_clock(s);
+  s.tick();
+  CHECK(s.eng.claims.recovery_cutoff == 0, "completed sync with invalid time cannot repair claims");
+  s.clock_ok = true;
+  confirm_clock(s);
+  s.tick();
+  CHECK(s.out.claim_recovery == 1 && s.nvs.flash.recovery_cutoff == kDayNum &&
+            s.nvs.flash.local_day == kFutureDay && irr_claims_valid(s.nvs.flash),
+        "the original cutoff is durable while the future day fences old firmware");
+  char log[160];
+  irr_format_claim_recovery(s.out.claim_recovery, s.out.claim_future_day, s.out.claim_cutoff, log, sizeof(log));
+  EXPECT_CLAIM_LOG(log, "claims_clock suppressed future_day=21915 suppressed_through=20759 resume_from=20760");
+  CHECK(!legacy_can_claim(s.nvs.flash, 10, kDayNum) && !legacy_can_claim(s.nvs.flash, 11, kDayNum),
+        "downgrading during suppression cannot replay either line");
+  CHECK(s.eng.pending[0].used == false, "correction discards pending occurrences");
+  const int saves = s.nvs.saves;
+  confirm_clock(s);
+  s.tick();
+  CHECK(s.nvs.saves == saves && s.out.claim_recovery == 0, "repeated sync does not rewrite or extend the cutoff");
+  for (bool power : {false, true}) {
+    s.boot(power, &p);
+    confirm_clock(s);
+    s.run_for(70);
+    CHECK(s.open_s[kL01] == 60 && s.nvs.flash.recovery_cutoff == kDayNum,
+          "soft and power resets cannot water the corrected day twice");
+  }
+  s.epoch = at(1439, 55);
+  s.tick();  // next midnight, but no completed sync of that day yet
+  CHECK(s.eng.claims.local_day == kFutureDay && s.relays == 0, "rollover also waits for confirmed time");
+  confirm_clock(s);
+  s.tick();
+  CHECK(s.out.claim_recovery == 2 && s.eng.claims.local_day == kDayNum + 1 && s.relays == 0,
+        "recovery suppresses yesterday's late slot and publishes the drop");
+  irr_format_claim_recovery(s.out.claim_recovery, s.out.claim_future_day, s.out.claim_cutoff, log, sizeof(log));
+  EXPECT_CLAIM_LOG(log, "claims_clock recovered future_day=21915 suppressed_through=20759 resume_from=20760");
+  CHECK(!legacy_can_claim(s.nvs.flash, 11, kDayNum), "downgrade after repair also fences the late slot");
+  s.epoch = at(419, 55) + 86400u;
+  s.tick();
+  CHECK(s.relays & irr_bit(kL01), "the first eligible next-day slot runs");
+  s.tick();
+  s.boot(false, &p);
+  s.run_for(100);
+  CHECK(s.open_s[kL01] == 120, "a soft reset resumes only the next-day remainder");
+  s.epoch = at(419, 55) + 86400u;  // same-day backwards correction
+  s.boot(true, &p);
+  confirm_clock(s);
+  s.run_for(100);
+  CHECK(s.open_s[kL01] == 120, "backwards correction and power-on do not repeat the next-day run");
+}
+
+static void claim_recovery_failures_and_safety() {
+  IrrProgram p = irr_rom_default();
+  add_slot(p, 10, kL01, 420, 60);
+  // Failed save and failed sync, both when fencing and when releasing the fence.
+  for (bool fail_save : {false, true}) {
+    Sim s;
+    s.epoch = kFutureDay0 + 420u * 60u - 5u;
+    s.boot(true, &p);
+    s.run_for(70);
+    s.epoch = at(420);
+    confirm_clock(s);
+    s.nvs.fail_save = fail_save;
+    s.nvs.fail_sync = !fail_save;
+    s.tick();
+    CHECK(s.eng.claims.recovery_cutoff == 0 && s.nvs.flash.recovery_cutoff == 0 &&
+              s.out.claim_recovery == 0 && s.open_s[kL01] == 60, "failed fence publishes nothing and opens nothing");
+    s.nvs.fail_save = s.nvs.fail_sync = false;
+    s.tick();
+    CHECK(s.eng.claims.recovery_cutoff == kDayNum, "fence persistence is retried");
+    s.epoch = at(420) + 86400u;
+    confirm_clock(s);
+    s.nvs.fail_save = fail_save;
+    s.nvs.fail_sync = !fail_save;
+    s.tick();
+    CHECK(s.eng.claims.local_day == kFutureDay && s.out.claim_recovery == 0 && s.relays == 0,
+          "failed release cannot start a scheduled run");
+    s.boot(true, &p);
+    s.nvs.fail_save = s.nvs.fail_sync = false;
+    s.tick();
+    CHECK(s.eng.claims.local_day == kFutureDay, "power-on needs fresh sync before release");
+    confirm_clock(s);
+    s.tick();
+    CHECK(s.eng.claims.recovery_cutoff == kDayNum && s.out.claim_recovery == 2 && (s.relays & irr_bit(kL01)),
+          "retry after reboot retains the original cutoff, then runs the next-day slot");
+  }
+  // A pending future occurrence must not roll the repaired journal forward again.
+  Sim pending;
+  pending.epoch = kFutureDay0 + 420u * 60u - 5u;
+  pending.boot(true, &p);
+  pending.in.safety_cool = true;
+  pending.tick();
+  CHECK(pending.eng.pending[0].used, "future occurrence is pending");
+  IrrClaims future = irr_claims_empty();
+  irr_claims_add(future, 99, kFutureDay);
+  irr_claims_seal(future);
+  pending.eng.claims = pending.nvs.flash = future;
+  pending.nvs.flash_has = true;
+  pending.epoch = at(420);
+  confirm_clock(pending);
+  pending.tick();
+  CHECK(!pending.eng.pending[0].used, "future pending entry is discarded when fenced");
+  pending.in.safety_cool = false;
+  pending.epoch += 86400u;
+  confirm_clock(pending);
+  pending.tick();
+  CHECK(pending.eng.claims.local_day == kDayNum + 1, "pending future day cannot re-poison recovery");
+  // History still covers the corrected day: no suppression or reset is needed.
+  Sim safe;
+  safe.epoch = at(419, 55);
+  safe.boot(true, &p);
+  irr_claims_add(safe.eng.claims, 99, kDayNum + 1);
+  confirm_clock(safe);
+  safe.tick();
+  CHECK(safe.out.claim_recovery == 0 && (safe.relays & irr_bit(kL01)), "one-day correction preserves known-safe slots");
+
+  Sim active;
+  active.epoch = kFutureDay0 + 420u * 60u - 5u;
+  active.boot(true, &p);
+  active.run_for(10);
+  active.epoch = at(420);
+  confirm_clock(active);
+  active.tick();
+  active.boot(false, &p);
+  confirm_clock(active);
+  active.run_for(70);
+  CHECK(active.open_s[kL01] == 60, "a corrected active clean run resumes only its remainder after restart");
+  CHECK(active.eng.claims.local_day == kFutureDay, "active-run completion does not release the day's fence");
+  CHECK(active.run_now(kL01, 60) == IrrRunResult::kStarted, "the schedule fence still permits manual watering");
+  active.tick();
+  active.stop(kAllLines);
+  CHECK(active.relays == 0 && active.eng.run.kind == IrrRunKind::kNone, "Stop closes a clean run while fenced");
+
+  // Recovery is schedule-only; Stop and restart-driven fertilizer flush still work.
+  IrrProgram fert = open_program();
+  add_slot(fert, 12, kL02, 420, 120, 1, 0, 0, 60);
+  Sim f;
+  f.epoch = kFutureDay0 + 420u * 60u - 5u;
+  f.boot(true, &fert);
+  f.tick();
+  CHECK(f.eng.claims.fert_stage == uint8_t(IrrStage::kFeed), "future feed journal is durable");
+  f.epoch = at(420);
+  confirm_clock(f);
+  f.tick();
+  CHECK(f.eng.claims.fert_stage == uint8_t(IrrStage::kFeed) && f.eng.claims.fert_day == kFutureDay,
+        "clock fencing preserves the fertilizer journal");
+  f.boot(true, &fert);
+  confirm_clock(f);
+  f.tick();
+  CHECK(f.eng.run.stage == IrrStage::kFlush && !(f.relays & irr_bit(kL03)), "power-on still recovers the clean flush");
+  f.stop(kAllLines);
+  f.run_for(70);
+  CHECK(!(f.relays & irr_bit(kL03)) && f.eng.claims.fert_stage == uint8_t(IrrStage::kNone),
+        "Stop preserves flush safety and never restarts the feed");
+}
+
+int main(int argc, char** argv) {
+  future_claim_clock_recovery();
+  claim_recovery_failures_and_safety();
+  if (argc == 2 && std::strcmp(argv[1], "--claims-clock") == 0) {
+    std::printf("claims_clock: %d checks, %d failed\n", checks_run, checks_failed);
+    return checks_failed == 0 ? 0 : 1;
+  }
   annual_watering_recovery();
   codes_match_python();
   sha256_known_answers();

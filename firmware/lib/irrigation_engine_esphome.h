@@ -66,6 +66,7 @@ struct IrrEspBindings {
 
 struct IrrEsp {
   bool ready = false;
+  uint16_t synced_local_day = 0;  // only a completed SNTP acquisition sets this, even before engine start
   IrrEspBindings b{};
   IrrEngine eng{};
   IrrOutputs out{};
@@ -224,16 +225,26 @@ inline void irr_esp_start(const IrrEspBindings& b) {
 // ── irrigation_engine.yaml: the 5 s tick and the four services ───────────────
 
 // The engine tick (F1). `clock_valid` false: nothing starts on schedule (irrigation §4.7).
+inline void irr_esp_time_synced(uint32_t epoch, int utc_offset_min) {
+  verdify_irr::irr_esp().synced_local_day = verdify_irr::irr_clock_from_epoch(epoch, utc_offset_min).local_day;
+}
+
 inline void irr_esp_tick(const verdify_irr::IrrEspBindings& b, bool clock_valid, uint32_t epoch, int utc_offset_min) {
   verdify_irr::IrrEsp& g = verdify_irr::irr_esp();
   verdify_irr::irr_esp_start(b);
   verdify_irr::IrrInputs in = g.climate;
   in.now_ms = esphome::millis();
   in.clock = clock_valid ? verdify_irr::irr_clock_from_epoch(epoch, utc_offset_min) : verdify_irr::irr_clock_invalid();
+  in.synced_local_day = g.synced_local_day;
   in.relay_on_mask = verdify_irr::detail::esp_relays_on(g);
   // The watchdog's back-offs and latches (D-IRP-19, #1161) from the RTC block.
   verdify_irr::irr_fault_masks(*g.eng.rtc, in.backoff_mask, in.latch_mask);
   verdify_irr::irr_tick(g.eng, in, g.out);
+  if (g.out.claim_recovery != 0) {
+    verdify_irr::irr_format_claim_recovery(g.out.claim_recovery, g.out.claim_future_day, g.out.claim_cutoff,
+                                          g.text, sizeof(g.text));
+    ESP_LOGW("irrig", "%s", g.text);
+  }
   // irr_state's f= tokens after the tick: a new local day has cleared the latches.
   verdify_irr::irr_fault_tokens(*g.eng.rtc, g.extras);
   verdify_irr::detail::esp_apply(g, 0);
