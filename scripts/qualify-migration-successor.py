@@ -1418,8 +1418,8 @@ def qualify(
         return result
     if literals != measured:
         raise QualificationError(
-            "the file's successor literals differ from the probe; set them (and the c0-migration-delivery.py and "
-            "bootstrap-six-runtime-roles.py registrations) to the measured digests, then run again"
+            "the file's successor literals differ from the probe; set them and those in "
+            "scripts/migration-register.json to the measured digests, then run again"
         )
     final = (
         armed_run(psql, plan["final"], expected_from, "final", recheck)

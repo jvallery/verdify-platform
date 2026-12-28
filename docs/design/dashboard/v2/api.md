@@ -444,7 +444,7 @@ runtime can reach.
 | `v_dashboard_gap_replay` | `gap_replay_quarters` | `boot`, `qseq`, `first_ts`, `last_ts`, `climate_rows`, `transition_rows`, `format_version`, `received_at` |
 
 It needs every delivery artefact a migration needs (the SQL file with predecessor and successor blocks pinning 319's
-seals, the entries in `scripts/c0-migration-delivery.py` and `scripts/bootstrap-six-runtime-roles.py`, the delivery
+seals, its entry in `scripts/migration-register.json`, the delivery
 test, the forward-only list, the qualification fixture SQL, a DB test that runs each new read as the dashboard duty)
 and a native qualification recorded from production.
 

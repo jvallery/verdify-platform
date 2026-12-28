@@ -9,6 +9,7 @@ import hashlib
 import importlib.util
 import itertools
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -22,9 +23,8 @@ SPEC = importlib.util.spec_from_file_location(
 )
 delivery = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(delivery)
-NAME = delivery.SUCCESSOR_249
-LOGINS = {"api": "verdify_api_runtime_login", "ingestor": "verdify_ingestor_runtime_login"}
-# The hook takes these five from the ledger alone, so their files are pinned here. Later ones: SUCCESSOR_NNN_SHA256.
+NAME = delivery.FILES[249]
+# The hook takes these five from the ledger alone, so their files are pinned here. Later ones: scripts/migration-register.json.
 BEFORE_255 = {
     "250-band-divergence-provenance.sql": "e3d015be232c12a14f7b4e90200dce357861099568f8a140f9f5a1a0deae7f2a",
     "251-experiment-v2-legacy-expired-recovery-terminalization.sql": "0740d10a6680f58e12245507bb37cb755e9b0fd9c63990d536eba1e27ecfd4eb",
@@ -83,7 +83,7 @@ def test_exact_249_stamp_is_required_on_replay():
         "source": "db/migrations",
         "filename": key[1],
         "seq": 249,
-        "sha256": delivery.SUCCESSOR_249_SHA256,
+        "sha256": delivery.SHA256[NAME],
         "stamp_method": "runner",
     }
     assert delivery.completed_resource_successor(files, rows, contract)
@@ -98,7 +98,7 @@ def test_post_249_prefix_accepts_pending_and_exact_ordered_stamps():
         "source": "db/migrations",
         "filename": "db/migrations/" + NAME,
         "seq": 249,
-        "sha256": delivery.SUCCESSOR_249_SHA256,
+        "sha256": delivery.SHA256[NAME],
         "stamp_method": "runner",
     }
     for number in range(250, 254):
@@ -185,7 +185,7 @@ def test_delivery_hands_off_only_after_exact_c0_and_249(tmp_path, monkeypatch):
         "source": "db/migrations",
         "filename": key_249[1],
         "seq": 249,
-        "sha256": delivery.SUCCESSOR_249_SHA256,
+        "sha256": delivery.SHA256[NAME],
         "stamp_method": "runner",
     }
     path = next((ROOT / "db/migrations").glob("250-*.sql"))
@@ -239,8 +239,8 @@ def test_post_apply_readback_excludes_exact_later_stamps_but_refuses_predecessor
     state = {
         "api": "changed-by-later-grant",
         "ingestor": "changed-by-later-grant",
-        "api_receipt": delivery.SUCCESSOR_249_DIGESTS["verdify_api_runtime_login"],
-        "ingestor_receipt": delivery.SUCCESSOR_249_DIGESTS["verdify_ingestor_runtime_login"],
+        "api_receipt": delivery.seals_after({NAME})["api"],
+        "ingestor_receipt": delivery.seals_after({NAME})["ingestor"],
         "receipt_count": 2,
         "column_update": True,
         "table_update": False,
@@ -278,12 +278,7 @@ def test_registered_successors_require_exact_order_bytes_and_seal_transitions():
     assert {name: sha for name, sha in files.items() if 250 <= int(name[:3]) <= 254} == BEFORE_255
     previous = {}
     for index, name in enumerate(names):
-        key = f"SUCCESSOR_{name[:3]}"
-        assert getattr(delivery, key) == name
-        current = {
-            **getattr(delivery, key + "_DIGESTS"),
-            "mcp": getattr(delivery, key + "_MCP_DIGEST", None),
-        }
+        current = {"mcp": None, **delivery.seals_after(names[: index + 1])}
         if index:
             prefix = names[: index + 1]
             with pytest.raises(delivery.DeliveryError, match="source drift"):
@@ -305,14 +300,25 @@ def test_registered_successors_require_exact_order_bytes_and_seal_transitions():
         delivery.reviewed_post_254([*names, "999-unregistered.sql"], files)
 
 
+def test_the_register_is_in_order_and_names_only_seals_that_move():
+    """One file for the runner and both role hooks. A seal written down again without a move hides a wrong digest."""
+    names = [entry["file"] for entry in delivery.REGISTER]
+    assert names == sorted(set(names)) and names[0] == NAME
+    before = {}
+    for entry in delivery.REGISTER:
+        assert set(entry) <= {"file", "sha256", "seals"} and set(entry.get("seals", {})) <= {"api", "ingestor", "mcp"}
+        for digest in (entry["sha256"], *entry.get("seals", {}).values()):
+            assert re.fullmatch("[0-9a-f]{64}", digest), entry["file"]
+        assert entry.get("seals") != {} and not before.items() & entry.get("seals", {}).items(), entry["file"]
+        before.update(entry.get("seals", {}))
+
+
 def registered():
     return sorted(name for name in delivery.inventory(ROOT / "db/migrations") if int(name[:3]) >= 254)
 
 
 def seals(name):
-    key = f"SUCCESSOR_{name[:3]}"
-    digests = getattr(delivery, key + "_DIGESTS")
-    return {**{duty: digests[login] for duty, login in LOGINS.items()}, "mcp": getattr(delivery, key + "_MCP_DIGEST")}
+    return delivery.seals_after([other for other in registered() if other <= name])
 
 
 def test_registered_migrations_run_in_one_transaction_and_hold_no_place_holder():
@@ -326,7 +332,7 @@ def test_registered_migrations_run_in_one_transaction_and_hold_no_place_holder()
         path = ROOT / "db/migrations" / name
         assert not safety.classify(path).self_committing, name
         assert "PENDING" not in path.read_text(), name
-        for digest in getattr(delivery, f"SUCCESSOR_{name[:3]}_DIGESTS").values():
+        for digest in seals(name).values():
             assert len(set(digest)) > 8, f"{name} still has a place holder for a seal"
 
 
@@ -394,7 +400,7 @@ def recorded_qualification(name, before):
     evidence = json.loads(record.read_text())
     assert evidence["final_migration_qualification_pending"] is False
     assert evidence["migration"] == name
-    assert evidence["exact_final_migration_sha256"] == getattr(delivery, f"SUCCESSOR_{name[:3]}_SHA256")
+    assert evidence["exact_final_migration_sha256"] == delivery.SHA256[name]
     assert evidence["qualified_successor"] == seals(name)
     assert evidence["before"] == evidence["after_rollback"]
     assert evidence.get("applied_first_seals", evidence["before"]) == seals(before)

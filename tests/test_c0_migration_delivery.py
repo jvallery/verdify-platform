@@ -46,7 +46,9 @@ def test_the_image_holds_what_the_delivery_loads(tmp_path):
     (tmp_path / "scripts").mkdir()
     (tmp_path / "db").mkdir()
     (tmp_path / "db/migrations").symlink_to(ROOT / "db/migrations")
-    for name in scripts:
+    register = "migration-register.json"
+    assert f"COPY scripts/{register} /scripts/{register}" in dockerfile
+    for name in (*scripts, register):
         shutil.copyfile(ROOT / "scripts" / name, tmp_path / "scripts" / name)
     command = [sys.executable, str(tmp_path / "scripts/c0-migration-delivery.py")]
     command += ["--migrations-dir", str(ROOT / "db/migrations")]

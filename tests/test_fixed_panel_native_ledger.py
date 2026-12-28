@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import os
 import sys
 from datetime import UTC, datetime, timedelta
@@ -191,9 +192,9 @@ def test_db_error_keeps_events_for_exact_retry(monkeypatch):
 def test_262_requires_exact_261_seal_and_keeps_257_publication_separate():
     source = ROOT / "db/migrations/262-fixed-panel-native-callback-ledger.sql"
     migration = source.read_text()
-    runner = (ROOT / "scripts/c0-migration-delivery.py").read_text()
-    assert f'SUCCESSOR_262_SHA256 = "{hashlib.sha256(source.read_bytes()).hexdigest()}"' in runner
-    assert "SUCCESSOR_262 in later" in runner
+    register = json.loads((ROOT / "scripts/migration-register.json").read_text())
+    [entry] = [entry for entry in register if entry["file"] == source.name]
+    assert entry["sha256"] == hashlib.sha256(source.read_bytes()).hexdigest()
     assert "159d67ec9e34ec386a9e8bda5d57fbaf76243c5ce1f11dd276927c9834d86896" in migration
     assert "__PIN_POST_262_INGESTOR_DIGEST__" not in migration
     assert "262 refuses unsealed post-261 ledger or ordinary boundary" in migration
