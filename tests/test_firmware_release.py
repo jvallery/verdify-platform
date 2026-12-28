@@ -97,8 +97,92 @@ def test_signed_private_copy_verifies_without_loading_device_transport(signed, t
     release.stage(tmp_path, SHA, expected, target)
     # Mutation after staging cannot change bytes used by the verified upload.
     (directory / "firmware.ota.bin").write_bytes(b"tampered after copy")
-    release.finish(target, SHA, expected, public, False)
+    release.finish(target, SHA, expected, public, False, tmp_path)
     assert json.loads(capsys.readouterr().out)["device_contact"] is False
+
+
+@pytest.mark.parametrize("marker", ["empty", "unreadable", "directory", "dangling-link"])
+def test_withdrawal_refuses_staging_and_already_staged_upload(signed, tmp_path, monkeypatch, marker):
+    directory, expected, public = signed
+    staged = tmp_path / "staged"
+    staged.mkdir()
+    release.stage(tmp_path, SHA, expected, staged)
+    flag = directory / "WITHDRAWN"
+    if marker == "directory":
+        flag.mkdir()
+    elif marker == "dangling-link":
+        flag.symlink_to(directory / "absent")
+    else:
+        flag.touch(mode=0o000 if marker == "unreadable" else 0o600)
+    # Even a caller that already staged the release must never load the transport.
+    monkeypatch.setitem(sys.modules, "esphome", None)
+    for flash in (False, True):
+        with pytest.raises(ValueError, match="is withdrawn \\(WITHDRAWN\\)"):
+            release.finish(staged, SHA, expected, public, flash, tmp_path)
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    with pytest.raises(ValueError, match="is withdrawn"):
+        release.stage(tmp_path, SHA, expected, empty)
+    assert list(empty.iterdir()) == []
+
+
+def test_withdrawal_during_signature_verification_stops_upload(signed, monkeypatch):
+    directory, expected, public = signed
+    verify = release.verify_signature
+
+    def withdraw_after_signature(*args):
+        verify(*args)
+        (directory / "WITHDRAWN").touch()
+
+    monkeypatch.setattr(release, "verify_signature", withdraw_after_signature)
+    monkeypatch.setitem(sys.modules, "esphome", None)
+    with pytest.raises(ValueError, match="is withdrawn"):
+        release.finish(directory, SHA, expected, public, True, directory.parent)
+
+
+@pytest.mark.parametrize("failure", ["missing-volume", "missing-release", "unreadable-directory", "io-error"])
+def test_unavailable_withdrawal_status_refuses_staged_upload(signed, tmp_path, monkeypatch, failure):
+    directory, expected, public = signed
+    staged = tmp_path / "staged"
+    staged.mkdir()
+    release.stage(tmp_path, SHA, expected, staged)
+    root = tmp_path
+    if failure == "missing-volume":
+        root = tmp_path / "absent"
+    elif failure == "missing-release":
+        root = tmp_path / "empty-volume"
+        root.mkdir()
+    else:
+        # Deterministic even when tests run as root; exercise the actual I/O failure boundary.
+        def unavailable(path):
+            assert path == directory
+            raise PermissionError("directory unreadable") if failure == "unreadable-directory" else OSError("I/O error")
+
+        monkeypatch.setattr(release.os, "scandir", unavailable)
+    monkeypatch.setitem(sys.modules, "esphome", None)
+    with pytest.raises(OSError):
+        release.finish(staged, SHA, expected, public, True, root)
+
+
+def test_eligibility_cli_refuses_withdrawal_and_allows_undo_without_device_contact(signed, monkeypatch, capsys):
+    directory, _, _ = signed
+    monkeypatch.setitem(sys.modules, "esphome", None)
+    monkeypatch.setattr(
+        sys, "argv", ["firmware_release.py", "check-release", "--root", str(directory.parent), "--revision", SHA]
+    )
+    marker = directory / "WITHDRAWN"
+    marker.write_text("private reason must not be printed")
+    assert release.main() == 64
+    captured = capsys.readouterr()
+    assert "is withdrawn" in captured.err
+    assert "private reason" not in captured.err + captured.out
+    marker.unlink()
+    assert release.main() == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "source_revision": SHA,
+        "withdrawn": False,
+        "device_contact": False,
+    }
 
 
 @pytest.mark.parametrize("change", ["binary", "manifest", "digest", "signature", "key", "source", "symlink"])
@@ -127,7 +211,7 @@ def test_tampering_and_wrong_identity_refuse_before_ota(signed, tmp_path, change
         binary.rename(tmp_path / "other")
         binary.symlink_to(tmp_path / "other")
     with pytest.raises(ValueError):
-        release.finish(directory, revision, expected, public, True)
+        release.finish(directory, revision, expected, public, True, tmp_path)
 
 
 @pytest.mark.parametrize(
@@ -378,10 +462,10 @@ def test_flash_refuses_without_the_controllers_address(signed, monkeypatch):
     monkeypatch.setenv("OTA_PASSWORD", "s3cret-value")
     monkeypatch.delenv("CONTROLLER_IP", raising=False)
     with pytest.raises(ValueError, match="CONTROLLER_IP absent"):
-        release.finish(directory, SHA, expected, public, True)
+        release.finish(directory, SHA, expected, public, True, directory.parent)
     assert called == []
     monkeypatch.setenv("CONTROLLER_IP", NETWORK["CONTROLLER_IP"])
-    release.finish(directory, SHA, expected, public, True)
+    release.finish(directory, SHA, expected, public, True, directory.parent)
     ((upload),) = called
     assert (upload["remote_host"], upload["remote_port"]) == (NETWORK["CONTROLLER_IP"], 3232)
     assert upload["filename"] == directory / "firmware.ota.bin"
@@ -398,6 +482,20 @@ def test_verify_job_has_no_ota_credential_and_is_selected_by_deny_egress():
     policy = next(d for d in docs if d["metadata"]["name"] == "firmware-verifier-deny-egress")
     assert policy["spec"]["podSelector"]["matchLabels"] == {"app.kubernetes.io/component": "firmware-artifact-verifier"}
     assert policy["spec"]["egress"] == []
+
+
+@pytest.mark.parametrize("action", ["verify", "flash"])
+def test_release_jobs_require_live_withdrawal_storage_including_rollback(action):
+    docs = list(yaml.safe_load_all((COMPONENT / "firmware-flasher.yaml").read_text()))
+    template = next(d for d in docs if d["kind"] == "CronJob")
+    mount = {"name": "artifacts", "mountPath": "/artifacts", "readOnly": True}
+    job = jobs.make_job(template, action, SHA, "b" * 64, "firmware-rollback-fixture")
+    pod = job["spec"]["template"]["spec"]
+    assert mount in pod["containers"][0]["volumeMounts"]
+    assert mount in pod["initContainers"][0]["volumeMounts"]
+    template["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]["volumeMounts"].remove(mount)
+    with pytest.raises(ValueError, match="sync release tooling"):
+        jobs.make_job(template, action, SHA, "b" * 64, "firmware-rollback-fixture")
 
 
 def test_build_job_binds_compiler_and_signer_to_same_reviewed_revision():
@@ -628,7 +726,7 @@ def test_verify_receipt_carries_the_elf_hash_the_c1_pin_needs(signed, tmp_path, 
     staged = tmp_path / "staged"
     staged.mkdir()
     release.stage(tmp_path, SHA, expected, staged)
-    release.finish(staged, SHA, expected, public, flash=False)
+    release.finish(staged, SHA, expected, public, flash=False, root=tmp_path)
     receipt = json.loads(capsys.readouterr().out)
     assert receipt["elf_sha256"] == release.sha256(directory / "firmware.elf")
 

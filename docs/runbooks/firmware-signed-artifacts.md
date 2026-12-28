@@ -77,6 +77,89 @@ OTA password, physical qualification and network-owner ACL acceptance remain
 separate requirements. This pipeline does not rotate credentials or promote a
 new last-good image automatically.
 
+## Withdraw a signed release
+
+The presence of `/artifacts/FULL_SHA/WITHDRAWN` withdraws exactly that release.
+The marker is separate from the signed manifest and binaries: do not edit or
+delete an artifact, signature, receipt or `last-good` pointer. Marker contents
+are neither interpreted nor printed. Any entry with that name, including an
+unreadable file, directory or dangling symlink, refuses the release.
+
+Staging refuses a withdrawn release. The final verifier/uploader also reads the
+live volume after verifying its private copy and immediately before loading the
+device transport, so withdrawal after staging still refuses upload. An absent
+or unreadable volume or release directory is an error, never permission to
+flash. Repair access before retrying, including for rollback. A readable release
+directory without the marker follows the existing signature and byte checks.
+
+Sync the release tools and flasher template together before first use. The Job
+generator refuses an older template without the final container's read-only
+artifact mount. Older generators using the updated template are protected by
+the runtime check too; a stale Job without that mount fails closed. Do not reuse
+an already-running Job to qualify this change.
+
+Before changing a marker, identify the full revision and version from the
+release manifest, check its consumers and rollback references, and confirm no
+build or flash Job is active. Finish or stop an active flash before withdrawal:
+the check cannot recall an upload already in progress. Coordinate marker writes
+with flash submission, including the small interval after the final check.
+
+Use a short-lived maintenance Job with the verifier's deny-egress label, no
+device settings or token, and only the artifacts volume made writable. This
+derives that Job from the existing inspection template:
+
+```sh
+python3 scripts/firmware-release-job.py inspect --name JOB_NAME | python3 -c '
+import json, sys
+p = json.load(sys.stdin)
+s = p["spec"]
+for v in s["volumes"]:
+    if v["name"] == "artifacts":
+        v["persistentVolumeClaim"]["readOnly"] = False
+for m in s["containers"][0]["volumeMounts"]:
+    if m["name"] == "artifacts":
+        m["readOnly"] = False
+print(json.dumps({"apiVersion": "batch/v1", "kind": "Job", "metadata": p["metadata"],
+    "spec": {"backoffLimit": 0, "activeDeadlineSeconds": 300, "ttlSecondsAfterFinished": 600,
+        "template": {"metadata": {"labels": p["metadata"]["labels"]}, "spec": s}}}))
+' | kubectl --context vallery -n verdify-prod create -f -
+```
+
+After its pod is Ready, use `kubectl exec job/JOB_NAME -- ...` to run the following
+Python with the selected full revision (not a version or abbreviated SHA).
+Record hashes of the release's files before and after the marker write; they
+must remain identical. The exclusive create refuses an existing marker:
+
+```python
+from pathlib import Path
+import sys
+sys.path.insert(0, "/release-tools")
+from firmware_release import release_directory
+directory = release_directory(Path("/artifacts"), "FULL_SHA")
+with (directory / "WITHDRAWN").open("x"):
+    pass
+```
+
+Prove refusal with the network-free eligibility command in that same Job:
+
+```sh
+kubectl --context vallery -n verdify-prod exec job/JOB_NAME -- \
+  python3 /release-tools/firmware_release.py check-release --revision FULL_SHA
+```
+
+It exits 64 with `is withdrawn (WITHDRAWN)`. An unmarked release exits 0 with
+`withdrawn: false` and `device_contact: false`. This checks eligibility only, not
+signatures or artifact bytes. A normal `verify` Job checks those as well and
+also refuses withdrawal, with no controller contact. Inspection and forensic
+reads remain possible for a withdrawn release.
+
+To undo, confirm the exact release again and remove only its marker with
+`(directory / "WITHDRAWN").unlink()` in the maintenance Job. Repeat eligibility
+and full `verify` checks for it and the intended rollback release. Removing the
+marker changes no signed bytes and makes the normal release path available
+again. Delete the maintenance Job by exact name after the checks so the volume
+is released. Keep the withdrawal reason and receipts in private operating notes.
+
 ## Signed flash procedure
 
 The procedure the engine release followed on 2026-11-03. `make firmware-deploy`,
