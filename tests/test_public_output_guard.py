@@ -1863,7 +1863,7 @@ def test_publish_and_rebuild_scripts_guard_one_same_filesystem_candidate_before_
     assert publish.index('"$PYTHON" "$GUARD" --root "$SOURCE_DIR"') < publish.index('"$BUILD_SCRIPT" ||')
     assert rebuild.count('"$PUBLIC_OUTPUT_GUARD"') == 1
     assert 'mktemp -d "$live_parent/.${live_name}.candidate.XXXXXXXX"' in rebuild
-    build = 'node ./quartz/bootstrap-cli.mjs build --output "$staging"'
+    build = 'node ./quartz/bootstrap-cli.mjs build --directory "$SITE_CONTENT" --output "$staging"'
     assert rebuild.index(build) < rebuild.index('"$PUBLIC_OUTPUT_GUARD"')
     assert rebuild.index('"$PUBLIC_OUTPUT_GUARD"') < rebuild.index('--promote-to "$LIVE_PUBLIC"')
     assert "candidate staging rsync" not in rebuild
@@ -1895,8 +1895,9 @@ def test_rebuild_promotion_is_complete_or_leaves_live_unchanged(tmp_path):
         node.write_text(
             """#!/usr/bin/env bash
 set -euo pipefail
-[[ $# == 4 && "$1" == ./quartz/bootstrap-cli.mjs && "$2" == build && "$3" == --output ]]
-output="$4"
+[[ $# == 6 && "$1" == ./quartz/bootstrap-cli.mjs && "$2" == build && "$3" == --directory && "$5" == --output ]]
+[[ "$4" == "$VERDIFY_SITE_CONTENT" ]]
+output="$6"
 mkdir -p "$output"
 printf 'new-index\n' > "$output/index.html"
 printf 'new-only\n' > "$output/new-only.html"
@@ -1921,6 +1922,7 @@ if [[ "${FIXTURE_REBUILD_FAILURE:-}" == 'generation' ]]; then exit 31; fi
                 "FIXTURE_REBUILD_FAILURE": failure_mode,
                 "VERDIFY_SCRIPT_ROOT": str(repo_root / "scripts"),
                 "VERDIFY_SITE_RUNTIME": str(runtime),
+                "VERDIFY_SITE_CONTENT": str(case / "content"),
                 "VERDIFY_SITE_PUBLIC": str(live),
                 "VERDIFY_PUBLIC_OUTPUT_GUARD": str(guard),
                 "VERDIFY_PUBLIC_OUTPUT_BUILD_REPORT": str(state / "report.json"),

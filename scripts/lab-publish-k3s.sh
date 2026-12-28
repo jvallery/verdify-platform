@@ -147,8 +147,8 @@ timeout --kill-after=10s "${GUARD_TIMEOUT}s" "$PYTHON" "$GUARD" --root "$SOURCE_
   --json-report "$STATE_DIR/public-output-source-report.json" || fail source_guard
 
 # Quartz builds beside the public tree of the last run. The output guard scans the result and puts it in its place.
-ln -sfn "$SOURCE_DIR" "$SITE_RUNTIME/content"
 export VERDIFY_SITE_RUNTIME="$SITE_RUNTIME"
+export VERDIFY_SITE_CONTENT="$SOURCE_DIR"
 export VERDIFY_SITE_PUBLIC="$PUBLIC_DIR"
 export VERDIFY_PUBLIC_OUTPUT_BUILD_REPORT="$STATE_DIR/public-output-build-report.json"
 timeout --kill-after=10s "${BUILD_TIMEOUT}s" "$BUILD_SCRIPT" || fail build_or_output_guard

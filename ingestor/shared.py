@@ -611,14 +611,3 @@ def writer_lease_held() -> bool:
         # A bug in the fence must FAIL SAFE: if we cannot determine lease state,
         # do NOT push (better a bounded zero-writer gap than a split-brain push).
         return False
-
-
-def writer_lease_strictly_held(minimum_remaining_s: float = 0.0) -> bool:
-    """Component actuation requires a real fence with a validity margin."""
-    lease = writer_lease
-    if lease is None:
-        return False
-    try:
-        return bool(lease.strictly_held(minimum_remaining_s))
-    except Exception:
-        return False

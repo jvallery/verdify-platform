@@ -5,7 +5,8 @@
 # Secret verdify-hydro-probe (keys device-id and local-key; values in
 # secrets/verdify-prod in jvallery/estate-platform, names in deploy/k8s/SECRETS.md) is OPTIONAL: while
 # it is absent the mount is empty, the task logs one "hydro key missing" line and
-# idles, and Home Assistant's hydro read carries on. The task re-reads the files
+# idles, and no hydroponic reading arrives: this meter is their only source, Home
+# Assistant's copy is not read. The task re-reads the files
 # every poll, so a sealed or resealed key applies without a restart.
 # VERDIFY_HYDRO_PROBE_TUYA_VERSION must equal the protocol version the meter
 # speaks; a mismatch logs tuya_err=914. The meter speaks 3.3: a live status()

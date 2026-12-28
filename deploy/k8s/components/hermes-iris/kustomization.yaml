@@ -5,10 +5,9 @@ kind: Component
 # overlays/prod via `components:` — NOT a base resource, so each overlay must
 # opt in explicitly. The image is the UPSTREAM nousresearch/hermes-agent @sha256
 # digest from compose (served from its zot custody copy, #1363), deliberately PRESERVED (the overlay images: transformer
-# only matches the verdify-* app names, so it is left byte-identical). State PVC +
-# the verdify-hermes Secret are provided out-of-band; this
-# component is INERT until the verdify-prod ArgoCD app + Longhorn storage
-# classes exist (laptop-root gate). See hermes-iris.yaml header.
+# only matches the verdify-* app names, so it is left byte-identical). LIVE in
+# verdify-prod: a change here changes the running daily reviewer. The verdify-hermes
+# Secret comes from outside this repository. See the header of hermes-iris.yaml.
 resources:
   - hermes-iris.yaml
   # #213 IaC Hermes profile (OpenAI GPT-5.6 Luna with xhigh reasoning), seeded onto the

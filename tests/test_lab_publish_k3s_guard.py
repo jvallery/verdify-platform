@@ -160,7 +160,7 @@ FAKE_BUILD = """#!/usr/bin/env bash
 set -euo pipefail
 if [[ "${FIXTURE_FAIL:-}" == build ]]; then exit 75; fi
 rm -rf "$VERDIFY_SITE_PUBLIC"
-cp -RL "$VERDIFY_SITE_RUNTIME/content" "$VERDIFY_SITE_PUBLIC"
+cp -RL "$VERDIFY_SITE_CONTENT" "$VERDIFY_SITE_PUBLIC"
 mv "$VERDIFY_SITE_PUBLIC/index.md" "$VERDIFY_SITE_PUBLIC/index.html"
 """
 

@@ -19,6 +19,7 @@ import gap_replay  # noqa: E402
 from verdify_schemas.gap_replay import (  # noqa: E402
     FLAG_CLOCK_TRUSTED,
     FLAG_LIVE,
+    FORMAT_PREFIX,
     REC_HUMIDITY_VALID,
     REC_INDOOR_VALID,
     REC_OUTDOOR_VALID,
@@ -30,7 +31,6 @@ from verdify_schemas.gap_replay import (  # noqa: E402
     QuarterHeader,
     Transition,
     TransitionLine,
-    format_gap_line,
     parse_gap_line,
 )
 
@@ -42,6 +42,23 @@ def _record(
     dt: int, seq: int, *, tin: int = 652, tdp: int = 481, tout: int = 312, flags: int = ALL_VALID
 ) -> ClimateRecord:
     return ClimateRecord(dt=dt, flags=flags, mode=2, tin=tin, tdp=tdp, tout=tout, relays=0b101, water=1234, seq=seq)
+
+
+def format_gap_line(model) -> str:
+    """The wire form of a model as the firmware, its only real writer, sends it."""
+    if isinstance(model, PassBegin):
+        fields = [model.boot, model.uptime_s, model.epoch_s, model.n]
+    elif isinstance(model, QuarterHeader):
+        fields = [model.boot, model.qseq, model.ver, model.flags, model.t0, model.off, model.n_clim, model.n_tr]
+    elif isinstance(model, ClimateLine):
+        groups = ["c=" + ",".join(str(v) for v in record.model_dump().values()) for record in model.records]
+        return " ".join([FORMAT_PREFIX, "C", str(model.qseq), *groups])
+    elif isinstance(model, TransitionLine):
+        groups = [",".join(str(v) for v in t.model_dump().values()) for t in model.transitions]
+        return " ".join([FORMAT_PREFIX, "T", str(model.qseq), *groups])
+    else:
+        fields = [model.boot, model.n, model.last_qseq]
+    return " ".join([FORMAT_PREFIX, model.kind, *(str(v) for v in fields)])
 
 
 # ── parser ───────────────────────────────────────────────────────────────────

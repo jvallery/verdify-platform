@@ -10,6 +10,7 @@
 set -euo pipefail
 
 SITE_RUNTIME=${VERDIFY_SITE_RUNTIME:?}
+SITE_CONTENT=${VERDIFY_SITE_CONTENT:?}
 LIVE_PUBLIC=${VERDIFY_SITE_PUBLIC:?}
 SCRIPT_ROOT=${VERDIFY_SCRIPT_ROOT:?}
 PYTHON=${PYTHON:-python3}
@@ -58,7 +59,7 @@ for attempt in 1 2; do
         discard_staging
     fi
     staging="$(mktemp -d "$live_parent/.${live_name}.candidate.XXXXXXXX")"
-    if node ./quartz/bootstrap-cli.mjs build --output "$staging" 2>&1 | tail -5; then
+    if node ./quartz/bootstrap-cli.mjs build --directory "$SITE_CONTENT" --output "$staging" 2>&1 | tail -5; then
         if [ -f "$staging/index.html" ]; then
             build_ok=true
             break

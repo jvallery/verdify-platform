@@ -75,7 +75,7 @@ def test_ordinary_push_queues_behind_an_active_transaction(monkeypatch):
             PolicyServiceCall("irr_program_commit", {}),
         ]
         txn = asyncio.create_task(push_policy_transaction(calls))
-        while not esp32_push.policy_transaction_active():
+        while not esp32_push._PUSH_LOCK.locked():  # the transaction owns the writer
             await asyncio.sleep(0.001)
         # A simulated concurrent ordinary request: it must queue, not splice.
         ordinary = asyncio.create_task(esp32_push.push_to_esp32([("mister_engage_kpa", 1.3, "number")]))

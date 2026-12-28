@@ -133,8 +133,10 @@ spec:
                 limits:
                   cpu: "1"
                   memory: 1Gi
+              # The job writes the pictures to /snap and nothing else; /tmp is for Python's libraries.
               securityContext:
                 allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
                 capabilities:
                   drop: ["ALL"]
                 runAsNonRoot: true
@@ -152,6 +154,8 @@ spec:
                   readOnly: true
                 - name: snap
                   mountPath: /snap
+                - name: tmp
+                  mountPath: /tmp
           volumes:
             - name: vsrc
               configMap:
@@ -166,4 +170,6 @@ spec:
                   - key: token
                     path: token
             - name: snap
+              emptyDir: {}
+            - name: tmp
               emptyDir: {}

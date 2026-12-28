@@ -61,10 +61,9 @@ spec:
       imagePullSecrets:
         - name: zot-origin-cluster-pull  # zot origin (ADR-0021)
       # HA-3.2 FENCE (#240): bind the dedicated SA whose Role grants the minimal
-      # Lease verbs (ingestor-rbac.yaml). The lease code is INERT until
-      # VERDIFY_WRITER_LEASE_ENABLED=1, so binding the SA ahead of the gated arm
-      # is safe and makes the arm a pure config flip. A pod with no projected SA
-      # token, or with the flag off, degrades to the pre-fence always-held no-op.
+      # Lease verbs (ingestor-rbac.yaml). The fence is live (configmap.yaml sets
+      # VERDIFY_WRITER_LEASE_ENABLED=1): with device writes on, a pod with no
+      # projected SA token, or with the flag off, refuses to start.
       serviceAccountName: verdify-ingestor
       # No node-class selector (node classes follow hardware, and node4/
       # node5 move from general to gpu). The prod overlay pins the writer to the

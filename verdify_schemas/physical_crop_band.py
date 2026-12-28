@@ -278,12 +278,3 @@ class RouteOnlyCropBandEvidence(BaseModel):
         ):
             raise ValueError("observational evidence needs a completed scoped diagnostic")
         return self
-
-
-def unpublished_physical_crop_band_evidence(day: date, greenhouse_id: str = "vallery") -> PhysicalCropBandEvidence:
-    """Fail closed until a separate authenticated producer and reader exist."""
-    return PhysicalCropBandEvidence(
-        day=day,
-        greenhouse_id=greenhouse_id,
-        unavailable_reason="publication_not_qualified",
-    )

@@ -131,6 +131,9 @@ spec:
             # The compile check's job image (ci/esphome-ci.Dockerfile, #1990), so a release compiles in the image
             # CI compiles in. Move it with that job image.
             image: registry.vallery.net/verdifyconsultancy/verdify-esphome-ci@sha256:2394457fee0e7261d71a3b66cade92f4d55f62a42c8ef1455f0687b2a2c411c0
+            # The root filesystem stays writable: the image keeps ESP-IDF under /opt/verdify-esp-idf and leaves that
+            # folder writable for the compile (ci/esphome-ci.Dockerfile), and an emptyDir there would hide the
+            # toolchain. Make it read-only only after a compile in this image has shown which paths it writes.
             securityContext:
               allowPrivilegeEscalation: false
               capabilities:

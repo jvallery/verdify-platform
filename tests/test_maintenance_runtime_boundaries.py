@@ -506,3 +506,16 @@ def test_the_contract_holds_the_sealed_state_and_every_check_of_the_refresh_duty
         assert check in contract
     for signature, (sha, definer) in module.FUNCTIONS.items():
         assert module.function_check(signature, sha, definer) in contract, signature
+
+
+def test_every_job_has_a_read_only_root_filesystem_or_a_stated_reason():
+    writable = set()
+    for item in rendered_objects():
+        if item["kind"] not in ("CronJob", "Job"):
+            continue
+        pod = item["spec"].get("jobTemplate", item)["spec"]["template"]["spec"]
+        for container in pod.get("initContainers", []) + pod["containers"]:
+            if (container.get("securityContext") or {}).get("readOnlyRootFilesystem") is not True:
+                writable.add((item["metadata"]["name"], container["name"]))
+    # The compile writes into the toolchain's own folder; the reason stands in firmware-builder.yaml.
+    assert writable == {("verdify-firmware-builder", "builder")}
