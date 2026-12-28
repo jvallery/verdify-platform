@@ -1112,5 +1112,4 @@ firmware".
 
 The first build was delivered as the VD work items, in this order: the L01 bridge; the reads (minutes by zone work on today's relay edges); the engine
 release (platform before the OTA, inert until `irr_program_id` appears); the clean lines, L01 first;
-then the fertilizer lines, L02 with L03, then L08 and L10 (L05 and L06 stay reserved). PRs that touch
-`verdify_schemas/**`, `ingestor/entity_map.py` or `mcp/server.py` name their restart (rule 7).
+then the fertilizer lines, L02 with L03, then L08 and L10 (L05 and L06 stay reserved).

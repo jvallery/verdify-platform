@@ -89,7 +89,7 @@ Service -> Secret -> key wiring as authored in `deploy/k8s/{base,components,over
 | `verdify-vision-cortex` | `api_key.txt` | Vision CronJob ([local vision](#verdify-local-vision-1021)) |
 | `verdify-planner-cortex` | `api_key.txt` | `verdify-greenhouse-brief` ([greenhouse snapshot](#greenhouse-snapshot-1346)) |
 | `verdify-contact-turnstile` | `VERDIFY_TURNSTILE_SECRET` | api ([public contact](#public-contact-verification-1008)) |
-| `verdify-firmware-ota` | `ota_password`; during a rotation also `ota_password_next` / `ota_password_previous` (#1009, `scripts/firmware-ota-password-rotate.sh`) | signed builder and flasher Jobs (`scripts/firmware-release-job.py --ota-key`), `make firmware-deploy` ESPHome OTA upload + `firmware-rollback.sh`; **device-affecting** (flash gate) |
+| `verdify-firmware-ota` | `ota_password`; during a rotation also `ota_password_next` / `ota_password_previous` (#1009, `scripts/firmware-ota-password-rotate.sh`) | signed builder and flasher Jobs (`scripts/firmware-release-job.py --ota-key`); **device-affecting** (flash gate) |
 | `verdify-firmware-wifi` | `wifi_ssid`, `wifi_password` | firmware-builder CronJob/Jobs `WIFI_SSID`/`WIFI_PASSWORD` (`secretKeyRef`, `components/firmware-builder`); compiled into the signed controller image |
 | `verdify-firmware-signing` | `cosign.key`, `password` | the build Pod's signer container only ([firmware signing](#firmware-artifact-signing-1009)) |
 | the runtime logins | `password` | [runtime database logins](#runtime-database-logins-643) |
@@ -227,7 +227,7 @@ cluster-admin.** The device writer (ingestor `replicas: 1` + the gated
 | Grafana datasource | its own runtime login, `verdify_grafana_runtime_login` (`verdify-grafana-runtime-db`), not the database owner | no | no | least-privilege |
 | Iris (Hermes) and named MCP agents | MCP bearer tokens; reads and its own review for Iris; reads, irrigation, planting and soil-target tools, alert states and operator switches for named agents | no climate write (the band, the drying cost limit and every climate setting are refused to an agent); the irrigation tools also decide which misters serve humidity control | no | least-privilege |
 | Agent kubeconfig (context `vallery`) | full **cluster-admin** | only if device egress is enabled (gated) | **yes** | the real admin surface: prefer a narrow namespaced RBAC `Role` (`get/list` + `pods/exec` scoped to `verdify-db-0`) over the admin kubeconfig |
-| `verdify-firmware-ota` / `ota_password` | flash the ESP32 through the signed Jobs or `make firmware-deploy` | **yes (flash)** | no | device-affecting: stays safety-checked; not held by CI |
+| `verdify-firmware-ota` / `ota_password` | flash the ESP32 through the signed Jobs | **yes (flash)** | no | device-affecting: stays safety-checked; not held by CI |
 
 The gated `argocd app sync` is run by an operator session outside CI.
 

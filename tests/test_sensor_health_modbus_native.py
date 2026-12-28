@@ -26,7 +26,9 @@ def run_sweep(tmp_path, messages, *, query_failure=False):
         + r"""
 import collections, json, os, re, sys
 query = sys.argv[-1]
-if "FROM esp32_logs" in query:
+if "log_age_s" in query:
+    print("600")
+elif "FROM esp32_logs" in query:
     if os.environ.get("FAIL_TIMEOUT_QUERY") == "1":
         sys.exit(1)
     predicate = re.search(r"message (~|ILIKE) '([^']+)'", query)

@@ -3,7 +3,7 @@
 # verdify-platform-ci set is verdify-ci-validate (ci/validate.Dockerfile:
 # python:3.13-bookworm plus PostgreSQL 16, so the containment fixture downloads
 # no PGDG packages), same dependency bootstrap, same gate: scripts/ci-local.sh with CI_BASE_REF set, so
-# the diff gates (rules 6 and 7, firmware replay diff) run. VALIDATE_PART (set
+# the diff gates (rule 6, firmware replay diff) run. VALIDATE_PART (set
 # per matrix job in .github/workflows/ci.yml) selects one parallel part (#1459);
 # the part `tests` is two of the gate's own parts side by side (ci/gha/side_by_side.py).
 . "$(dirname "$0")/lib.sh"

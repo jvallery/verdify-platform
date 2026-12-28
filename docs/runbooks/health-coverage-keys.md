@@ -12,7 +12,9 @@ Use `kube_cronjob_status_last_successful_time{namespace="NAMESPACE",cronjob="NAM
 
 ## Home Assistant inputs after VD-48
 
-Home Assistant keeps three reads, all in the ingestor's `ha_sensor_sync` task (every 300 s): the Lutron readback (`equipment_state.grow_light_main` and `grow_light_grow`, one row per poll), the YINMIK hydro probe (`climate.hydro_*`, until #1183) and the Frigate occupancy sensor (`system_state` occupancy rows with `occupancy_source = ha_sensor_sync`). The controller's own grow-light switches record `grow_light_main_intent` and `grow_light_grow_intent`.
+Home Assistant keeps two reads, both in the ingestor's `ha_sensor_sync` task (every 300 s): the Lutron readback (`equipment_state.grow_light_main` and `grow_light_grow`, one row per poll) and the Frigate occupancy sensor (`system_state` occupancy rows with `occupancy_source = ha_sensor_sync`). The controller's own grow-light switches record `grow_light_main_intent` and `grow_light_grow_intent`.
+
+The hydroponic readings (`climate.hydro_*`) do not come from Home Assistant: the ingestor's task `hydro_probe_sync` reads the YINMIK meter directly.
 
 Outdoor weather comes only from the ESP32 Tempest UDP listener over the native API (`climate.outdoor_temp_f` and the other `tempest_*` routes in `ingestor/entity_map.py`), so its freshness follows the 60 s climate flush. These HA-only columns stop updating and stay empty: `wind_speed_avg_mph`, `wind_direction_avg_deg`, `feels_like_f`, `wet_bulb_temp_f`, `vapor_pressure_inhg`, `air_density_kg_m3` and `precip_intensity_in_h`. The `sensor_registry` rows `climate.feels_like_f` and `climate.wet_bulb_temp_f` were still active at the change, so they read stale in `v_sensor_staleness` until they are deactivated.
 
