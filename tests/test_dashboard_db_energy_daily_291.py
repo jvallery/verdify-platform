@@ -15,8 +15,8 @@ import asyncpg
 from campaign_schema import OWNER
 
 ENTITIES = (
-    "sensor.shellyproem50_0123456789ab_energy_meter_0_power",
-    "sensor.shellyproem50_0123456789ab_energy_meter_1_power",
+    "sensor.shellyproem50_fixture_energy_meter_0_power",
+    "sensor.shellyproem50_fixture_energy_meter_1_power",
 )
 DAY = date(2026, 10, 25)  # America/Denver (MDT): 06:00Z to 06:00Z next day
 START = datetime(2026, 10, 25, 12, tzinfo=UTC)

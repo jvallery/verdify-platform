@@ -21,7 +21,7 @@ from verdify_services import reads
 
 DENVER = ZoneInfo("America/Denver")
 MODBUS = "shelly_modbus_source_v2"
-CHANNELS = [f"sensor.shellyproem50_0123456789ab_energy_meter_{channel}_power" for channel in (0, 1)]
+CHANNELS = [f"sensor.shellyproem50_fixture_energy_meter_{channel}_power" for channel in (0, 1)]
 BOOK = "SELECT * FROM public.fn_runtime_materialize_water_meter_events('vallery', $1)"
 
 

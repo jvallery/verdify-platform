@@ -1,11 +1,6 @@
 """#393 gate: check-solar-constants.py catches cross-surface solar-constant drift.
 
-Value-equality guard over the intentionally-triplicated Longmont site constants
-(lat 40.167 / lon -105.102 / zenith 90.833): verdify_schemas/solar.py (SSOT;
-ingestor/solar.py re-exports it since VD-37),
-firmware/lib/greenhouse_solar.h + the vendored twin copy, migration 186, and
-the dumped db/schema.sql fn_solar_* bodies. Mutation tests copy the real
-surfaces into a tmp tree so firmware/SQL sources are never modified in place.
+Mutation tests work on copies, leaving firmware and SQL sources intact.
 """
 
 from __future__ import annotations
@@ -22,8 +17,9 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SURFACE_RELS = [
     "verdify_schemas/solar.py",
     "firmware/lib/greenhouse_solar.h",
-    "db/migrations/186-noaa-solar-phase-parity.sql",
+    "db/migrations/356-coarser-site-constants.sql",
     "db/schema.sql",
+    "tests/fixtures/campaign-schema.sql",
 ]
 
 
@@ -68,7 +64,7 @@ def test_guard_passes_on_copied_tree(guard_tree):
 
 def test_firmware_latitude_drift_fails_naming_both_locations(guard_tree, capsys):
     guard, root = guard_tree
-    _mutate(root, "firmware/lib/greenhouse_solar.h", "40.167f", "40.168f")
+    _mutate(root, "firmware/lib/greenhouse_solar.h", "40.22f", "41.2f")
     assert guard.main([]) == 1
     err = capsys.readouterr().err
     assert "firmware/lib/greenhouse_solar.h" in err
@@ -80,13 +76,13 @@ def test_migration_longitude_drift_fails(guard_tree, capsys):
     guard, root = guard_tree
     _mutate(
         root,
-        "db/migrations/186-noaa-solar-phase-parity.sql",
-        "lon_deg double precision := -105.102;",
+        "db/migrations/356-coarser-site-constants.sql",
+        "lon_deg double precision := -105.08;",
         "lon_deg double precision := -105.2;",
     )
     assert guard.main([]) == 1
     err = capsys.readouterr().err
-    assert "db/migrations/186-noaa-solar-phase-parity.sql" in err
+    assert "db/migrations/356-coarser-site-constants.sql" in err
     assert "verdify_schemas/solar.py" in err
     assert "longitude" in err
 
@@ -97,14 +93,13 @@ def test_canonical_zenith_drift_fails_every_mirror(guard_tree, capsys):
     assert guard.main([]) == 1
     err = capsys.readouterr().err
     for rel in SURFACE_RELS[1:]:
-        if "greenhouse_solar.h" in rel or "186-noaa" in rel or rel == "db/schema.sql":
-            assert rel in err
+        assert rel in err
 
 
 def test_formatting_change_without_value_change_still_passes(guard_tree):
-    """Acceptance: value comparison, not string grep — 40.167f vs 40.1670f is no drift."""
+    """Numeric values can be formatted differently."""
     guard, root = guard_tree
-    _mutate(root, "firmware/lib/greenhouse_solar.h", "40.167f", "40.1670f")
+    _mutate(root, "firmware/lib/greenhouse_solar.h", "40.22f", "40.22")
     assert guard.main([]) == 0
 
 
@@ -113,7 +108,7 @@ def test_removed_constant_fails_instead_of_silently_passing(guard_tree, capsys):
     _mutate(
         root,
         "firmware/lib/greenhouse_solar.h",
-        "static constexpr float GH_LATITUDE_DEG  = 40.167f;",
+        "static constexpr float GH_LATITUDE_DEG  = 40.22f;",
         "// latitude now comes from NVS (hypothetical refactor)",
     )
     assert guard.main([]) == 1
@@ -127,3 +122,19 @@ def test_missing_surface_file_fails(guard_tree, capsys):
     (root / "db/schema.sql").unlink()
     assert guard.main([]) == 1
     assert "MISSING SURFACE" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("rel", SURFACE_RELS[2:])
+def test_trigger_drift_fails(guard_tree, capsys, rel):
+    guard, root = guard_tree
+    _mutate(root, rel, "lat CONSTANT DOUBLE PRECISION := 40.22;", "lat CONSTANT DOUBLE PRECISION := 41.2;")
+    assert guard.main([]) == 1
+    assert rel in capsys.readouterr().err
+
+
+def test_later_migration_drift_fails(guard_tree, capsys):
+    guard, root = guard_tree
+    path = root / "db/migrations/999-change.sql"
+    path.write_text("lon_deg double precision := -105.2;")
+    assert guard.main([]) == 1
+    assert path.name in capsys.readouterr().err

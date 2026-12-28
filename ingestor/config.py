@@ -6,9 +6,12 @@ sensible defaults where appropriate. No secrets have default values.
 """
 
 import os
+import re
 from pathlib import Path
 
 from dotenv import load_dotenv
+
+from verdify_schemas.solar import GREENHOUSE_LAT_DEG, GREENHOUSE_LON_DEG
 
 # Load .env files (ingestor-specific, then project-level)
 load_dotenv(Path(__file__).parent / ".env")
@@ -35,6 +38,16 @@ EXPECTED_FIRMWARE_VERSION_FILE = os.environ.get(
 # ── Home Assistant ────────────────────────────────────────────────
 HA_URL = os.environ.get("HA_URL", "")
 HA_TOKEN_FILE = os.environ.get("HA_TOKEN_FILE", "/mnt/agents/shared/credentials/ha_token.txt")
+
+
+def meter_identity() -> tuple[str, str] | tuple[None, None]:
+    """Both channels must describe the configured meter. A missing pair cannot qualify power."""
+    mac = os.getenv("VERDIFY_SHELLY_MAC", "")
+    prefix = os.getenv("VERDIFY_SHELLY_ENTITY_PREFIX", "")
+    if not re.fullmatch(r"[0-9a-fA-F]{12}", mac) or prefix != f"sensor.shellyproem50_{mac.lower()}_energy_meter":
+        return None, None
+    return mac.upper(), prefix
+
 
 # ── MQTT telemetry fan-out bus (#113 / #114) ──────────────────────
 # The ingestor no longer connects to the Home Assistant (HAOS) MQTT broker
@@ -80,8 +93,8 @@ SHADOW_MODE = os.environ.get("VERDIFY_SHADOW_MODE", "").strip().lower() in {"1",
 
 # ── Greenhouse ────────────────────────────────────────────────────
 GREENHOUSE_ID = os.environ.get("GREENHOUSE_ID", "vallery")
-LATITUDE = float(os.environ.get("LATITUDE", "40.1672"))
-LONGITUDE = float(os.environ.get("LONGITUDE", "-105.1019"))
+LATITUDE = GREENHOUSE_LAT_DEG
+LONGITUDE = GREENHOUSE_LON_DEG
 TIMEZONE = os.environ.get("TZ", "America/Denver")
 
 # ── Paths ─────────────────────────────────────────────────────────

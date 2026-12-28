@@ -197,6 +197,14 @@ WHERE e.greenhouse_id = 'vallery' AND e.slug = 'fan1';
 """
 
 
+@pytest.fixture(autouse=True)
+def historical_channels(monkeypatch):
+    # Migration 248 qualified only its original two entities by exact equality.
+    entities = tuple(re.findall(r"ch[01]_entity_id='([^']+)'", MIGRATION.read_text())[:2])
+    assert len(entities) == 2
+    monkeypatch.setattr(energy, "POWER_ENTITIES", entities)
+
+
 def raw(value, at, index=0):
     return {
         "entity_id": energy.POWER_ENTITIES[index],

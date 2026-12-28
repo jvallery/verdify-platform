@@ -185,6 +185,7 @@ LEDGER = (
     (353, "353-bounded-chart-views.sql", "3a58b4ef6e69545c4c354d0bc39b39aa6e43b5af0e494516131733b9c3f23699"),
     (354, "354-disease-risk-hours.sql", "f4c4396ece2d64d3791ff75d7cb71e22a1fe585cdbf138b10c01388b888f0d7f"),
     (355, "355-equipment-health-freshness.sql", "1cf40501125278290099e22401606a9ae17dad6a74cf5491a8b0e124ae21afab"),
+    (356, "356-coarser-site-constants.sql", "15f9689d887c813cfb6b038d8f3bf995b229d2e453b625598219353931b88b57"),
 )
 
 

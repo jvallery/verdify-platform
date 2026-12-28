@@ -19,12 +19,11 @@ from uuid import uuid4
 from verdify_schemas.telemetry import EnergySample
 
 try:
-    from shelly_energy import MAX_AGE_SECONDS, POWER_ENTITIES
+    from shelly_energy import EXPECTED_MAC, MAX_AGE_SECONDS, POWER_ENTITIES
 except ImportError:  # package imports for bounded unit tests
-    from .shelly_energy import MAX_AGE_SECONDS, POWER_ENTITIES
+    from .shelly_energy import EXPECTED_MAC, MAX_AGE_SECONDS, POWER_ENTITIES
 
 REVISION = "shelly_modbus_source_v2"
-EXPECTED_MAC = "AC15186DAAFC"
 MAX_CHANNEL_SKEW_SECONDS = 5
 # The meter stamps whole seconds, so with some jitter a fresh reading looks up to a second early (#2200).
 MAX_LEAD_SECONDS = 2

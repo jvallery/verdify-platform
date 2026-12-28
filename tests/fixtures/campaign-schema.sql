@@ -1,4 +1,4 @@
--- Campaign schema: db/migrations/355-equipment-health-freshness.sql 1cf40501125278290099e22401606a9ae17dad6a74cf5491a8b0e124ae21afab
+-- Campaign schema: db/migrations/356-coarser-site-constants.sql 15f9689d887c813cfb6b038d8f3bf995b229d2e453b625598219353931b88b57
 --
 -- PostgreSQL database dump
 --
@@ -115,8 +115,8 @@ CREATE FUNCTION public.compute_solar_position() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 DECLARE
-    lat CONSTANT DOUBLE PRECISION := 40.17;
-    lon CONSTANT DOUBLE PRECISION := -105.10;
+    lat CONSTANT DOUBLE PRECISION := 40.22;
+    lon CONSTANT DOUBLE PRECISION := -105.08;
     ts_utc TIMESTAMP WITH TIME ZONE;
     y INT; m INT; d INT; h DOUBLE PRECISION;
     A INT; B INT; JD DOUBLE PRECISION; JC DOUBLE PRECISION;
@@ -6228,8 +6228,8 @@ CREATE FUNCTION public.fn_solar_altitude(target_ts timestamp with time zone) RET
     LANGUAGE plpgsql IMMUTABLE
     AS $$
 DECLARE
-    lat_rad double precision := RADIANS(40.17);
-    lon_deg double precision := -105.10;
+    lat_rad double precision := RADIANS(40.22);
+    lon_deg double precision := -105.08;
     local_ts timestamp without time zone;
     utc_ts timestamp without time zone;
     local_date date;
@@ -6352,8 +6352,8 @@ CREATE FUNCTION public.fn_solar_sunrise_hour(target_ts timestamp with time zone)
     LANGUAGE plpgsql IMMUTABLE
     AS $$
 DECLARE
-    lat_rad double precision := RADIANS(40.17);
-    lon_deg double precision := -105.10;
+    lat_rad double precision := RADIANS(40.22);
+    lon_deg double precision := -105.08;
     zenith_rad double precision := RADIANS(90.833);
     local_ts timestamp without time zone;
     utc_ts timestamp without time zone;
@@ -6416,8 +6416,8 @@ CREATE FUNCTION public.fn_solar_sunset_hour(target_ts timestamp with time zone) 
     LANGUAGE plpgsql IMMUTABLE
     AS $$
 DECLARE
-    lat_rad double precision := RADIANS(40.17);
-    lon_deg double precision := -105.10;
+    lat_rad double precision := RADIANS(40.22);
+    lon_deg double precision := -105.08;
     zenith_rad double precision := RADIANS(90.833);
     local_ts timestamp without time zone;
     utc_ts timestamp without time zone;
