@@ -1,4 +1,4 @@
--- Campaign schema: db/migrations/358-partial-days-and-empty-scores.sql 3e6b3a86a2b8a2758db1e15fa355c9978fda2b3f21212ab29c4b5a4c3473fc36
+-- Campaign schema: db/migrations/358-partial-days-and-empty-scores.sql 2e8b968e939e3cba50db4d7306023daf1267273c98019c45f51ecea42c91bcb9
 --
 -- PostgreSQL database dump
 --
@@ -7718,9 +7718,16 @@ CREATE FUNCTION verdify_matview_refresh_runtime.fn_refresh_band_compliance() RET
                                                + interval '1 hour')
      ORDER BY missing.d DESC LIMIT 31)
   LOOP
-   PERFORM public.fn_band_compliance_store(v_day);
-   PERFORM public.fn_band_compliance_probe_store(v_day);
-   v_refreshed := v_refreshed + 1;
+   BEGIN
+    PERFORM public.fn_band_compliance_store(v_day);
+    PERFORM public.fn_band_compliance_probe_store(v_day);
+    v_refreshed := v_refreshed + 1;
+   EXCEPTION WHEN OTHERS THEN
+    -- Today and yesterday fail the job, so somebody sees it. An older day is tried again on every run, and must
+    -- not stop the days of today with it.
+    IF v_day >= v_today - 1 THEN RAISE; END IF;
+    RAISE WARNING 'band compliance % not stored: %', v_day, SQLERRM;
+   END;
   END LOOP;
   -- The probe backfill: days that have a house row but no probe rows, oldest first, at most 7 a run, from the
   -- first local day the band audit rows still cover fully. The house row of those days is not touched.

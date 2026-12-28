@@ -267,3 +267,39 @@ def test_a_day_that_was_graded_before_it_ended_is_graded_again(dsn):
             assert summary["temp_compliance_pct"] == whole["temp_in_band_pct"]
             assert run(fetch(dsn, probes, DAY))[0]["at"] == row["computed_at"]
             assert run(fetch(dsn, refresh, user=LOGIN))[0]["n"] == 2  # once is enough
+
+
+def test_an_old_day_that_fails_does_not_stop_today_and_a_failing_yesterday_does(dsn):
+    refresh = "SELECT verdify_matview_refresh_runtime.fn_refresh_band_compliance() AS n"
+    state = "SELECT date, computed_at FROM public.daily_band_compliance WHERE date = ANY($1::date[])"
+    today = datetime.now(DENVER).date()
+    yesterday, noon = today - timedelta(days=1), END - timedelta(hours=12)
+
+    async def refuse(day):
+        owner = await connect(dsn, OWNER)
+        try:
+            await owner.execute(
+                "CREATE OR REPLACE FUNCTION public.test_refuse_day() RETURNS trigger LANGUAGE plpgsql AS "
+                f"$$ BEGIN IF NEW.date = '{day}' THEN RAISE EXCEPTION 'refused by the test'; END IF; RETURN NEW; END $$; "
+                "CREATE OR REPLACE TRIGGER test_refuse_day BEFORE INSERT ON public.daily_band_compliance "
+                "FOR EACH ROW EXECUTE FUNCTION public.test_refuse_day()"
+            )
+        finally:
+            await owner.close()
+
+    while run(fetch(dsn, refresh, user=LOGIN))[0]["n"] > 2:
+        pass
+    run(fetch(dsn, "UPDATE public.daily_band_compliance SET computed_at = $2 WHERE date = $1", DAY, noon))
+    try:
+        run(refuse(DAY))
+        before = dict(run(fetch(dsn, state, [DAY, today])))
+        assert run(fetch(dsn, refresh, user=LOGIN))[0]["n"] == 2
+        after = dict(run(fetch(dsn, state, [DAY, today])))
+        assert after[today] > before[today] and after[DAY] == noon
+        run(refuse(yesterday))
+        with pytest.raises(asyncpg.exceptions.RaiseError, match="refused by the test"):
+            run(fetch(dsn, refresh, user=LOGIN))
+    finally:
+        run(fetch(dsn, "DROP TRIGGER test_refuse_day ON public.daily_band_compliance"))
+    assert run(fetch(dsn, refresh, user=LOGIN))[0]["n"] == 3
+    assert dict(run(fetch(dsn, state, [DAY])))[DAY] > noon

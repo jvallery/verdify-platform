@@ -4,6 +4,7 @@
 --    warns (314), kept its partial row for good. Both refreshes now also take a day whose row was stored earlier than
 --    one hour after the day ended. The hour leaves room for readings replayed just after midnight. A stored day moves
 --    its computed_at, so it is taken once; a day that fails keeps the old one and is tried again on the next run.
+--    In the band refresh such a day older than yesterday now only warns: it must not stop today's grade every time.
 --    The daily record looks back 32 days, as far as fn_daily_record_store accepts (342).
 -- 2. v_daily_kpi and v_planner_performance gave a day without a grade the score 0. The score is now NULL, like
 --    compliance_pct, and the averages in fn_planner_scorecard leave the day out. mv_daily_kpi follows on its next refresh.
@@ -56,9 +57,16 @@ CREATE OR REPLACE FUNCTION verdify_matview_refresh_runtime.fn_refresh_band_compl
                                                + interval '1 hour')
      ORDER BY missing.d DESC LIMIT 31)
   LOOP
-   PERFORM public.fn_band_compliance_store(v_day);
-   PERFORM public.fn_band_compliance_probe_store(v_day);
-   v_refreshed := v_refreshed + 1;
+   BEGIN
+    PERFORM public.fn_band_compliance_store(v_day);
+    PERFORM public.fn_band_compliance_probe_store(v_day);
+    v_refreshed := v_refreshed + 1;
+   EXCEPTION WHEN OTHERS THEN
+    -- Today and yesterday fail the job, so somebody sees it. An older day is tried again on every run, and must
+    -- not stop the days of today with it.
+    IF v_day >= v_today - 1 THEN RAISE; END IF;
+    RAISE WARNING 'band compliance % not stored: %', v_day, SQLERRM;
+   END;
   END LOOP;
   -- The probe backfill: days that have a house row but no probe rows, oldest first, at most 7 a run, from the
   -- first local day the band audit rows still cover fully. The house row of those days is not touched.
