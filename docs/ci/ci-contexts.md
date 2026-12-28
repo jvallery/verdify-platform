@@ -6,6 +6,12 @@ that changes `ci.yml` or the branch rule. Required contexts are written as the w
 `required_status_checks.checks` list, each bound to the GitHub Actions app (STD-CI-01), never
 through `POST .../contexts`; rolling back is writing the previous list back.
 
+The checks run on self-hosted runners through the estate-ci reusable workflows vendored in
+`.github/workflows/estate-*.yml` (jvallery/estate-ci is private, so this public repository calls its own copies).
+The dashboard e2e settings fixture is rendered at test time from `verdify_schemas/tunable_registry.py`
+(`scripts/gen-dashboard-settings-fixture.py`), so a registry change can change what the e2e specs see,
+and only the in-cluster browser job runs them.
+
 | Context | What it covers |
 |---|---|
 | `ci / trusted-precheck` | refuses fork pull requests and untrusted events |

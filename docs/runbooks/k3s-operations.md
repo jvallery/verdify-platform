@@ -27,6 +27,22 @@ the band-edge law and compiled constants, and the planner is a daily reviewer wi
 
 ---
 
+## Priority class mapping
+
+Every pod runs at one of the cluster's three ladder classes:
+
+- `estate-production`: `verdify-api`, `-mcp`, `-lab`, `-lab-cache-origin`, `-traefik`, `-grafana`, `-mqtt`,
+  `-ingestor`, `-setpoint-server`, `-operator-api`, the StatefulSet `verdify-db` and the CronJob `verdify-db-base-backup`.
+- `estate-app`: `verdify-db-exporter`, `-grafana-render-cache`, `-hermes-iris`, `-outbound`, the CronJobs
+  `verdify-db-backup` and `verdify-firmware-flasher`, and `verdify-dashboard-web`.
+- `estate-batch`: the descheduler and the other CronJobs.
+
+The unclassed workloads get theirs from `deploy/k8s/overlays/prod/ladder-priority.patch.yaml`.
+The old `verdify-*` classes were deleted by exact name after no pod named them (vp#1546).
+The disruption-budget, descheduler and single-replica rules remain in [AGENTS.md](../../AGENTS.md).
+
+---
+
 ## 2. The dev loop, runnable from any kubectl host
 
 - **Build, test, lint:**
