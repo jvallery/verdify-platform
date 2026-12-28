@@ -1,4 +1,4 @@
--- Campaign schema: db/migrations/359-compress-state-and-action-log.sql cc9090d95aa33989405f95863231643494f8325bdb303c505277d18f2f1381d7
+-- Campaign schema: db/migrations/359-compress-state-and-action-log.sql 2e7e92c71ec8552f3b6db334b88d97a19a3df51a20e9707569b8ea4bd4a80ba4
 --
 -- PostgreSQL database dump
 --

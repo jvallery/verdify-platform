@@ -29,7 +29,7 @@ INSERT INTO public.climate_action_log (ts, climate_action, priority_axis, temp_b
       FROM generate_series(0, 960) n;
 """
 JOBS = """
-SELECT hypertable_name::text, job_id, config ->> 'compress_after' AS after, next_start > now() AS later
+SELECT hypertable_name::text, job_id, config ->> 'compress_after' AS after, to_char(next_start AT TIME ZONE 'UTC', 'HH24:MI') AS at
   FROM timescaledb_information.jobs WHERE proc_name = 'policy_compression'
 """
 CHUNKS = """
@@ -66,7 +66,7 @@ async def exercise(dsn: str) -> dict:
         for job in jobs:
             await owner.execute(f"CALL public.run_job({job['job_id']})")
         result = {
-            "jobs": {(job["hypertable_name"], job["after"], job["later"]) for job in jobs},
+            "jobs": {(job["hypertable_name"], job["after"], job["at"]) for job in jobs},
             "chunks": {tuple(row) for row in await owner.fetch(CHUNKS)},
             "same": await stored(owner) == before,
             "refused": [],
@@ -113,7 +113,7 @@ def result(campaign_dsn):
 
 
 def test_old_chunks_are_compressed_and_no_row_changes(result):
-    assert result["jobs"] == {(table, "7 days", True) for table in TABLES}
+    assert result["jobs"] == {(table, "7 days", "05:00") for table in TABLES}
     assert result["chunks"] == {(table, True, False) for table in TABLES}
     assert result["same"]
 

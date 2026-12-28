@@ -6,7 +6,9 @@
 --    By default TimescaleDB would add bloom filters for its indexed columns, and the API's role may not execute their
 --    functions (338). The one range index named here replaces them. Never write timescaledb.sparse_index = '' instead:
 --    with it TimescaleDB 2.29.3 crashes the server when it plans a read with two equality conditions.
--- 3. The first run starts an hour after this migration, so that a release is checked before old chunks are rewritten.
+-- 3. The jobs run at 05:00 and 17:00 UTC, clear of the nightly dump, restore drill and base backup: a dump holds every
+--    chunk, and a job that waits for one would hold up the readers. The first run is the next day, or by hand (run_job)
+--    once the release is checked.
 -- The campaign schema has ordinary tables, so the statements act on hypertables only; the first block refuses a
 -- production database in which the two are none.
 -- Rollback: a later migration with remove_compression_policy, decompress_chunk for each compressed chunk and
@@ -53,10 +55,12 @@ BEGIN
     END IF;
 END $compress$;
 
-SELECT add_compression_policy('system_state', INTERVAL '7 days', initial_start => now() + INTERVAL '1 hour')
+SELECT add_compression_policy('system_state', INTERVAL '7 days',
+    initial_start => date_trunc('day', now(), 'UTC') + INTERVAL '29 hours')
  WHERE EXISTS (SELECT 1 FROM timescaledb_information.hypertables
                 WHERE hypertable_schema = 'public' AND hypertable_name = 'system_state');
-SELECT add_compression_policy('climate_action_log', INTERVAL '7 days', initial_start => now() + INTERVAL '1 hour')
+SELECT add_compression_policy('climate_action_log', INTERVAL '7 days',
+    initial_start => date_trunc('day', now(), 'UTC') + INTERVAL '29 hours')
  WHERE EXISTS (SELECT 1 FROM timescaledb_information.hypertables
                 WHERE hypertable_schema = 'public' AND hypertable_name = 'climate_action_log');
 
