@@ -39,6 +39,11 @@ def test_each_chip_is_named_with_a_relay_of_its_own():
     pairs = re.findall(r"send_again\(id\((\w+)\), id\((\w+)\)\)", SEND)
     assert [chip for chip, _ in pairs] == ["pcf_out_1", "pcf_out_2"]
     for chip, relay in pairs:
+        if relay == "west_wall_mister":
+            # The public switch now gates ON before forwarding to the GPIO.
+            wrapper = HARDWARE[HARDWARE.index(f"id: {relay}\n") :]
+            assert f"id({relay}_output).turn_off();" in wrapper
+            relay += "_output"
         block = HARDWARE[HARDWARE.index(f"id: {relay}\n") :]
         assert re.search(r"pcf8574: (\w+)", block).group(1) == chip
     assert re.search(r"id: pcf_out_1\n\s+address: 0x21\n\s+- id: pcf_out_2\n\s+address: 0x25\n", HARDWARE)

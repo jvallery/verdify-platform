@@ -22,7 +22,15 @@ def run(tmp_path, body):
 struct Relay {
     bool state = false;
     void turn_off() { state = false; }
+    void turn_on() { state = true; }
+    void publish_state(bool on) { state = on; }
 };
+struct Chip {
+    bool is_failed() { return false; }
+    bool status_has_warning() { return false; }
+};
+Chip pcf_out_1, pcf_out_2;
+int8_t relay_chips_down = 0;
 """
         + body
     )
@@ -36,15 +44,16 @@ def test_clean_relays_require_their_own_grant_and_a_closed_master(tmp_path):
     clean = {"wall_drips": 1, "center_mister": 4, "center_drips": 5, "south_wall_mister": 7, "west_wall_mister": 9}
     body = "int main() { Relay fertilizer_master_valve;\n"
     for name, line in clean.items():
-        action = by_id[name]["on_turn_on"][0]["lambda"]
+        action = by_id[name]["turn_on_action"][0]["lambda"]
         body += f"""
         {{
-            Relay {name};
+            Relay {name}, {name}_output;
             constexpr auto grant = verdify_irr::irr_bit(verdify_irr::kL{line:02});
             for (bool master : {{false, true}}) {{
                 fertilizer_master_valve.state = master;
                 for (uint16_t irr_grant_mask : {{uint16_t(0), uint16_t(~grant), grant}}) {{
-                    {name}.state = true;
+                    {name}.state = false;
+                    {name}_output.state = false;
                     [&]() {{
                         {action}
                     }}();

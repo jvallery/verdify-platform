@@ -427,14 +427,32 @@ switch:
     restore_mode: RESTORE_DEFAULT_OFF
 
   - platform: gpio
-    id: fog_rly
+    id: fog_output
     pin:
       pcf8574: pcf_out_2
       number: 6
       mode: OUTPUT
       inverted: true
     internal: true
-    restore_mode: RESTORE_DEFAULT_OFF
+    restore_mode: ALWAYS_OFF
+
+  - platform: template
+    id: fog_rly
+    internal: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - lambda: |-
+          const auto faults = verdify_irr::irr_relay_fault_mask(id(relay_chips_down),
+              id(pcf_out_1).is_failed() || id(pcf_out_1).status_has_warning(),
+              id(pcf_out_2).is_failed() || id(pcf_out_2).status_has_warning());
+          if (!verdify_irr::irr_clean_open_allowed(faults, id(fertilizer_master_valve).state)) return;
+          id(fog_output).turn_on();
+          if (id(pcf_out_2).is_failed() || id(pcf_out_2).status_has_warning()) id(fog_output).turn_off();
+          id(fog_rly).publish_state(id(fog_output).state);
+    turn_off_action:
+      - lambda: |-
+          id(fog_output).turn_off();
+          id(fog_rly).publish_state(false);
 
   - platform: gpio
     id: heat1_rly
@@ -457,16 +475,23 @@ switch:
     restore_mode: RESTORE_DEFAULT_OFF
 
   # --- Irrigation / mister relays (visible) -----
+  # Clean lines, fog and L03 use non-optimistic wrappers: GPIO on_turn_on runs
+  # AFTER the write. A refused ON must never reach the chip's cached image,
+  # which the recovery loop can resend through any relay on that chip.
   - platform: gpio
-    id: west_wall_mister
-    name: "Mister • West Wall"
+    id: west_wall_mister_output
+    internal: true
     pin:
       pcf8574: pcf_out_1
       number: 0
       mode: OUTPUT
       inverted: true
-    restore_mode: RESTORE_DEFAULT_OFF
-    on_turn_on:
+    restore_mode: ALWAYS_OFF
+  - platform: template
+    id: west_wall_mister
+    name: "Mister • West Wall"
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
       - lambda: |-
           // F5 (#1160): only the irrigation engine's grant opens L09.
           if(!(id(irr_grant_mask) & verdify_irr::irr_bit(verdify_irr::kL09))) {
@@ -474,12 +499,21 @@ switch:
             ESP_LOGE("irrig","Blocked ungranted west_wall_mister ON");
             return;
           }
-          // #1336: a clean line never runs with the fertilizer master valve open.
-          if(id(fertilizer_master_valve).state) {
+          const auto faults = verdify_irr::irr_relay_fault_mask(id(relay_chips_down),
+              id(pcf_out_1).is_failed() || id(pcf_out_1).status_has_warning(),
+              id(pcf_out_2).is_failed() || id(pcf_out_2).status_has_warning());
+          if (!verdify_irr::irr_clean_open_allowed(faults, id(fertilizer_master_valve).state)) {
             id(west_wall_mister).turn_off();
             ESP_LOGE("irrig","Blocked west_wall_mister ON while L03 is open (clean water never opens with the master)");
             return;
           }
+          id(west_wall_mister_output).turn_on();
+          if (id(pcf_out_1).is_failed() || id(pcf_out_1).status_has_warning()) id(west_wall_mister_output).turn_off();
+          id(west_wall_mister).publish_state(id(west_wall_mister_output).state);
+    turn_off_action:
+      - lambda: |-
+          id(west_wall_mister_output).turn_off();
+          id(west_wall_mister).publish_state(false);
 
     # ESPHome switch callbacks deduplicate identical states: this runs only
     # on an OFF transition (also conservatively at startup), not repeated OFF.
@@ -540,15 +574,19 @@ switch:
           }
 
   - platform: gpio
-    id: south_wall_mister
-    name: "Mister • South Wall"
+    id: south_wall_mister_output
+    internal: true
     pin:
       pcf8574: pcf_out_1
       number: 3
       mode: OUTPUT
       inverted: true
-    restore_mode: RESTORE_DEFAULT_OFF
-    on_turn_on:
+    restore_mode: ALWAYS_OFF
+  - platform: template
+    id: south_wall_mister
+    name: "Mister • South Wall"
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
       - lambda: |-
           // F5 (#1160): only the irrigation engine's grant opens L07.
           if(!(id(irr_grant_mask) & verdify_irr::irr_bit(verdify_irr::kL07))) {
@@ -556,12 +594,21 @@ switch:
             ESP_LOGE("irrig","Blocked ungranted south_wall_mister ON");
             return;
           }
-          // #1336: a clean line never runs with the fertilizer master valve open.
-          if(id(fertilizer_master_valve).state) {
+          const auto faults = verdify_irr::irr_relay_fault_mask(id(relay_chips_down),
+              id(pcf_out_1).is_failed() || id(pcf_out_1).status_has_warning(),
+              id(pcf_out_2).is_failed() || id(pcf_out_2).status_has_warning());
+          if (!verdify_irr::irr_clean_open_allowed(faults, id(fertilizer_master_valve).state)) {
             id(south_wall_mister).turn_off();
             ESP_LOGE("irrig","Blocked south_wall_mister ON while L03 is open (clean water never opens with the master)");
             return;
           }
+          id(south_wall_mister_output).turn_on();
+          if (id(pcf_out_1).is_failed() || id(pcf_out_1).status_has_warning()) id(south_wall_mister_output).turn_off();
+          id(south_wall_mister).publish_state(id(south_wall_mister_output).state);
+    turn_off_action:
+      - lambda: |-
+          id(south_wall_mister_output).turn_off();
+          id(south_wall_mister).publish_state(false);
 
     # ESPHome switch callbacks deduplicate identical states: this runs only
     # on an OFF transition (also conservatively at startup), not repeated OFF.
@@ -570,15 +617,19 @@ switch:
           id(last_off_south_ms) = millis();
 
   - platform: gpio
-    id: wall_drips
-    name: "Drip • Wall"
+    id: wall_drips_output
+    internal: true
     pin:
       pcf8574: pcf_out_1
       number: 4
       mode: OUTPUT
       inverted: true
-    restore_mode: RESTORE_DEFAULT_OFF
-    on_turn_on:
+    restore_mode: ALWAYS_OFF
+  - platform: template
+    id: wall_drips
+    name: "Drip • Wall"
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
       - lambda: |-
           // F5 (#1160): only the irrigation engine's grant opens L01.
           if(!(id(irr_grant_mask) & verdify_irr::irr_bit(verdify_irr::kL01))) {
@@ -586,23 +637,36 @@ switch:
             ESP_LOGE("irrig","Blocked ungranted wall_drips ON");
             return;
           }
-          // #1336: a clean line never runs with the fertilizer master valve open.
-          if(id(fertilizer_master_valve).state) {
+          const auto faults = verdify_irr::irr_relay_fault_mask(id(relay_chips_down),
+              id(pcf_out_1).is_failed() || id(pcf_out_1).status_has_warning(),
+              id(pcf_out_2).is_failed() || id(pcf_out_2).status_has_warning());
+          if (!verdify_irr::irr_clean_open_allowed(faults, id(fertilizer_master_valve).state)) {
             id(wall_drips).turn_off();
             ESP_LOGE("irrig","Blocked wall_drips ON while L03 is open (clean water never opens with the master)");
             return;
           }
+          id(wall_drips_output).turn_on();
+          if (id(pcf_out_1).is_failed() || id(pcf_out_1).status_has_warning()) id(wall_drips_output).turn_off();
+          id(wall_drips).publish_state(id(wall_drips_output).state);
+    turn_off_action:
+      - lambda: |-
+          id(wall_drips_output).turn_off();
+          id(wall_drips).publish_state(false);
 
   - platform: gpio
-    id: center_mister
-    name: "Mister • Center"
+    id: center_mister_output
+    internal: true
     pin:
       pcf8574: pcf_out_1
       number: 5
       mode: OUTPUT
       inverted: true
-    restore_mode: RESTORE_DEFAULT_OFF
-    on_turn_on:
+    restore_mode: ALWAYS_OFF
+  - platform: template
+    id: center_mister
+    name: "Mister • Center"
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
       - lambda: |-
           // F5 (#1160): only the irrigation engine's grant opens L04: a climate VPD pulse
           // through irr_vpd_grant(), or the engine's own window. SAF-5: never while L03 is open.
@@ -611,11 +675,21 @@ switch:
             ESP_LOGE("irrig","Blocked ungranted center_mister ON");
             return;
           }
-          if(id(fertilizer_master_valve).state) {
+          const auto faults = verdify_irr::irr_relay_fault_mask(id(relay_chips_down),
+              id(pcf_out_1).is_failed() || id(pcf_out_1).status_has_warning(),
+              id(pcf_out_2).is_failed() || id(pcf_out_2).status_has_warning());
+          if (!verdify_irr::irr_clean_open_allowed(faults, id(fertilizer_master_valve).state)) {
             id(center_mister).turn_off();
             ESP_LOGE("irrig","Blocked center_mister ON while L03 is open (SAF-5)");
             return;
           }
+          id(center_mister_output).turn_on();
+          if (id(pcf_out_1).is_failed() || id(pcf_out_1).status_has_warning()) id(center_mister_output).turn_off();
+          id(center_mister).publish_state(id(center_mister_output).state);
+    turn_off_action:
+      - lambda: |-
+          id(center_mister_output).turn_off();
+          id(center_mister).publish_state(false);
 
     # ESPHome switch callbacks deduplicate identical states: this runs only
     # on an OFF transition (also conservatively at startup), not repeated OFF.
@@ -650,15 +724,19 @@ switch:
           }
 
   - platform: gpio
-    id: center_drips
-    name: "Drip • Center"
+    id: center_drips_output
+    internal: true
     pin:
       pcf8574: pcf_out_1
       number: 7
       mode: OUTPUT
       inverted: true
-    restore_mode: RESTORE_DEFAULT_OFF
-    on_turn_on:
+    restore_mode: ALWAYS_OFF
+  - platform: template
+    id: center_drips
+    name: "Drip • Center"
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
       - lambda: |-
           // F5 (#1160): only the irrigation engine's grant opens L05.
           if(!(id(irr_grant_mask) & verdify_irr::irr_bit(verdify_irr::kL05))) {
@@ -666,12 +744,21 @@ switch:
             ESP_LOGE("irrig","Blocked ungranted center_drips ON");
             return;
           }
-          // #1336: a clean line never runs with the fertilizer master valve open.
-          if(id(fertilizer_master_valve).state) {
+          const auto faults = verdify_irr::irr_relay_fault_mask(id(relay_chips_down),
+              id(pcf_out_1).is_failed() || id(pcf_out_1).status_has_warning(),
+              id(pcf_out_2).is_failed() || id(pcf_out_2).status_has_warning());
+          if (!verdify_irr::irr_clean_open_allowed(faults, id(fertilizer_master_valve).state)) {
             id(center_drips).turn_off();
             ESP_LOGE("irrig","Blocked center_drips ON while L03 is open (clean water never opens with the master)");
             return;
           }
+          id(center_drips_output).turn_on();
+          if (id(pcf_out_1).is_failed() || id(pcf_out_1).status_has_warning()) id(center_drips_output).turn_off();
+          id(center_drips).publish_state(id(center_drips_output).state);
+    turn_off_action:
+      - lambda: |-
+          id(center_drips_output).turn_off();
+          id(center_drips).publish_state(false);
 
   - platform: gpio
     id: wall_drips_fertilized
@@ -700,15 +787,19 @@ switch:
           }
 
   - platform: gpio
-    id: fertilizer_master_valve
-    name: "Valve • Fert. Master"
+    id: fertilizer_master_output
+    internal: true
     pin:
       pcf8574: pcf_out_2
       number: 1
       mode: OUTPUT
       inverted: true
-    restore_mode: RESTORE_DEFAULT_OFF
-    on_turn_on:
+    restore_mode: ALWAYS_OFF
+  - platform: template
+    id: fertilizer_master_valve
+    name: "Valve • Fert. Master"
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
       - lambda: |-
           // F5 (#1160): the irrigation engine grants L03 only during a fertilizer run's feed
           // (with each feed pulse on L08 and L10); it opens with the feed relay, first.
@@ -720,12 +811,23 @@ switch:
           // #1336 (Jason, 2026-11-05): the master valve connects the fertilizer tank and forces
           // the flow through the feeder, so it opens only for a fertilized run, never while a
           // clean line or fog is open.
-          if(id(wall_drips).state || id(center_drips).state || id(center_mister).state ||
-             id(south_wall_mister).state || id(west_wall_mister).state || id(fog_rly)->state) {
+          const auto faults = verdify_irr::irr_relay_fault_mask(id(relay_chips_down),
+              id(pcf_out_1).is_failed() || id(pcf_out_1).status_has_warning(),
+              id(pcf_out_2).is_failed() || id(pcf_out_2).status_has_warning());
+          const bool clean_on = id(wall_drips).state || id(center_drips).state || id(center_mister).state ||
+              id(south_wall_mister).state || id(west_wall_mister).state || id(fog_rly).state;
+          if (!verdify_irr::irr_master_open_allowed(faults, clean_on)) {
             id(fertilizer_master_valve).turn_off();
             ESP_LOGE("irrig","Blocked fertilizer_master_valve ON while a clean line or fog is open");
             return;
           }
+          id(fertilizer_master_output).turn_on();
+          if (id(pcf_out_2).is_failed() || id(pcf_out_2).status_has_warning()) id(fertilizer_master_output).turn_off();
+          id(fertilizer_master_valve).publish_state(id(fertilizer_master_output).state);
+    turn_off_action:
+      - lambda: |-
+          id(fertilizer_master_output).turn_off();
+          id(fertilizer_master_valve).publish_state(false);
 
   # --- Grow lights (HA native service calls, no on-device HTTP client) ---
   # HA owns the Lutron bridge; firmware requests Lutron switch changes over the

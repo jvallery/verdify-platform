@@ -54,6 +54,8 @@ struct IrrEspBindings {
   esphome::text_sensor::TextSensor* state;
   esphome::text_sensor::TextSensor* events;
   uint16_t* grant_mask;                      // &id(irr_grant_mask)
+  esphome::Component* relay_chip[2];         // clean lines, then master/fog
+  int8_t* relay_chips_down;
   // Mirrors written from the RTC block, so their readers keep working.
   float* mister_water_today;                 // gallons
   uint32_t* runtime_mister_ms[kZoneCount];   // center, south, west
@@ -106,6 +108,14 @@ inline uint16_t esp_relays_on(const IrrEsp& g) {
   return on;
 }
 
+inline uint8_t esp_relay_faults(const IrrEsp& g) {
+  auto failed = [](esphome::Component* chip) {
+    return chip == nullptr || chip->is_failed() || chip->status_has_warning();
+  };
+  return irr_relay_fault_mask(g.b.relay_chips_down == nullptr ? -1 : *g.b.relay_chips_down,
+                             failed(g.b.relay_chip[0]), failed(g.b.relay_chip[1]));
+}
+
 // The counter mirrors (mister_water_today, runtime_mister_*_ms, runtime_*_drip_ms): the block
 // zeroes the daily counters on a new local day, so the mirrors need no midnight reset.
 inline void esp_mirror(IrrEsp& g) {
@@ -151,7 +161,7 @@ inline void esp_publish(IrrEsp& g) {
 inline void esp_apply(IrrEsp& g, uint16_t stop_scope) {
   static uint16_t unbound = 0;  // only before the bindings are set, when no relay can be granted
   uint16_t& grant = g.b.grant_mask != nullptr ? *g.b.grant_mask : unbound;
-  const IrrApply a = irr_apply_plan(grant, g.held, esp_relays_on(g), g.out, stop_scope);
+  IrrApply a = irr_apply_plan(grant, g.held, esp_relays_on(g), g.out, stop_scope);
   esp_publish(g);
   grant = a.grant_before;
   for (uint8_t pass = 0; pass < 2; ++pass) {  // L03 closes last
@@ -159,16 +169,41 @@ inline void esp_apply(IrrEsp& g, uint16_t stop_scope) {
       if ((a.turn_off & irr_bit(i)) && (i == kL03) == (pass == 1) && g.b.relay[i] != nullptr) g.b.relay[i]->turn_off();
     }
   }
+  // OFF may have failed in this very transition (prewet -> feed, feed -> flush).
+  // Re-sample before any ON; a GPIO switch's published OFF is only a command.
+  g.eng.in.relay_fault_mask = esp_relay_faults(g);
+  if (relay_fault_hold(g.eng, esphome::millis())) {
+    irr_refresh_outputs(g.eng, esphome::millis(), g.out);
+    a = irr_apply_plan(grant, g.held, esp_relays_on(g), g.out, stop_scope);
+    esp_publish(g);
+    grant = a.grant_before;
+    for (uint8_t pass = 0; pass < 2; ++pass) {
+      for (uint8_t i = 0; i < kLineCount; ++i) {
+        if ((a.turn_off & irr_bit(i)) && (i == kL03) == (pass == 1) && g.b.relay[i] != nullptr)
+          g.b.relay[i]->turn_off();
+      }
+    }
+  }
   for (uint8_t pass = 0; pass < 2; ++pass) {  // L03 opens first
     for (uint8_t i = 0; i < kLineCount; ++i) {
       if (!(a.turn_on & irr_bit(i)) || (i == kL03) != (pass == 0) || g.b.relay[i] == nullptr) continue;
       g.b.relay[i]->turn_on();
+      if (!g.b.relay[i]->state || esp_relay_faults(g) != 0) {
+        // A refused/failed ON must not consume a feed or flush. Remember any
+        // relays opened in this call so the resulting OFF plan closes them too.
+        g.held = uint16_t(g.held | g.out.relay_mask);
+        g.eng.in.relay_fault_mask = 3;
+        relay_fault_hold(g.eng, esphome::millis());
+        irr_refresh_outputs(g.eng, esphome::millis(), g.out);
+        esp_apply(g, stop_scope);
+        return;
+      }
       if (i == kL01 && g.b.cnt_drip_wall_today != nullptr) ++*g.b.cnt_drip_wall_today;
       if (i == kL05 && g.b.cnt_drip_center_today != nullptr) ++*g.b.cnt_drip_center_today;
     }
   }
   grant = a.grant_after;
-  g.held = uint16_t(g.out.relay_mask & kGrantableMask);
+  g.held = uint16_t(g.out.relay_mask & esp_relays_on(g) & kGrantableMask);
   esp_mirror(g);
 }
 
@@ -237,6 +272,7 @@ inline void irr_esp_tick(const verdify_irr::IrrEspBindings& b, bool clock_valid,
   in.clock = clock_valid ? verdify_irr::irr_clock_from_epoch(epoch, utc_offset_min) : verdify_irr::irr_clock_invalid();
   in.synced_local_day = g.synced_local_day;
   in.relay_on_mask = verdify_irr::detail::esp_relays_on(g);
+  in.relay_fault_mask = verdify_irr::detail::esp_relay_faults(g);
   // The watchdog's back-offs and latches (D-IRP-19, #1161) from the RTC block.
   verdify_irr::irr_fault_masks(*g.eng.rtc, in.backoff_mask, in.latch_mask);
   verdify_irr::irr_tick(g.eng, in, g.out);
@@ -323,6 +359,7 @@ inline void irr_esp_command(const std::string& cmd, int32_t line, int32_t on_s, 
     return;
   }
   const uint32_t now_ms = esphome::millis();
+  g.eng.in.relay_fault_mask = verdify_irr::detail::esp_relay_faults(g);
   switch (verdify_irr::irr_parse_cmd(cmd.c_str())) {
     case IrrCmd::kRun: {
       verdify_irr::IrrRunArgs a{};
