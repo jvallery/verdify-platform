@@ -313,7 +313,7 @@ test("the old paths redirect with their query to their v2 view, a log-filtered /
 });
 
 // ---------------------------------------------------------------------------------------------------- the words beside Stop
-for (const viewport of [SMALL_PHONE, PHONE, TABLET, { width: 900, height: 800 }, { width: 1361, height: 800 }, DESKTOP]) for (const path of ["/", "/water"]) {
+for (const viewport of [SMALL_PHONE, PHONE, TABLET, ...[861, 900, 1360, 1361].map((width) => ({ width, height: 800 })), DESKTOP]) for (const path of ["/", "/water"]) {
   test(`${path} · ${viewport.width} px: during a feed the words beside Stop all water cover nothing`, async ({ page, request }) => {
     await useFixture(request, "in-band");
     await page.setViewportSize(viewport);
@@ -327,7 +327,7 @@ for (const viewport of [SMALL_PHONE, PHONE, TABLET, { width: 900, height: 800 },
     const note = page.locator(".stop-all-note:visible");
     await expect(note).toHaveCount(1);
     await expectNoHorizontalScroll(page);
-    // Every corner of the words shows the words, inside the bar or row that holds them, and the button is free.
+    // The words are in the flow, inside the bar or row that holds them, and beside the button, not over it.
     const covered = await note.evaluate((element) => {
       const box = element.getBoundingClientRect();
       const holder = element.closest(".topbar-row, .page-tabs, .now-stop")!.getBoundingClientRect();

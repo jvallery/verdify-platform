@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-import { useQuery } from "@tanstack/react-query";
-import { useId } from "react";
+import { notifyManager, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useId, useSyncExternalStore } from "react";
 import type { IrrigationStatus, Now } from "../lib/operator-api";
 import { readKey } from "../lib/queries";
 import { OperatorOnly } from "../lib/session";
@@ -18,14 +18,21 @@ const feeds = (entry: { readonly cause?: string | null }) => entry.cause === "fe
 
 /**
  * True in the prewet or feed of a fertilizer run. API-02 knows only the valves that are open; API-IRR-01, where a screen
- * polls it, has the controller's run, also between two mist pulses. An answer older than a minute than API-02's is not
- * used: the screen that polled it is gone. Neither is asked for here.
+ * polls it, has the controller's run, also between two mist pulses. API-IRR-01 does not count when it is a minute older
+ * than API-02 (the screen that polled it is gone) or when a newer API-02 shows the flush. Both are read from the cache
+ * without an observer: one here, on every page, would keep an old API-IRR-01 answer alive, and Stop's result reads it.
  */
 function useFeeding(): boolean {
-  const now = useQuery<Now>({ queryKey: NOW_QUERY_KEY, enabled: false });
-  const water = useQuery<IrrigationStatus>({ queryKey: readKey("API-IRR-01"), enabled: false });
-  const current = water.dataUpdatedAt > now.dataUpdatedAt - 60_000;
-  return (now.data?.running.some(feeds) ?? false) || (current && (water.data?.active_runs.some(feeds) ?? false));
+  const client = useQueryClient();
+  const subscribe = useCallback((changed: () => void) => client.getQueryCache().subscribe(notifyManager.batchCalls(changed)), [client]);
+  return useSyncExternalStore(subscribe, () => {
+    const now = client.getQueryState<Now>(NOW_QUERY_KEY);
+    const water = client.getQueryState<IrrigationStatus>(readKey("API-IRR-01"));
+    if (now?.data?.running.some(feeds)) return true;
+    const age = (now?.dataUpdatedAt ?? 0) - (water?.dataUpdatedAt ?? 0);
+    if (age >= 60_000 || (age > 0 && now?.data?.running.some((entry) => entry.cause === "flush"))) return false;
+    return water?.data?.active_runs.some(feeds) ?? false;
+  }, () => false);
 }
 
 /**
