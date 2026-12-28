@@ -1,4 +1,4 @@
--- Campaign schema: db/migrations/355-equipment-health-freshness.sql 97deed85796aedd58ab98d2497fb59d6b2366f90122b48b07fa526ac6099ca1e
+-- Campaign schema: db/migrations/355-equipment-health-freshness.sql 1cf40501125278290099e22401606a9ae17dad6a74cf5491a8b0e124ae21afab
 --
 -- PostgreSQL database dump
 --
