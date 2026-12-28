@@ -247,7 +247,20 @@ def test_release_is_immutable(signed):
         release.write_manifest(directory.parent, SHA, "test-only", TOOLCHAIN)
 
 
-def archive(tmp_path, built, sources=()):
+def archive_environment(tmp_path):
+    return {
+        "PATH": os.environ["PATH"],
+        "HOME": str(tmp_path),
+        "REPO_ROOT": str(tmp_path / "repo"),
+        "BUILD_DIR": str(tmp_path / "build/greenhouse/build"),
+        "ARTIFACT_ROOT": str(tmp_path / "artifacts"),
+        "ARTIFACT_DIRECTORY_NAME": SHA,
+        "PYTHON": sys.executable,
+        **CREDENTIALS,
+    }
+
+
+def archive(tmp_path, built, sources=(), local_settings=False):
     """Run the archive script as the builder Job does, over a build directory that holds these files."""
     repo, build = tmp_path / "repo", tmp_path / "build/greenhouse/build"
     write_files(build, built)
@@ -271,18 +284,28 @@ def archive(tmp_path, built, sources=()):
     for name in sources:
         (repo / name).parent.mkdir(parents=True, exist_ok=True)
         (repo / name).write_text(name)
-    env = {
-        "PATH": os.environ["PATH"],
-        "HOME": str(tmp_path),
-        "REPO_ROOT": str(repo),
-        "BUILD_DIR": str(build),
-        "ARTIFACT_ROOT": str(tmp_path / "artifacts"),
-        "ARTIFACT_DIRECTORY_NAME": SHA,
-        **CREDENTIALS,
-    }
+    env = archive_environment(tmp_path)
     commit = ["-c", "user.name=test", "-c", "user.email=test@example.test", "commit", "-q", "--allow-empty", "-m", "x"]
     for args in (["init", "-q"], commit):
         subprocess.run(["git", *args], cwd=repo, env=env, check=True)
+    if local_settings:
+        settings = tmp_path / "local-settings.yaml"
+        settings.write_text(yaml.safe_dump({key: CREDENTIALS[name] for key, name in release.SECRET_KEYS.items()}))
+        esphome = tmp_path / "fake-esphome"
+        esphome.write_text(
+            '#!/bin/bash\n[[ "$*" == "compile firmware/greenhouse.yaml" ]] && test -L firmware/secrets.yaml\n'
+        )
+        esphome.chmod(0o755)
+        (repo / "firmware").mkdir(exist_ok=True)
+        env = {k: v for k, v in env.items() if k not in CREDENTIALS and k != "ARTIFACT_DIRECTORY_NAME"}
+        env.update(SECRETS_SRC=str(settings), ESPHOME_BIN=str(esphome))
+        wrapper = ["bash", str(ROOT / "scripts/firmware-esphome-worktree.sh")]
+        probe = subprocess.run([*wrapper, "--secrets-path"], cwd=repo, env=env, capture_output=True, text=True)
+        assert probe.returncode == 0 and probe.stdout == str(settings) + "\n"
+        assert not (repo / "firmware/secrets.yaml").exists()
+        compiled = subprocess.run([*wrapper, "compile"], cwd=repo, env=env, capture_output=True, text=True)
+        assert compiled.returncode == 0, compiled.stderr
+        assert not (repo / "firmware/secrets.yaml").exists()
     script = ["bash", str(ROOT / "scripts/archive-firmware-artifacts.sh"), "test-only"]
     return subprocess.run(script, cwd=repo, env=env, capture_output=True, text=True)
 
@@ -318,6 +341,44 @@ def test_a_release_keeps_the_sources_it_was_built_from(tmp_path):
 def test_a_build_without_the_full_image_is_not_archived(tmp_path):
     result = archive(tmp_path, FOUR)
     assert result.returncode == 1 and "firmware.factory.bin" in result.stderr
+    assert not (tmp_path / "artifacts").exists()
+
+
+def test_local_archive_resolves_settings_after_compile_wrapper_cleanup(tmp_path):
+    result = archive(tmp_path, FIVE, local_settings=True)
+    assert result.returncode == 0, result.stderr
+    directory = tmp_path / "artifacts/test-only"
+    assert (directory / release.GENERATED_MAIN_CPP).read_bytes() == release.OMITTED_MAIN_CPP
+    assert "local-settings.yaml" not in result.stdout + result.stderr
+
+
+def test_repeat_local_archive_refuses_before_changing_any_archived_bytes(tmp_path):
+    assert archive(tmp_path, FIVE, local_settings=True).returncode == 0
+    directory = tmp_path / "artifacts/test-only"
+    before = {p.relative_to(directory): p.read_bytes() for p in directory.rglob("*") if p.is_file()}
+    (tmp_path / "build/greenhouse/build/firmware.ota.bin").write_bytes(b"changed fixture")
+    env = archive_environment(tmp_path)
+    del env["ARTIFACT_DIRECTORY_NAME"]
+    command = ["bash", str(ROOT / "scripts/archive-firmware-artifacts.sh"), "test-only", "--promote-last-good"]
+    result = subprocess.run(command, env=env, capture_output=True, text=True)
+    assert result.returncode == 1 and "use a new version/source revision" in result.stderr
+    assert before == {p.relative_to(directory): p.read_bytes() for p in directory.rglob("*") if p.is_file()}
+    assert not (directory.parent / "last-good.ota.bin").exists()
+
+
+def test_missing_local_settings_refuse_before_copying(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    env = {k: v for k, v in archive_environment(tmp_path).items() if k not in CREDENTIALS}
+    env["SECRETS_SRC"] = str(tmp_path / "absent-settings")
+    for command in (
+        ["bash", str(ROOT / "scripts/firmware-esphome-worktree.sh"), "--secrets-path"],
+        ["bash", str(ROOT / "scripts/archive-firmware-artifacts.sh"), "test-only"],
+    ):
+        result = subprocess.run(command, cwd=repo, env=env, capture_output=True, text=True)
+        assert result.returncode != 0 and result.stdout == ""
+        assert "absent-settings" not in result.stderr
     assert not (tmp_path / "artifacts").exists()
 
 

@@ -22,6 +22,11 @@ if [[ -z "${ESPHOME_BIN:-}" ]]; then
     fi
 fi
 SECRETS_SRC="${SECRETS_SRC:-/srv/greenhouse/esphome/secrets.yaml}"
+if [[ "${1:-}" == "--secrets-path" ]]; then
+    [[ -f "$SECRETS_SRC" ]] || { echo "Build settings file is unavailable" >&2; exit 2; }
+    printf '%s\n' "$SECRETS_SRC"
+    exit 0
+fi
 CONFIG="firmware/greenhouse.yaml"
 SECRET_LINK="firmware/secrets.yaml"
 

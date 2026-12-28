@@ -82,12 +82,19 @@ Without `--submit` the helper creates nothing; add `--submit` to run the Job. Th
 both build containers. Archives use the full source revision as their directory
 name and cannot overwrite an existing directory. A failed partial archive stays
 preserved for diagnosis; do not remove or overwrite it to manufacture a receipt.
+Local version-named archives also refuse replacement. Retry a failed archive
+under a new version/source revision; use `make firmware-promote-last-good` to
+promote an existing accepted local archive without re-archiving it.
 
 The build Job takes its image and its script from the cluster and the firmware from
 the revision, and the two must fit. Sync production before you build the first
 revision with a changed builder. The change to ESPHome's native ESP-IDF toolchain
 (#2223) is one: the builder from before it cannot build a revision from after it, nor
 the other way round. A Job that does not fit fails before it archives or signs anything.
+The builder also checks the archive format before assembling settings or
+compiling: a source revision with an older archiver cannot make a new archive.
+This check applies only to builds; an existing signed release can still be
+verified or sent back through the recovery path.
 
 After a successful build, review `/artifacts/FULL_SHA/release.json` and record
 its SHA256. A verification-only Job exercises staging, signature and hash
@@ -283,6 +290,8 @@ older or newer running binary. A local `make firmware-archive-artifacts` copy ha
 manifest and cannot serve as a new-format parity candidate until signed through
 the release path. Its archive step still checks the build, using local build
 settings when they are absent from the environment, before updating last-good.
+It resolves the same `SECRETS_SRC` input as the compile wrapper, even after that
+wrapper has removed its temporary link. A missing input refuses before copying.
 
 | Output | Meaning | Action |
 |---|---|---|

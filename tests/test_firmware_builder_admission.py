@@ -79,8 +79,27 @@ def test_secrets_are_escaped_and_checked_before_the_archive_and_the_signature():
     compile_step = script.index("esphome -s fw_version")
     correction = script.index("components/api_batch_patch/patch.py")
     check = script.index("firmware_release.py check-credentials")
-    archive = script.index("scripts/archive-firmware-artifacts.sh")
+    archive = script.index('bash scripts/archive-firmware-artifacts.sh "${FW_VERSION}"')
     manifest = script.index("firmware_release.py manifest")
     assert write < compile_step < correction < check < archive < manifest
     assert '--main-cpp "${ESPHOME_DATA_DIR}/build/greenhouse/src/main.cpp"' in script
     assert '--binary "${BUILD_DIR}/firmware.ota.bin"' in script
+
+
+def test_archive_format_is_checked_before_a_build_but_not_for_recovery(tmp_path):
+    script = builder()["args"][0]
+    start = script.index('test "$(bash scripts/archive-firmware-artifacts.sh --format-version)"')
+    end = script.index("SHORT_SHA=", start)
+    assert end < script.index("firmware_release.py secrets-yaml")
+    gate = script[start:end]
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    archive = scripts / "archive-firmware-artifacts.sh"
+    root = MANIFEST.parents[4]
+    # The old archive admission rejects the leading dash before creating anything.
+    archive.write_text('[[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || exit 2\nexit 99\n')
+    assert subprocess.run(["bash", "-euc", gate], cwd=tmp_path, capture_output=True).returncode == 64
+    archive.write_text((root / "scripts/archive-firmware-artifacts.sh").read_text())
+    assert subprocess.run(["bash", "-euc", gate], cwd=tmp_path, capture_output=True).returncode == 0
+    for path in (MANIFEST.with_name("firmware-flasher.yaml"), root / "scripts/firmware-rollback.sh"):
+        assert "--format-version" not in path.read_text()

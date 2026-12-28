@@ -6,6 +6,11 @@
 
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# The deployed builder probes this before assembling settings or compiling.
+if [[ "${1:-}" == "--format-version" ]]; then
+    echo 2
+    exit 0
+fi
 
 usage() {
     echo "Usage: $0 FIRMWARE_VERSION [--promote-last-good]" >&2
@@ -34,6 +39,10 @@ done
 REPO_ROOT="${REPO_ROOT:-$(git rev-parse --show-toplevel)}"
 REPO_ROOT="$(cd "$REPO_ROOT" && pwd)"
 cd "$REPO_ROOT"
+PYTHON_BIN="${PYTHON:-python3}"
+if [[ -z "${PYTHON:-}" && -x "$REPO_ROOT/.venv/bin/python" ]]; then
+    PYTHON_BIN="$REPO_ROOT/.venv/bin/python"
+fi
 BUILD_DIR="${BUILD_DIR:-$REPO_ROOT/firmware/.esphome/build/greenhouse/build}"
 GENERATED_BUILD_DIR="$(dirname "$BUILD_DIR")"
 ESPHOME_DATA_ROOT="$(dirname "$(dirname "$GENERATED_BUILD_DIR")")"
@@ -44,6 +53,10 @@ if [[ -n "${ARTIFACT_DIRECTORY_NAME:-}" ]] && [[ ! "$ARCHIVE_NAME" =~ ^[0-9a-f]{
     exit 2
 fi
 DEST="$ARTIFACT_ROOT/$ARCHIVE_NAME"
+if [[ -e "$DEST" || -L "$DEST" ]]; then
+    echo "Refusing to overwrite an existing firmware archive; retain it for diagnosis and use a new version/source revision" >&2
+    exit 1
+fi
 PROVENANCE_DIR="$DEST/provenance"
 SOURCE_SNAPSHOT_DIR="$DEST/source-snapshot"
 GENERATED_SOURCE_DIR="$DEST/generated-src"
@@ -60,6 +73,14 @@ required=(
     firmware.factory.bin
 )
 
+# The local compile wrapper removes its temporary link when it exits. Resolve
+# its persistent input before copying anything, without logging the path.
+SETTINGS_ARGS=()
+if [[ -z "${WIFI_SSID:-}" || -z "${WIFI_PASSWORD:-}" || -z "${OTA_PASSWORD:-}" ]]; then
+    SECRETS_FILE="$(bash "$SCRIPT_DIR/firmware-esphome-worktree.sh" --secrets-path)"
+    SETTINGS_ARGS=(--secrets-file "$SECRETS_FILE")
+fi
+
 # ESPHome names these two after the device and the other three firmware.*.
 for f in bin map; do
     cp "$BUILD_DIR/greenhouse.$f" "$BUILD_DIR/firmware.$f"
@@ -71,12 +92,8 @@ for f in "${required[@]}"; do
     fi
 done
 
-if [[ -n "${ARTIFACT_DIRECTORY_NAME:-}" ]]; then
-    mkdir -p "$ARTIFACT_ROOT"
-    mkdir "$DEST" # An immutable source archive must never overwrite a prior build.
-else
-    mkdir -p "$DEST"
-fi
+mkdir -p "$ARTIFACT_ROOT"
+mkdir "$DEST" # Every archive is immutable, including a local version-named archive.
 for f in "${required[@]}"; do
     cp "$BUILD_DIR/$f" "$DEST/$f"
 done
@@ -142,9 +159,9 @@ done < "$PROVENANCE_DIR/untracked-source-files.z"
 
 # Never copy the generated main, even temporarily. The helper checks the build
 # before writing a fixed omission notice and the value-free binary locations.
-python3 "$SCRIPT_DIR/../deploy/k8s/components/firmware-builder/firmware_release.py" archive-source \
+"$PYTHON_BIN" "$SCRIPT_DIR/../deploy/k8s/components/firmware-builder/firmware_release.py" archive-source \
     --main-cpp "$GENERATED_BUILD_DIR/src/main.cpp" --binary "$BUILD_DIR/firmware.ota.bin" \
-    --output "$DEST" --secrets-file "$REPO_ROOT/firmware/secrets.yaml"
+    --output "$DEST" "${SETTINGS_ARGS[@]}"
 
 for generated_file in esphome.h esphome/core/version.h esphome/components/api/api_connection.h esphome/components/api/api_connection.cpp; do
     if [[ -f "$GENERATED_BUILD_DIR/src/$generated_file" ]]; then

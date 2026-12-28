@@ -217,6 +217,9 @@ spec:
                 || { echo "[builder] ${FW_REVISION} is not on main" >&2; exit 64; }
               git checkout --detach -q "${FW_REVISION}"
               test "$(git rev-parse HEAD)" = "${FW_REVISION}"
+              # Reject revisions with an older archive implementation before building.
+              test "$(bash scripts/archive-firmware-artifacts.sh --format-version)" = 2 \
+                || { echo "[builder] source archive format is incompatible with this template" >&2; exit 64; }
               SHORT_SHA="$(git rev-parse --short HEAD)"
               if [ -z "${FW_VERSION}" ]; then
                 FW_VERSION="$(date +%Y.%-m.%-d.%H%M).${SHORT_SHA}"
