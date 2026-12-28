@@ -16,7 +16,7 @@ MIGRATIONS = Path(__file__).resolve().parents[1] / "db/migrations"
 POLICY = r"(?:add|remove)_(?:compression|retention)_policy"
 CALL = re.compile(rf"^SELECT (?:public\.)?({POLICY}\('(?:public\.)?(\w+)'[^;]*\));", re.M)
 KEPT = ("climate", "energy")
-COMPRESSED = (*KEPT, "diagnostics", "setpoint_snapshot")
+COMPRESSED = (*KEPT, "climate_action_log", "diagnostics", "setpoint_snapshot", "system_state")
 TRIMMED = ("diagnostics", "esp32_logs", "fixed_panel_native_events", "setpoint_snapshot", "weather_forecast")
 # The columns that a table wants besides its time, with their values.
 MORE = {
