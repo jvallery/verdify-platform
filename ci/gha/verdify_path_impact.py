@@ -60,7 +60,6 @@ DASHBOARD_FIXTURE_INPUTS = (
     "verdify_schemas/crops.py",
     "verdify_schemas/daily.py",
     "verdify_schemas/external.py",
-    "verdify_schemas/fixed_panel_native_route.py",
     "verdify_schemas/ingestor_tasks.py",
     "verdify_schemas/irrigation.py",
     "verdify_schemas/mcp_responses.py",

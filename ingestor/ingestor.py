@@ -65,7 +65,6 @@ from entity_map import (
     STATE_MAP,
     normalize_feedback_value,
 )
-from fixed_panel_source import NativeProbeTracker
 from mqtt_fanout import (
     FanoutPublisher,
     assert_modes_consistent,
@@ -361,13 +360,6 @@ class State:
         self.climate_latest: dict[str, tuple[float, datetime]] = {}
         self.climate_provenance: dict[str, dict[str, Any]] = {}
         self.climate_latest_provenance: dict[str, dict[str, Any]] = {}
-        # Native callback receive evidence is separate from climate's 600 s
-        # carry-forward cache. It grants no physical probe freshness.
-        self.fixed_panel_native = NativeProbeTracker(
-            COUNTER_SOURCE_RUNTIME_INSTANCE_ID,
-            collector_revision=os.environ.get("VERDIFY_GIT_SHA", "unknown"),
-            ledger_enabled=os.environ.get("VERDIFY_FIXED_PANEL_NATIVE_LEDGER_ENABLED") == "1",
-        )
         self.equipment: dict[str, bool] = {}
         # RULINGS AF6: relay edges across a controller boot. The relays held ON when this connection began, each
         # relay's first state on it, the relays whose first state the receipt path stored, the boot this connection
@@ -1233,23 +1225,6 @@ async def _replay_climate_loop(pool: asyncpg.Pool, pending: asyncio.Event) -> No
             await _drain_climate_event_spool(pool)
         except Exception as exc:
             log.error("durably accepted climate event awaits replay: %s", type(exc).__name__)
-
-
-async def write_fixed_panel_native_events(pool: asyncpg.Pool) -> None:
-    """Persist one bounded batch without acknowledging an uncertain DB commit."""
-    tracker = state.fixed_panel_native
-    if not tracker.ledger_enabled:
-        return
-    batch = tracker.peek_events()
-    if not batch:
-        return
-    async with pool.acquire() as conn, conn.transaction():
-        for event in batch:
-            await conn.fetchval(
-                "SELECT public.fn_append_fixed_panel_native_event($1::jsonb)",
-                json.dumps(event.model_dump(mode="json", by_alias=True), sort_keys=True),
-            )
-    tracker.acknowledge_through(batch[-1].source_sequence)
 
 
 def _valid_source_firmware(value: object) -> bool:
@@ -3432,7 +3407,6 @@ def on_state_change(entity_state, *, native_generation: int | None = None) -> No
             # Never regress the barrier. The sticky gap survives subsequent
             # forward callbacks until a gap-marked receipt commits.
             _mark_equipment_source_gap("callback_clock_nonmonotonic")
-            state.fixed_panel_native.mark_clock_gap(datetime.now(UTC))
             source_clock_valid = False
         else:
             if previous_generation >= 1 and previous_generation != source_generation:
@@ -3457,15 +3431,6 @@ def on_state_change(entity_state, *, native_generation: int | None = None) -> No
             return
 
         if _record_climate_sensor(obj_id, val):
-            # Only the callback fenced by the current native subscription can
-            # contribute. Direct callers and retained/old callbacks cannot.
-            if native_generation is not None and source_clock_valid:
-                firmware_revision = (
-                    state.diagnostics.get("firmware_version")
-                    if state.counter_source_firmware_generation == source_generation
-                    else None
-                )
-                state.fixed_panel_native.observe(obj_id, val, source_observed_at, native_generation, firmware_revision)
             return
 
         if _record_diagnostic(obj_id, val, source_observed_at, native_generation if source_clock_valid else None):
@@ -4076,8 +4041,6 @@ async def _flush_loop(
     last_climate = 0.0
     last_climate_action_log = 0.0
     last_diag = 0.0
-    last_fixed_panel_report = 0.0
-    last_fixed_panel_db_error = 0.0
     last_spool_report = 0.0
 
     while True:
@@ -4099,24 +4062,6 @@ async def _flush_loop(
             await _drain_history(pool)
         except Exception as exc:
             log.error("history spool drain paused: %s", type(exc).__name__)
-
-        if state.fixed_panel_native.ledger_enabled:
-            try:
-                await write_fixed_panel_native_events(pool)
-            except Exception as e:
-                if now - last_fixed_panel_db_error >= 60:
-                    log.error("fixed-panel native callback ledger write failed: %s", e)
-                    last_fixed_panel_db_error = now
-
-        # One compact source-side report per minute. This deliberately does
-        # not relabel 60 s DB flush rows as fresh native observations. Logs are
-        # an operational signal, not a durable 18 h evidence ledger.
-        if now - last_fixed_panel_report >= 60:
-            log.info(
-                "fixed_panel_native_callbacks %s",
-                json.dumps(state.fixed_panel_native.drain(ts), sort_keys=True),
-            )
-            last_fixed_panel_report = now
 
         # Climate row every 60s
         if now - last_climate >= CLIMATE_FLUSH_INTERVAL:
@@ -4386,7 +4331,6 @@ async def esp32_loop(pool: asyncpg.Pool = None) -> None:
                 in _RECONCILABLE_CFG_PARAMS
             )
             connection_generation = shared.note_transport_connected(expected_cfg_readbacks)
-            state.fixed_panel_native.mark_connected(connection_generation, datetime.now(UTC))
             state.cfg_readback.clear()
             # The grow-light states repeat after the firmware start, not up to 10 minutes later (#1662 review m2).
             _light_state_stored_at.clear()
@@ -4521,7 +4465,6 @@ async def esp32_loop(pool: asyncpg.Pool = None) -> None:
 
             log.warning("Connection lost — will reconnect")
             _mark_equipment_source_gap("transport_connection_lost")
-            state.fixed_panel_native.mark_disconnected(datetime.now(UTC))
             last_disconnected_at = disconnected_at or datetime.now(UTC)
             shared.esp32["client"] = None
             shared.esp32["state_subscription_client"] = None

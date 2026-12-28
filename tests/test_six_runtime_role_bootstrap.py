@@ -263,12 +263,11 @@ def test_the_seals_are_those_that_the_migration_runner_expects(monkeypatch):
     assert {name: sha for _, name, sha in module.LEDGER}.items() <= delivery.SHA256.items()
 
 
-def test_only_the_named_logins_may_call_the_two_evidence_readers():
+def test_only_the_named_login_may_call_the_evidence_reader():
     rule = r"has_function_privilege\('verdify_(\w+)_runtime_login',to_regprocedure\('public\.(\w+)\([^']*'\),'EXECUTE'\) IS NOT DISTINCT FROM (\w+)"
     rules = re.findall(rule, module.sealed_sql())
     logins = {"api", "mcp", "ingestor", *module.DUTIES}
     allowed = {
-        "fn_fixed_panel_native_route_measurement": {"mcp", "grafana"},
         "fn_physical_crop_band_evidence": {"mcp"},
         "fn_publish_physical_crop_band_evidence": set(),
         "fn_validate_physical_crop_band_diagnostic": set(),
@@ -278,11 +277,6 @@ def test_only_the_named_logins_may_call_the_two_evidence_readers():
     assert set(rules) == {
         (login, function, str(login in readers).upper()) for function, readers in allowed.items() for login in logins
     }
-    for login in logins:
-        assert (
-            f"NOT has_table_privilege('verdify_{login}_runtime_login','public.fixed_panel_native_events','SELECT')"
-            in module.sealed_sql()
-        )
 
 
 def test_the_role_contract_names_every_duty_and_fails_closed_without_a_value():

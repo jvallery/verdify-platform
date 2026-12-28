@@ -26,12 +26,11 @@ def script(name):
 
 
 six, maintenance = script("six"), script("maintenance")
-ROLES, NATIVE, PHYSICAL = six.admin_role_contract_sql(), six.native_reader_scope_sql(), six.physical_reader_scope_sql()
+ROLES, PHYSICAL = six.admin_role_contract_sql(), six.physical_reader_scope_sql()
 # Without the seals, see above.
 MAINTENANCE = maintenance.contract_sql().replace(six.sealed_sql(), "TRUE")
 DASHBOARD = maintenance.dashboard_contract_sql()
 LOGIN, DUTY = "verdify_vision_runtime_login", "verdify_vision_runtime"
-NATIVE_READER = "public.fn_fixed_panel_native_route_measurement(date, text)"
 PUBLISH = "public.fn_publish_physical_crop_band_evidence(jsonb, jsonb)"
 BANDS = "public.physical_crop_band_revisions"
 BREAKS = [
@@ -54,10 +53,9 @@ BREAKS = [
         (ROLES, f"ALTER ROLE {DUTY} {flag}")
         for flag in ("SUPERUSER", "CREATEDB", "CREATEROLE", "REPLICATION", "BYPASSRLS", "LOGIN", "INHERIT")
     ),
-    # the two readers of evidence, and what lies behind them
+    # the evidence functions, and what lies behind them
     *(
-        (scope, change.format(f=function))
-        for scope, function in ((NATIVE, NATIVE_READER), (PHYSICAL, PUBLISH))
+        (PHYSICAL, change.format(f=PUBLISH))
         for change in (
             "ALTER FUNCTION {f} OWNER TO verdify_mcp_runtime",
             "ALTER FUNCTION {f} RESET search_path",
@@ -65,9 +63,6 @@ BREAKS = [
             "GRANT EXECUTE ON FUNCTION {f} TO verdify_vision_runtime",
         )
     ),
-    (NATIVE, f"ALTER FUNCTION {NATIVE_READER} SECURITY INVOKER"),
-    (NATIVE, f"REVOKE EXECUTE ON FUNCTION {NATIVE_READER} FROM verdify_mcp_runtime"),
-    (NATIVE, "GRANT SELECT ON public.fixed_panel_native_events TO verdify_api_runtime"),
     (PHYSICAL, f"ALTER FUNCTION {PUBLISH} SECURITY DEFINER"),
     *(
         (PHYSICAL, f"GRANT {right} ON {BANDS} TO {DUTY}")
@@ -111,7 +106,7 @@ def test_the_agreed_state_passes_and_each_break_of_it_does_not(campaign_dsn):
     async def body():
         owner = await asyncpg.connect(campaign_dsn, user=OWNER)
         try:
-            for condition in (ROLES, NATIVE, PHYSICAL, MAINTENANCE, DASHBOARD):
+            for condition in (ROLES, PHYSICAL, MAINTENANCE, DASHBOARD):
                 assert await owner.fetchval(f"SELECT {condition}") is True, condition[:80]
             passed = []
             for condition, change in BREAKS:

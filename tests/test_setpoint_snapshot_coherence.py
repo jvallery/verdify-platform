@@ -355,9 +355,6 @@ async def test_existing_flush_loop_demand_retimes_periodic_batch_and_coalesces(c
     )
     monkeypatch.setattr(ingestor, "_report_spool_health", lambda: None)
     monkeypatch.setattr(ingestor, "_observation_spool_enabled", lambda: False)
-    monkeypatch.setattr(
-        ingestor.state, "fixed_panel_native", SimpleNamespace(ledger_enabled=False, drain=lambda _ts: {})
-    )
     for name in ("pending_states", "pending_override_events", "pending_setpoints", "pending_logs"):
         monkeypatch.setattr(ingestor.state, name, [])
     for name in ("write_climate", "write_climate_action_log", "write_legacy_equipment_events", "write_daily_summary"):
@@ -392,9 +389,6 @@ async def test_flush_loop_confirmation_matches_snapshot_when_callback_arrives_du
     monkeypatch.setattr(ingestor, "_report_spool_health", lambda: None)
     monkeypatch.setattr(ingestor, "_observation_spool_enabled", lambda: False)
     monkeypatch.setattr(ingestor, "_fanout_publish", lambda *_args: None)
-    monkeypatch.setattr(
-        ingestor.state, "fixed_panel_native", SimpleNamespace(ledger_enabled=False, drain=lambda _ts: {})
-    )
     for name in ("pending_states", "pending_override_events", "pending_setpoints", "pending_logs"):
         monkeypatch.setattr(ingestor.state, name, [])
     for name in (

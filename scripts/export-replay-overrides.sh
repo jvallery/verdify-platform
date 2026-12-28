@@ -270,24 +270,16 @@ COPY (
 ) TO STDOUT WITH (FORMAT csv, DELIMITER E'\t', HEADER, NULL '')
 " > "$TMP_ROOT/equipment.tsv"
 
-echo "  reading original device-age callbacks and transport boundaries..."
+echo "  reading original device-age callbacks..."
 verdify_psql -c "
 COPY (
-    SELECT * FROM (
-    SELECT source_ts AS ts, 'weather' AS event_kind, event_id::text,
+    SELECT source_ts AS ts, event_id::text,
            source_runtime_instance_id::text, source_connection_generation,
            encode(event_sha256,'hex') AS event_sha256, event_payload->>'value' AS value
       FROM public.observational_source_events
      WHERE greenhouse_id='vallery' AND kind='system_state'
        AND event_payload->>'entity'='climate_moisture_exchange'
-    UNION ALL
-    SELECT received_at AS ts, event_kind, NULL::text,
-           source_runtime_instance_id::text, transport_generation,
-           payload_sha256, NULL::text
-      FROM public.fixed_panel_native_events
-     WHERE event_kind IN ('connected','gap')
-    ) AS outdoor_events
-    ORDER BY ts, CASE WHEN event_kind='weather' THEN 0 ELSE 1 END, event_kind, event_id
+    ORDER BY ts, event_id
 ) TO STDOUT WITH (FORMAT csv, DELIMITER E'\\t', HEADER, NULL '')
 " > "$TMP_ROOT/outdoor-device.tsv"
 
