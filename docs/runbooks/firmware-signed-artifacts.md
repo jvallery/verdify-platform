@@ -95,13 +95,21 @@ directory without the marker follows the existing signature and byte checks.
 Sync the release tools and flasher template together before first use. The Job
 generator refuses an older template without the final container's read-only
 artifact mount. Older generators using the updated template are protected by
-the runtime check too; a stale Job without that mount fails closed. Do not reuse
-an already-running Job to qualify this change.
+the runtime check too. A Job using the updated tools without that mount fails
+closed. A saved manifest referencing an older tools ConfigMap still uses the
+older code, however: pruning is off, so syncing does not remove that bypass.
+Inventory live workload references and saved Job consumers, including emergency
+rollback manifests. Regenerate them with the updated tools and mount, preserving
+their reviewed release identities, and prove the rollback path with a verify-only
+Job and a server-side dry run. Only then delete unreferenced older tools ConfigMaps
+by exact name. Do not remove tools that an active Job or recovery path still needs.
+Do not reuse an already-running Job to qualify this change.
 
 Before changing a marker, identify the full revision and version from the
 release manifest, check its consumers and rollback references, and confirm no
-build or flash Job is active. Finish or stop an active flash before withdrawal:
-the check cannot recall an upload already in progress. Coordinate marker writes
+build or flash Job is active. Wait for an active flash to complete and confirm
+the device state before withdrawal; never interrupt an in-progress upload.
+The check cannot recall an upload already in progress. Coordinate marker writes
 with flash submission, including the small interval after the final check.
 
 Use a short-lived maintenance Job with the verifier's deny-egress label, no
@@ -152,6 +160,9 @@ It exits 64 with `is withdrawn (WITHDRAWN)`. An unmarked release exits 0 with
 signatures or artifact bytes. A normal `verify` Job checks those as well and
 also refuses withdrawal, with no controller contact. Inspection and forensic
 reads remain possible for a withdrawn release.
+If a Job fails before its final container starts, read
+`kubectl logs job/JOB_NAME -c stage-reviewed-artifact` for the withdrawal refusal;
+final-check refusals appear in `-c flash-reviewed-artifact`.
 
 To undo, confirm the exact release again and remove only its marker with
 `(directory / "WITHDRAWN").unlink()` in the maintenance Job. Repeat eligibility
