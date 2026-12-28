@@ -1,6 +1,7 @@
 """Keep the SEN0604 wire settings, published entities and storage bindings aligned."""
 
 import json
+import re
 
 import pytest
 from test_par_meter import ROOT, SENSORS, _controllers, _sensor
@@ -64,9 +65,17 @@ def test_grafana_has_both_walls_all_six_channels_and_direct_ppfd():
     soil = ROOT / "grafana/provisioning/dashboards/json/greenhouse-soil.json"
     soil_panels = json.loads(soil.read_text())["panels"]
     trends = [p for p in soil_panels if p["type"] == "timeseries"]
-    queries = [target["rawSql"] for p in trends for target in p["targets"]]
     for measure in ("moisture", "temp", "ec", "ph", "salinity", "tds"):
-        assert any(f"soil_{measure}_south_1 AS" in q and f"soil_{measure}_west AS" in q for q in queries)
+        # Both series belong on the same chart, with independent trust checks.
+        channels = {f"soil_{measure}_{wall}" for wall in ("south_1", "west")}
+        assert any(
+            all(any(f"{channel} AS" in t["rawSql"] for t in p["targets"]) for channel in channels) for p in trends
+        )
+    for panel in soil_panels:
+        for target in panel["targets"]:
+            sql = target["rawSql"]
+            channel = re.search(r"\bsoil_\w+", sql)[0]
+            assert f"WHERE (SELECT trusted FROM sensor_registry WHERE sensor_id = 'climate.{channel}')" in sql
     assert not any("south_2" in q for p in soil_panels for q in (t["rawSql"] for t in p["targets"]))
 
     lighting = ROOT / "grafana/dashboards/site-climate-lighting.json"
