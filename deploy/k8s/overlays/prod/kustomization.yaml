@@ -282,7 +282,7 @@ images:
     digest: sha256:cf12a08ae26d446e9b4746639bea9cbbb913af78a751084f72a0bc7f2e23bb3b
   - name: ghcr.io/verdifyconsultancy/verdify-ingestor
     newName: registry.vallery.net/verdifyconsultancy/verdify-ingestor
-    digest: sha256:53ff4e67d0e61e24a54a4b106e4c53f38d1e7bc1321b27d9559a96ec7080ad72
+    digest: sha256:ad63058a04a98d4ce48cb96bcab2a00333a876786440b288d89ba01d561bee82
   - name: ghcr.io/verdifyconsultancy/verdify-migrate
     newName: registry.vallery.net/verdifyconsultancy/verdify-migrate
     digest: sha256:bc57db1641e3fc69e3c8d320095fb9fd30b1cfe3c67a8431afae24b594a3e6af
@@ -295,4 +295,4 @@ images:
     digest: sha256:aee062e07d082e62fc0dca081294bd1e902336350c2bdede69fbb58925b13a96
   - name: ghcr.io/verdifyconsultancy/verdify-lab-publisher-k3s
     newName: registry.vallery.net/verdifyconsultancy/verdify-lab-publisher-k3s
-    digest: sha256:73e7aa0817c52376c1329377bf874a41e5f83d05c41ea509a03192e180ba71ab
+    digest: sha256:119b5eed1b26274aa740b31b8f74df7306c3ff23c151de88a478a7d539d57f0f
