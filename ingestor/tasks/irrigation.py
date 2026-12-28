@@ -77,6 +77,7 @@ import asyncpg
 import esp32_push
 import shared
 from pydantic import ValidationError
+from task_health import note_failure
 
 from verdify_schemas.irrigation import (
     BRIDGE_RUN_LINE,
@@ -1348,6 +1349,7 @@ async def _engine_pass(store: CommandStore, program: ProgramStore, ledger: Ledge
     try:
         await _sync_ledger(ledger, memory)
     except Exception as exc:
+        note_failure()
         log.error("irrigation ledger step failed: %s", type(exc).__name__)
     await _program_steps(store, program, memory)
 

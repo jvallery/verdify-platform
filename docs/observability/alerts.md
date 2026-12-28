@@ -44,6 +44,42 @@ One of them watches the heat, since 23 December 2026: the gas furnace has been s
 
 ## To change an alert
 
+### Periodic ingestor task health
+
+The operator API's existing `/metrics` exposes
+`verdify_ingestor_task_last_success_timestamp_seconds{task}` for every name in
+`verdify_schemas/ingestor_tasks.py`. The ingestor publishes the timestamps in
+its once-per-minute `ingestor_counters` row. Compute age with `time() - metric`:
+scraping or rereading the row never advances a task's timestamp. Zero means
+never succeeded in this process, missing/invalid evidence, a failed metrics
+read, or a metrics cache older than 180 seconds. Monitor the existing counters
+age and state-group refresh health as well as task ages.
+
+A successful pass means its scheduled work completed without an execution
+failure; it does not prove source quality, device readback, or a written daily
+review. Disabled optional work and a review that is not due can complete a
+pass. Those outcomes retain their existing source-quality and delivery checks.
+Partial execution failures leave the last success unchanged while independent
+checks continue. The fixed task vocabulary also gives the cadence and execution
+budget; allow the 60-second publication and 60-second metrics refresh cadences
+when setting age thresholds. Hourly/daily tasks need thresholds appropriate to
+their cadence.
+
+Both ingestor pools use a 30-second command timeout and client TCP keepalive
+(30 seconds idle, three probes 10 seconds apart, 60-second user timeout).
+The locked asyncpg version permits up to another 30 seconds to cancel a query,
+then discards an unresponsive connection. Tasks retain their individual total
+budgets, including 300 seconds for reconnect dispatch, 600 for the three-day
+summary refresh, 180 for the review, 150 for irrigation transactions, 270 for
+the hydro reader and 2100 for forecast retries. The slow runtime-view fallback
+in `_equipment_runtime_day` gets 90 seconds (normally about 40); its callers
+are `grow_light_daily` and `daily_summary_live`. Materialized-view refreshes run
+in the separate refresh job and do not use these pools. Cancellation does not
+confirm a device write: the single-writer queue, lease and readback rules still
+decide its outcome.
+
+### Product alert changes
+
 - The condition and the severity are in the check's own code, with a test beside it: `tests/test_coverage_alerts*.py` for the rules, `tests/test_dashboard_db_*alerts*.py` for the queries.
 - A new type or a new `rule` needs its name in `verdify_schemas/alerts.py`. An alert that does not fit the model is stored as `alert_validation_failed` with the same severity, so a critical one still rings, without its own words.
 - Its words for the dashboard and what to do first are in `dashboard/app/lib/words.ts` (`ALERT_TYPE`, `ALERT_ABOUT` and `ALERT_STEPS`). An alert that rings the phone always has first steps; a test compares them with the table above.

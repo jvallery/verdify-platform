@@ -524,7 +524,9 @@ class IngestorCounters(BaseModel):
 
     ``rc`` ESP32 reconnects, ``pr`` rejected versioned controller payloads, ``rj`` device rows dropped by schema
     validation per table, ``fw`` the firmware version pin the ingestor enforces (empty when none), ``gr`` failed
-    gap replay pass writes (absent in rows written before #1633 release 5)."""
+    gap replay pass writes (absent in rows written before #1633 release 5).
+    ``tasks`` contains last successful periodic-pass Unix timestamps; missing
+    entries have never succeeded in this process (older rows omit the map)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -534,6 +536,16 @@ class IngestorCounters(BaseModel):
     rj: dict[Literal[INGESTOR_REJECTED_TABLES], int] = Field(default_factory=dict)  # type: ignore[valid-type]
     fw: str = Field(default="", max_length=64, pattern=r"^([A-Za-z0-9][A-Za-z0-9._-]{0,63})?$")
     gr: int = Field(default=0, ge=0)
+    tasks: dict[str, float] = Field(default_factory=dict)
+
+    @field_validator("tasks")
+    @classmethod
+    def _task_successes(cls, value: dict[str, float]) -> dict[str, float]:
+        from .ingestor_tasks import INGESTOR_TASKS
+
+        if any(name not in INGESTOR_TASKS or not math.isfinite(ts) or ts < 0 for name, ts in value.items()):
+            raise ValueError("task successes require registered names and non-negative finite timestamps")
+        return value
 
     @field_validator("rj")
     @classmethod

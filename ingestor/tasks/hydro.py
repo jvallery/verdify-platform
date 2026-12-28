@@ -21,6 +21,7 @@ import time
 
 import history_spool
 import hydro_probe
+from task_health import note_failure
 
 from ._common import (
     UTC,
@@ -68,12 +69,14 @@ async def hydro_probe_sync(pool: asyncpg.Pool) -> None:
                 await _sleep(RETRY_INTERVAL_S)
                 continue
             _log_failure(exc, attempts)
+            note_failure()
             return
     try:
         columns = hydro_probe.decode(dps)
         ClimateRow.model_validate({"ts": datetime.now(UTC), **columns})
     except Exception as exc:  # noqa: BLE001 — a message can carry device data; log the class and code only
         _log_failure(exc, attempts)
+        note_failure()
         return
 
     written = True

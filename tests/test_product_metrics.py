@@ -382,6 +382,138 @@ def test_a_clean_counter_map_exports_zero_rejected_rows_for_every_table():
     assert got['verdify_ingestor_rows_rejected_total{table="diagnostics"}'] == 0
 
 
+TASK_SUCCESS_METRIC = "verdify_ingestor_task_last_success_timestamp_seconds"
+
+
+def task_success_values(text):
+    task_lines = [line for line in text.splitlines() if line.startswith(TASK_SUCCESS_METRIC + "{")]
+    # Check the raw exposition as well as the map, which would hide duplicate series.
+    assert len(task_lines) == len(pm.INGESTOR_TASKS) == 15
+    got = lines("\n".join(task_lines))
+    assert set(got) == {f'{TASK_SUCCESS_METRIC}{{task="{task}"}}' for task in pm.INGESTOR_TASKS}
+    return {task: got[f'{TASK_SUCCESS_METRIC}{{task="{task}"}}'] for task in pm.INGESTOR_TASKS}
+
+
+def test_ingestor_task_success_exports_every_task_and_ignores_unknown_names():
+    now = 1_000_000.0
+    tasks = {task: now - index - 0.5 for index, task in enumerate(pm.INGESTOR_TASKS)}
+    payload = {"v": 1, "tasks": {**tasks, "unknown_task": now, 'unbounded"\nlabel': now}}
+    rows = [{"entity": "ingestor_counters", "age_s": 15, "value": json.dumps(payload)}]
+    text = pm.render(pm.state_samples(rows, pm.Accumulator(), now=now))
+    assert task_success_values(text) == tasks
+    assert f"# TYPE {TASK_SUCCESS_METRIC} gauge" in text
+    assert "unknown_task" not in text and "unbounded" not in text
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        None,
+        "",
+        "broken json",
+        "null",
+        "[]",
+        '{"v":2,"tasks":{"daily_review":999999}}',
+        '{"v":1}',
+        '{"v":1,"tasks":null}',
+        '{"v":1,"tasks":[]}',
+        '{"v":1,"tasks":"bad"}',
+        '{"v":1,"tasks":42}',
+    ],
+)
+def test_missing_or_malformed_ingestor_payload_exports_zero_task_timestamps(payload):
+    rows = [] if payload is None else [{"entity": "ingestor_counters", "age_s": 15, "value": payload}]
+    got = task_success_values(pm.render(pm.state_samples(rows, pm.Accumulator(), now=1_000_000)))
+    assert got == dict.fromkeys(pm.INGESTOR_TASKS, 0)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        None,
+        True,
+        False,
+        "999999",
+        "not a timestamp",
+        [],
+        {},
+        -1,
+        float("nan"),
+        float("inf"),
+        -float("inf"),
+        10**400,
+        1_000_000.001,
+    ],
+)
+def test_invalid_task_timestamp_is_zero_without_losing_other_tasks(value):
+    payload = {"v": 1, "tasks": {"daily_review": value, "ingestor_heartbeat": 999999.5}}
+    rows = [{"entity": "ingestor_counters", "age_s": 15, "value": json.dumps(payload)}]
+    got = task_success_values(pm.render(pm.state_samples(rows, pm.Accumulator(), now=1_000_000)))
+    assert got == {**dict.fromkeys(pm.INGESTOR_TASKS, 0), "ingestor_heartbeat": 999999.5}
+
+
+def test_task_timestamps_do_not_advance_and_stale_state_read_exports_only_zeros(monkeypatch):
+    clock = Clock()
+    tasks = dict.fromkeys(pm.INGESTOR_TASKS, clock.now)
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "STATE_ROWS",
+        [{"entity": "ingestor_counters", "age_s": 15, "value": json.dumps({"v": 1, "tasks": tasks})}],
+    )
+    cache, pool = metrics(clock), Pool()
+    asyncio.run(cache.refresh_due(pool))
+    queries = len(pool.queries)
+    assert task_success_values(cache.render()) == tasks
+    clock.now += 180
+    assert task_success_values(cache.render()) == tasks  # exactly 180 seconds is still fresh
+    assert clock.now - task_success_values(cache.render())["daily_review"] == 180
+    clock.now += 0.001
+    text = cache.render()
+    assert task_success_values(text) == dict.fromkeys(pm.INGESTOR_TASKS, 0)
+    assert lines(text)['verdify_metrics_refresh_success{group="state"}'] == 1
+    assert lines(text)['verdify_metrics_refresh_age_seconds{group="state"}'] == pytest.approx(180.001)
+    assert len(pool.queries) == queries
+    # Re-reading an unchanged counters row refreshes the cache, never the task timestamp.
+    asyncio.run(cache.refresh_due(pool))
+    assert task_success_values(cache.render()) == tasks
+    assert clock.now - task_success_values(cache.render())["daily_review"] == pytest.approx(180.001)
+
+
+@pytest.mark.parametrize("initial_read_fails", [False, True])
+def test_task_series_are_zero_at_startup_and_on_initial_read_failure(initial_read_fails):
+    cache = metrics()
+    if initial_read_fails:
+        asyncio.run(cache.refresh_due(Pool(fail={pm.STATE_SQL})))
+    text = cache.render()
+    assert task_success_values(text) == dict.fromkeys(pm.INGESTOR_TASKS, 0)
+    assert lines(text)['verdify_metrics_refresh_success{group="state"}'] == 0
+
+
+def test_failed_state_read_immediately_zeros_task_series_and_recovers(monkeypatch):
+    clock = Clock()
+    tasks = dict.fromkeys(pm.INGESTOR_TASKS, clock.now - 10)
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "STATE_ROWS",
+        [{"entity": "ingestor_counters", "age_s": 15, "value": json.dumps({"v": 1, "tasks": tasks})}],
+    )
+    cache = metrics(clock)
+    asyncio.run(cache.refresh_due(Pool()))
+    assert task_success_values(cache.render()) == tasks
+    clock.now += 60
+    asyncio.run(cache.refresh_due(Pool(fail={pm.STATE_SQL})))
+    text = cache.render()
+    assert task_success_values(text) == dict.fromkeys(pm.INGESTOR_TASKS, 0)
+    got = lines(text)
+    assert got['verdify_metrics_refresh_success{group="state"}'] == 0
+    assert got['verdify_metrics_refresh_age_seconds{group="state"}'] == 60
+    assert got["verdify_controller_uptime_seconds"] == DIAG["uptime_s"]
+    clock.now += 60
+    asyncio.run(cache.refresh_due(Pool()))
+    assert task_success_values(cache.render()) == tasks
+    assert lines(cache.render())['verdify_metrics_refresh_success{group="state"}'] == 1
+
+
 def test_a_day_without_setting_changes_exports_zero_delivery_counts():
     got = lines(pm.render(pm.delivery_samples([], None)))
     assert got == {
@@ -441,6 +573,7 @@ def test_unknown_values_map_to_other_and_cardinality_is_bounded():
         + 2 * (len(pm.GAP_STATUSES) + 1)
         + (len(pm.DELIVERY_STATUSES) + 1) * (len(pm.SETPOINT_SOURCES) + 1)
         + len(pm.REJECTED_TABLES)
+        + len(pm.INGESTOR_TASKS)
         + 1
         + len(pm.RELEASE_IMAGES)
         + 3 * len(pm.GROUPS)

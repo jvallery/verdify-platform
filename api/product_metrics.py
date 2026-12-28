@@ -56,6 +56,7 @@ from pathlib import Path
 from typing import Any
 
 from verdify_schemas.alerts import ALERT_TYPES
+from verdify_schemas.ingestor_tasks import INGESTOR_TASKS
 from verdify_services import alerts
 
 # The statements the dashboard's system reads (API-35 to API-37) run too: one definition each, in
@@ -118,6 +119,8 @@ GREENHOUSE_STATES = frozenset(
     }
 )
 OUTDOOR_SOURCES = frozenset({"station", "intake", "none"})
+INGESTOR_TASK_METRIC = "verdify_ingestor_task_last_success_timestamp_seconds"
+INGESTOR_TASKS_FRESH_S = 180.0
 # contracts/phase3-entities.md climate_law_state
 LAW_LATCHES = ("heat1", "heat2", "cool", "cool2", "wet", "mist", "dry", "air", "run")
 LAW_REQUESTS = ("heat1", "heat2", "vent", "fog", "mist", "fan1", "fan2", "cooling", "drying", "hot", "cold")
@@ -331,6 +334,10 @@ FAMILIES: dict[str, Family] = {
         "counter", "Gap replay pass writes that failed; the pass stays queued and is retried."
     ),
     "verdify_ingestor_counters_age_seconds": Family("gauge", "Seconds since the ingestor's newest counters row."),
+    INGESTOR_TASK_METRIC: Family(
+        "gauge",
+        "Last successful ingestor task completion, Unix seconds; 0 when unknown or the state read is unhealthy.",
+    ),
     # delivery of settings
     "verdify_setpoint_rows_24h": Family(
         "gauge", "setpoint_changes rows of the last 24 h by delivery status and source."
@@ -712,7 +719,9 @@ def _json(value: str | None, versions: tuple[int, ...] = (1,)) -> dict | None:
     return payload if isinstance(payload, dict) and payload.get("v") in versions else None
 
 
-def state_samples(rows: Sequence[Mapping[str, Any]], counters: Accumulator) -> list[Sample]:
+def state_samples(
+    rows: Sequence[Mapping[str, Any]], counters: Accumulator, *, now: float | None = None
+) -> list[Sample]:
     out: list[Sample] = []
     latest = {row["entity"]: row for row in rows if row["entity"] in STATE_ENTITIES}
     for entity, row in latest.items():
@@ -736,8 +745,30 @@ def state_samples(rows: Sequence[Mapping[str, Any]], counters: Accumulator) -> l
         for key, name in DRYING_METER.items():
             if (raw := _num(meter.get(key))) is not None:
                 out.append(sample(name, counters.advance(name, "", raw)))
+    ingestor = None
     if (row := latest.get("ingestor_counters")) is not None and (ingestor := _json(row["value"])) is not None:
         out += _ingestor_samples(ingestor, row["age_s"])
+    out += ingestor_task_samples((ingestor or {}).get("tasks"), time.time() if now is None else now)
+    return out
+
+
+def ingestor_task_samples(tasks: object, now: float) -> list[Sample]:
+    """Fixed series, including tasks that have never succeeded; timestamps are never advanced on scrape."""
+    values = tasks if isinstance(tasks, Mapping) else {}
+    out: list[Sample] = []
+    for task in INGESTOR_TASKS:
+        value = values.get(task)
+        # JSON numbers only: booleans and numeric strings are malformed timestamps.
+        timestamp = 0.0
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            try:
+                number = float(value)
+            except OverflowError:
+                pass
+            else:
+                if math.isfinite(number) and 0 <= number <= now:
+                    timestamp = number
+        out.append(sample(INGESTOR_TASK_METRIC, timestamp, task=task))
     return out
 
 
@@ -961,7 +992,7 @@ async def _collect_health(conn: Any, metrics: ProductMetrics) -> list[Sample]:
 
 
 async def _collect_state(conn: Any, metrics: ProductMetrics) -> list[Sample]:
-    return state_samples(await conn.fetch(STATE_SQL, list(STATE_ENTITIES)), metrics.counters)
+    return state_samples(await conn.fetch(STATE_SQL, list(STATE_ENTITIES)), metrics.counters, now=metrics.clock())
 
 
 async def _collect_relays(conn: Any, metrics: ProductMetrics) -> list[Sample]:
@@ -1130,6 +1161,13 @@ class ProductMetrics:
         now = self.clock()
         out: list[Sample] = list(self.current_release_pins())
         out += read_backup_observations(self.backup_observations_path, now)
+        state = self.snapshots.get("state")
+        tasks_fresh = (
+            state is not None
+            and state.ok
+            and state.succeeded_at is not None
+            and now - state.succeeded_at <= INGESTOR_TASKS_FRESH_S
+        )
         for group in self.groups:
             snapshot = self.snapshots[group.name]
             since = snapshot.succeeded_at if snapshot.succeeded_at is not None else self.started_at
@@ -1137,7 +1175,9 @@ class ProductMetrics:
             out.append(sample("verdify_metrics_refresh_success", 1 if snapshot.ok else 0, group=group.name))
             out.append(sample("verdify_metrics_refresh_duration_seconds", snapshot.duration_s, group=group.name))
             if group.name != ALERTS_GROUP and snapshot.ok and snapshot.value:
-                out += snapshot.value
+                out += [item for item in snapshot.value if tasks_fresh or item[0] != INGESTOR_TASK_METRIC]
+        if not tasks_fresh:
+            out += ingestor_task_samples(None, now)
         return render(out)
 
 

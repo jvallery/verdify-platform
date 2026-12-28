@@ -20,6 +20,7 @@ from datetime import date
 from datetime import time as dtime
 
 from review_prompt import REFERENCE_PERIOD, REVIEW_EVENT_TYPES, build_review_prompt
+from task_health import note_failure
 
 from config import HERMES_API_KEY, HERMES_SESSION_PREFIX, HERMES_URL
 from verdify_schemas.alerts import RESERVOIR_RANGE
@@ -759,6 +760,7 @@ async def daily_review(pool: asyncpg.Pool) -> None:
         async with pool.acquire() as conn:
             await _daily_review_alert(conn, now_local)
     except Exception as exc:
+        note_failure()
         log.warning("daily review pass failed: %s: %s", type(exc).__name__, exc)
     await _mcp_health_check(pool)
 

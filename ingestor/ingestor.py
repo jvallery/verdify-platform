@@ -40,6 +40,7 @@ import gap_replay
 import history_spool
 import process_liveness
 import shared
+import task_health
 from aioesphomeapi import APIClient, APIConnectionError, LogLevel
 from aioesphomeapi.model import (
     BinarySensorInfo,
@@ -48,6 +49,7 @@ from aioesphomeapi.model import (
     SwitchInfo,
     TextSensorInfo,
 )
+from database import COMMAND_TIMEOUT_S, POOL_OPTIONS, configure_connection
 from dotenv import load_dotenv
 from entity_map import (
     C1_OBSERVATION_SLUGS,
@@ -118,6 +120,7 @@ from verdify_schemas import (
     SystemStateRow,
     normalize_moisture_exchange_telemetry,
 )
+from verdify_schemas.ingestor_tasks import INGESTOR_TASKS
 from verdify_schemas.policy_vector import live_wire_fields
 from verdify_schemas.setting_values import readback_matches, readback_tolerance
 from verdify_schemas.telemetry import LAW_CONSTANTS_HASH, VERSIONED_TEXT_PAYLOADS, expand_moisture_exchange_wire
@@ -998,6 +1001,7 @@ async def create_equipment_source_pool() -> asyncpg.Pool | None:
         min_size=1,
         max_size=1,
         server_settings={"application_name": "verdify-experiment-equipment-source-collector"},
+        **POOL_OPTIONS,
     )
     try:
         async with pool.acquire() as conn:
@@ -4478,7 +4482,9 @@ async def esp32_loop(pool: asyncpg.Pool = None) -> None:
                     async with shared.setpoint_dispatch_lock:
                         shared.setpoint_dispatch_in_progress = True
                         try:
-                            await setpoint_dispatcher(pool)
+                            await asyncio.wait_for(
+                                setpoint_dispatcher(pool), timeout=INGESTOR_TASKS["setpoint_dispatch"][1]
+                            )
                         finally:
                             shared.setpoint_dispatch_in_progress = False
                     log.info("Post-reconnect setpoint dispatch complete")
@@ -4569,6 +4575,8 @@ async def _run_periodic_task(
     timeout_s: float,
 ) -> None:
     """Run one named task without blocking the scheduler or another cadence."""
+    run = task_health.TaskRun()
+    token = task_health.current_run.set(run)
     try:
         if name == "setpoint_dispatch":
             async with shared.setpoint_dispatch_lock:
@@ -4579,12 +4587,18 @@ async def _run_periodic_task(
                     shared.setpoint_dispatch_in_progress = False
         else:
             await asyncio.wait_for(coro_fn(pool), timeout=timeout_s)
+        if run.failed:
+            log.error("Task %s failed: incomplete pass", name)
+        else:
+            shared.task_last_success[name] = datetime.now(UTC).timestamp()
     except TimeoutError:
-        log.error("Task %s timed out (%ss)", name, timeout_s)
+        log.error("Task %s timed out (task budget %ss; database command budget may be shorter)", name, timeout_s)
     except asyncio.CancelledError:
         raise
     except Exception as e:
         log.error("Task %s failed: %s", name, e)
+    finally:
+        task_health.current_run.reset(token)
 
 
 async def _writer_failure_monitor() -> None:
@@ -4632,7 +4646,7 @@ async def task_loop(pool: asyncpg.Pool) -> None:
         # Reconnect reconciles can push 25+ values through heap-safe ESPHome
         # pacing, which intentionally exceeds the generic 120s watchdog.
         "setpoint_dispatch": 300,
-        # Two full local days of daily_summary refresh; 600s stays well inside
+        # Three local days of daily_summary refresh; 600s stays well inside
         # the 1800s interval (the 2026-07-11 120s timeouts were the retired
         # graded per-reading loop, #1623).
         "daily_summary_live": 600,
@@ -4673,6 +4687,8 @@ async def task_loop(pool: asyncpg.Pool) -> None:
         # Climate refactor 5.1: the daily review (and the manual one MCP review_run requests) and the MCP probe.
         ("daily_review", 60, daily_review),
     ]
+    # The exported vocabulary, cadence and watchdog budgets are one contract.
+    assert {name: (interval, task_timeouts.get(name, 120)) for name, interval, _ in TASKS} == INGESTOR_TASKS
     last_run: dict[str, float] = {}
     running: dict[str, asyncio.Task[None]] = {}
 
@@ -4834,7 +4850,8 @@ async def setpoint_listener(pool: asyncpg.Pool) -> None:
 
         try:
             # LISTEN needs a dedicated connection, not a pooled connection.
-            conn = await asyncpg.connect(DB_DSN, timeout=10)
+            conn = await asyncpg.connect(DB_DSN, timeout=10, command_timeout=COMMAND_TIMEOUT_S)
+            await configure_connection(conn)
             conn.add_termination_listener(_on_disconnect)
             await conn.add_listener("irrigation_changed", _on_irrigation_notify)
             await conn.add_listener("desired_state_changed", _on_desired_state_changed)
@@ -5059,7 +5076,7 @@ async def main() -> None:
     # process would re-emit what it consumes — a self-feeding topic storm).
     assert_modes_consistent()
 
-    pool = await asyncpg.create_pool(DB_DSN, min_size=2, max_size=10)
+    pool = await asyncpg.create_pool(DB_DSN, min_size=2, max_size=10, **POOL_OPTIONS)
     try:
         await attest_ordinary_ingestor_runtime_role(pool)
     except Exception:

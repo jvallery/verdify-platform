@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from entity_map import SETPOINT_MAP
+from task_health import note_failure
 
 from verdify_schemas.alerts import RESERVOIR_CRITICAL_RANGE, RESERVOIR_RANGE
 from verdify_schemas.climate_law_constants import CONSTANTS_SHA256 as LAW_CONSTANTS_SHA256
@@ -200,6 +201,7 @@ async def _guarded_fetchrow(conn, types: frozenset[str], sql: str, *args) -> tup
     try:
         return await conn.fetchrow(sql, *args), frozenset()
     except Exception as e:
+        note_failure()
         log.warning("alert read for %s failed: %s", ", ".join(sorted(types)), e)
         return _READ_FAILED, types
 
@@ -278,6 +280,7 @@ async def _setpoint_delivery_cycle(conn) -> tuple[dict | None, frozenset[str]]:
         ):
             return None, keep
     except Exception as e:
+        note_failure()
         log.warning("setpoint delivery check failed: %s", e)
         return None, keep
     return envelope, frozenset()
@@ -1723,6 +1726,7 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
         try:
             law_rows = await conn.fetch(LAW_BAND_SQL)
         except Exception as e:
+            note_failure()
             log.warning("alert read for band_device_db_divergence (law record) failed: %s", e)
             law_rows = None
             read_preserved |= frozenset({"band_device_db_divergence"})
@@ -1788,6 +1792,7 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
             alerts.extend(await _irrigation_engine_alerts(conn, irrigation_view, datetime.now(UTC)))
         except Exception as e:
             # Unknown state is never evidence that an open water alert recovered.
+            note_failure()
             log.warning("irrigation alert cycle unavailable: %s", type(e).__name__)
             irrigation_view = None
             irrigation_preserved = frozenset(
@@ -1977,6 +1982,8 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
         # 6. ESP32 reboot (RULINGS AF8): a restart on an unchanged firmware version warns with its reset reason, three
         # reported in 60 minutes page; a flash (version changed) stays quiet. coverage_alerts.reboot_check.
         reboot, failed = await reboot_check(conn)
+        if failed:
+            note_failure()
         if reboot is not None:
             alerts.append(reboot)
         read_preserved |= failed
@@ -2215,6 +2222,7 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
             try:
                 soil_open = await conn.fetch(SOIL_OPEN_ROWS_SQL)
             except Exception as e:  # noqa: BLE001 - judge as before; nothing held, nothing skipped
+                note_failure()
                 log.warning("soil open-row read failed: %s", e)
                 soil_open = []
             lookback_interval = f"{SOIL_DRYOUT_MIN_DURATION_H + 0.5} hours"
@@ -2290,6 +2298,7 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
                     if r["alert_type"] == "soil_dryout"
                 )
             except Exception as e:  # noqa: BLE001 - the row may resolve tonight; nothing else depends on it
+                note_failure()
                 log.warning("soil open-row read failed: %s", e)
 
         # 9b. Irrigation feedback gaps: south probe stuck-zero and center
@@ -2751,6 +2760,8 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
             alerts.append(stuck_alert)
         # 15c. Alert coverage, host release 2 (contracts/alert-coverage.md): all warnings, each read guarded.
         coverage_alerts, failed = await coverage_cycle(conn)
+        if failed:
+            note_failure()
         alerts.extend(coverage_alerts)
         read_preserved |= failed
 
@@ -2760,6 +2771,7 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
         try:
             await _resolve_recovered_push_failures(conn)
         except Exception as e:
+            note_failure()
             log.warning("esp32_push_failed recovery resolve failed: %s", e)
 
         # 16. Time-bounded silences (migration 289), read each cycle: an operator's
@@ -2963,6 +2975,7 @@ async def _active_alert_silences(conn):
             "WHERE until > now() AND alert_type <> 'leak_detected' ORDER BY until DESC, id"
         )
     except Exception as e:
+        note_failure()
         log.warning("alert silences unavailable, none applied: %s", type(e).__name__)
         return []
 

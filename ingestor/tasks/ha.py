@@ -8,8 +8,10 @@ surface so every `from tasks import X` still resolves.
 import os
 
 import history_spool
+import shared
 from shelly_energy import store_sample
 from shelly_modbus import observe_sample
+from task_health import note_failure
 
 from ._common import (
     _HA_STATE_FILE,
@@ -114,6 +116,8 @@ async def water_meter_materialize(pool: asyncpg.Pool) -> None:
     async with pool.acquire() as conn:
         row = await conn.fetchrow("SELECT * FROM public.fn_runtime_materialize_water_meter_events('vallery', now())")
     if row is None:
+        if not shared.is_shadow_mode():
+            note_failure()
         log.error("water_meter_materialize: materializer returned no status row")
         return
     status = row["ledger_status"]
@@ -287,6 +291,7 @@ async def ha_sensor_sync(pool: asyncpg.Pool) -> None:
     states = await _read_home_assistant(pool, all_eids)
     if not states:
         await expire_occupancy_latch(pool, "ha_sensor_sync")
+        note_failure()
         return
 
     # Load previous state on first run

@@ -79,6 +79,7 @@ async def test_runtime_role_cutover_requires_and_attests_exact_ingestor_login(mo
 
 @pytest.fixture(autouse=True)
 def _reset_reconcile_state(monkeypatch):
+    monkeypatch.setattr(shared, "task_last_success", {})
     monkeypatch.setattr(shared, "transport_generation", 0)
     monkeypatch.setattr(shared, "reconciled_transport_generation", 0)
     monkeypatch.setattr(shared, "cfg_drift_versions", {})

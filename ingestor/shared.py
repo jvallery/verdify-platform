@@ -555,6 +555,8 @@ payload_rejected_since: dict[str, tuple[datetime, int]] = {}
 esp32_reconnects = 0
 payload_rejections = 0
 rows_rejected: dict[str, int] = {}
+# Unix timestamps, reset on process start. Missing means never succeeded.
+task_last_success: dict[str, float] = {}
 
 
 def note_row_rejected(table: str) -> None:
