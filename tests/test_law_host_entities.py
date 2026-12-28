@@ -201,6 +201,17 @@ def test_the_drying_meter_is_stored_on_change_and_a_bad_one_dropped():
     assert [json.loads(value)["s"] for _, value in ingestor.state.pending_states] == [5400, 5100]
 
 
+def test_the_relay_chips_are_stored_on_every_receipt_and_a_bad_one_dropped():
+    good = {"v": 1, "down": ["0x25"], "failed_writes": [0, 31]}
+    observe("relay_chips", json.dumps(good))
+    observe("relay_chips", json.dumps(good))
+    observe("relay_chips", json.dumps({**good, "down": ["0x24"]}))
+    observe("relay_chips", json.dumps({**good, "failed_writes": [0]}))
+    assert [(entity, json.loads(value)) for entity, value in ingestor.state.pending_states] == [
+        ("relay_chips", good)
+    ] * 2
+
+
 def test_the_constants_hash_is_stored_and_a_malformed_one_dropped():
     observe("climate_law_constants", "AB" * 32)
     observe("climate_law_constants", "ab" * 31)

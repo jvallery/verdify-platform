@@ -94,6 +94,40 @@ def forbidden_pair_alert(rows: Sequence[Mapping]) -> dict | None:
     )
 
 
+# ── A relay chip that does not answer ────────────────────────────────────────
+# The controller judges it (failed at its setup, or no write taken for 30 s) and publishes it on the change and every
+# 300 s. No row opens for a build that does not publish it, nor on a reading older than 600 s.
+RELAY_CHIPS_FRESH_S = 600.0
+RELAY_CHIPS_SQL = """
+SELECT value, EXTRACT(EPOCH FROM now() - ts)::double precision AS age_s
+  FROM system_state WHERE entity = 'relay_chips' AND ts > now() - interval '1 hour'
+ ORDER BY ts DESC LIMIT 1
+"""
+RELAY_CHIP_DUTIES = {
+    "0x21": "eight watering valves",
+    "0x25": "the heaters, fans, vent, fogger, fertilized wall drip and fertilizer valve",
+}
+
+
+def relay_chip_alert(row: Mapping | None) -> dict | None:
+    if not row or float(row["age_s"]) > RELAY_CHIPS_FRESH_S or (chips := _law(row["value"])) is None:
+        return None
+    down = [chip for chip in chips.get("down") or [] if chip in RELAY_CHIP_DUTIES]
+    if not down:
+        return None
+    # Critical, it pages: what these relays do now is unknown, and no protection limit can switch them.
+    return _critical(
+        "relay_chip_down",
+        "equipment.relay_chips",
+        "equipment",
+        "A relay chip does not answer the controller, so it cannot switch "
+        + " and ".join(RELAY_CHIP_DUTIES[chip] for chip in down),
+        {"down": down, "failed_writes": list(chips["failed_writes"])},
+        float(len(down)),
+        None,
+    )
+
+
 # ── Gap 3: no outdoor source for 15 minutes ──────────────────────────────────
 OUTDOOR_NONE_AFTER_S = 900.0
 OUTDOOR_SOURCE_SQL = """
@@ -486,6 +520,7 @@ def relay_starts_alert(rows: Sequence[Mapping]) -> dict | None:
 
 
 COVERAGE_TYPES = (
+    "relay_chip_down",
     "relay_pair_forbidden",
     "outdoor_source_none",
     "case_sensor_only",
@@ -500,6 +535,7 @@ COVERAGE_TYPES = (
 )
 
 _CHECKS = (
+    ("relay_chip_down", RELAY_CHIPS_SQL, (), False, relay_chip_alert),
     ("relay_pair_forbidden", FORBIDDEN_PAIR_SQL, (_PAIR_RELAYS,), True, forbidden_pair_alert),
     ("outdoor_source_none", OUTDOOR_SOURCE_SQL, (), False, outdoor_source_alert),
     ("case_sensor_only", CASE_ONLY_SQL, (), False, case_only_alert),

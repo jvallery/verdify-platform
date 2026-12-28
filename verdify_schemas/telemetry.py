@@ -438,12 +438,24 @@ class ClimateDryingMeter(BaseModel):
     rw: int = Field(ge=0, le=_UINT32_MAX)
 
 
+class RelayChips(BaseModel):
+    """``relay_chips``: the port expanders behind the sixteen relays that do not answer (``down``) and the failed
+    writes to 0x21 and to 0x25 since boot. Published on a change of ``down`` and every 300 s; stored on every receipt."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    v: Literal[1]
+    down: list[Literal["0x21", "0x25"]] = Field(max_length=2)
+    failed_writes: tuple[Annotated[int, Field(ge=0, le=_UINT32_MAX)], Annotated[int, Field(ge=0, le=_UINT32_MAX)]]
+
+
 # The versioned JSON text entities the ingestor validates before it stores them in system_state: any other
 # payload (another version, a missing or extra key, a value out of range) is dropped with a warning.
 VERSIONED_TEXT_PAYLOADS: dict[str, type[BaseModel]] = {
     "relay_counters": RelayCountersPayload,
     "climate_law_state": ClimateLawState,
     "climate_drying_meter": ClimateDryingMeter,
+    "relay_chips": RelayChips,
 }
 # ``climate_law_constants`` (phase 3 firmware): the SHA-256 of the constants compiled into the running build.
 LAW_CONSTANTS_HASH = re.compile(r"[0-9a-f]{64}")

@@ -33,6 +33,7 @@ AlertType = Literal[
     "heap_pressure_warning",
     "heat_manual_override",
     "heat_no_power",
+    "relay_chip_down",
     "relay_pair_forbidden",
     "outdoor_source_none",
     "case_sensor_only",
@@ -116,6 +117,7 @@ ALERT_TYPES: tuple[str, ...] = (
     "heap_pressure_warning",
     "heat_manual_override",
     "heat_no_power",
+    "relay_chip_down",
     "relay_pair_forbidden",
     "outdoor_source_none",
     "case_sensor_only",
@@ -739,6 +741,12 @@ class RelayPairForbiddenDetails(_DetailsBase):
     held_s: float = Field(..., ge=0)
 
 
+class RelayChipDownDetails(_DetailsBase):
+    # The port expanders that do not answer the controller, and the failed writes to 0x21 and to 0x25 since its boot.
+    down: list[Literal["0x21", "0x25"]] = Field(..., min_length=1)
+    failed_writes: list[int]
+
+
 class OutdoorSourceNoneDetails(_DetailsBase):
     # The controller has reported outdoor_source 'none' (no station, no intake) for ``none_s`` seconds.
     none_s: float = Field(..., ge=0)
@@ -803,6 +811,11 @@ class RelayStartsHighDetails(_DetailsBase):
 class RelayPairForbiddenAlert(_AlertBase):
     alert_type: Literal["relay_pair_forbidden"]
     details: RelayPairForbiddenDetails
+
+
+class RelayChipDownAlert(_AlertBase):
+    alert_type: Literal["relay_chip_down"]
+    details: RelayChipDownDetails
 
 
 class OutdoorSourceNoneAlert(_AlertBase):
@@ -1380,6 +1393,7 @@ AlertEnvelopeUnion = Annotated[
     | IrrigationFeedbackGapAlert
     | LawConstantsMismatchAlert
     | PayloadRejectedAlert
+    | RelayChipDownAlert
     | RelayPairForbiddenAlert
     | OutdoorSourceNoneAlert
     | CaseSensorOnlyAlert
