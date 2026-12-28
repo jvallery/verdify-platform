@@ -276,23 +276,23 @@ patches:
 images:
   - name: ghcr.io/verdifyconsultancy/verdify-api
     newName: registry.vallery.net/verdifyconsultancy/verdify-api
-    digest: sha256:99b09f9f06ae4b1587db4285e830f39d36ce67a78a6c0e2357fb8380f51aaff6
+    digest: sha256:bdcb25f963cd736cae61af4d8f1ae06914929e6d31050db9e9840d185af8cf44
   - name: ghcr.io/verdifyconsultancy/verdify-mcp
     newName: registry.vallery.net/verdifyconsultancy/verdify-mcp
-    digest: sha256:5a13b95e72c38f9864a767083d37067dcb612ba5193c4dd9539d2196f8ed3270
+    digest: sha256:03d0deaed7958628504f07dda859a514375b242e2f4503e9e8ce86e3818449e3
   - name: ghcr.io/verdifyconsultancy/verdify-ingestor
     newName: registry.vallery.net/verdifyconsultancy/verdify-ingestor
-    digest: sha256:a82d7382a64cfc9365789f30429726a186a7d1136f66ebc581d3ce5cfa3027ee
+    digest: sha256:b919f2fc53609a66790d096edfb79a59ed6526bc45d8c3c7ff5a6871cb0a5bee
   - name: ghcr.io/verdifyconsultancy/verdify-migrate
     newName: registry.vallery.net/verdifyconsultancy/verdify-migrate
-    digest: sha256:7b756d3e01eb879dd3c64212b96ddb415994b2f45faf55777d1310184b9c0c08
+    digest: sha256:147c773caecdc7f24d8ed93b8e65a7f5391651e5af6f91de4e1c89a56bc81d4d
   # The grow-light writer. The #399 HA call allowlist confines this prod-only writer to the declared
   # main/grow light switches.
   # hermes-agent is deliberately ABSENT from this transformer — its upstream
   # @sha256 (zot custody copy, #1363) is pinned inline in the component.
   - name: ghcr.io/verdifyconsultancy/verdify-setpoint-server
     newName: registry.vallery.net/verdifyconsultancy/verdify-setpoint-server
-    digest: sha256:e75accca5b058c6b7733e6f0b0e24198e14ef520d6ed5389a267269c0057715a
+    digest: sha256:917776861ca093e91100e6b016b447253774b145f6e54c3c05871365a0ebf25b
   - name: ghcr.io/verdifyconsultancy/verdify-lab-publisher-k3s
     newName: registry.vallery.net/verdifyconsultancy/verdify-lab-publisher-k3s
     digest: sha256:2af063458704f1c2547644943276a09118706da166334663c26445b3db9fb3e6
