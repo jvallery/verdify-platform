@@ -1,7 +1,8 @@
 # Ingestor source spool (#382)
 
 The ingestor writes what it accepts to SQLite queues on the claim `verdify-ingestor-state` (mounted at
-`/srv/verdify/state`) before it counts as accepted, and removes a record only when PostgreSQL has it. So a restart, a
+`/srv/verdify/state`) before it counts as accepted, and removes an active record only when PostgreSQL has it or a
+separate durable quarantine retains it. So a restart, a
 move to another node or a database outage loses no accepted record. All four queues are in use: equipment, climate,
 observational and history. The Deployment sets `VERDIFY_SOURCE_SPOOL_ENABLED`, `VERDIFY_CLIMATE_EVENT_SPOOL_ENABLED` and
 `VERDIFY_OBSERVATION_SPOOL_ENABLED` to `1`.
@@ -125,7 +126,7 @@ failure rolls that transaction back and keeps the original events.
 
 Replay uses the existing dedicated, insert-only UUID-idempotent PostgreSQL
 functions. The DB transaction commits before local acknowledgement. Cancellation,
-DB failure or local acknowledgement failure retains the batch; an unknown DB
+transient DB failure or local acknowledgement failure retains the batch; an unknown DB
 commit replays the same UUID and exact payload. Newer callbacks append behind the
 original batch. Accepted durable rows are not discarded to fit retry buffers.
 
@@ -152,6 +153,117 @@ Focused tests cover abrupt process exit, atomic sealing failure, unknown DB
 commit/local acknowledgement failure, DB outage, cancellation, full queue,
 SQLite `SQLITE_FULL`, old generation retention, and no invented fresh receipt.
 
+## Permanent rejection quarantine
+
+The climate, observational and sealed equipment-receipt drains count permanent
+PostgreSQL rejections durably for each original UUID. After the third rejection,
+the unchanged kind, UUID and serialized payload are committed to
+`<active-file-stem>.quarantine.sqlite` beside the active file. Only then may the
+active row be acknowledged and the next row attempted. A process death or failed
+acknowledgement between those steps leaves both copies: `finish_quarantine`
+recognizes the durable archive on restart, before attempting the database again.
+The attempt count survives restart and is removed with active acknowledgement.
+Transient failures retain FIFO order and do not consume the permanent-error budget.
+
+Only `asyncpg.PostgresError` instances qualify: SQLSTATE classes `22` (data) and
+`23` (constraint), plus SQLSTATE `P0001` with one of these **exact** reviewed
+constant messages:
+
+- `invalid climate source event`
+- `climate event UUID already binds different immutable evidence`
+- `invalid observational source event`
+- `unknown observational source kind`
+- `invalid observational log`
+- `observational UUID already binds different immutable evidence`
+- `equipment state receipt event schema is invalid`
+- `equipment state receipt event stream is invalid`
+- `equipment state receipt retry differs from immutable source input`
+
+Everything else stays queued, including permission `42501`, missing relation
+`42P01`, timeouts, locks, shutdown, local decode errors, and cancellation. Generic
+`P0001`, variable-field errors and projection errors are not classified as
+permanent. Projection failures can mean missing permissions; receipt barrier and
+timestamp failures can be future-clock errors that recover without changing the
+payload. Never broaden this policy by matching arbitrary exception text.
+
+Each quarantine has independent limits of 1,000 rows and 16 MiB of serialized
+payload (`SourceSpool` constructor options `quarantine_max_rows` and
+`quarantine_max_bytes`). These limits exclude SQLite pages and rollback journals.
+It never evicts an archived record. If full, or if its write fails, the active
+record stays queued and the drain raises; repair capacity/storage before retrying.
+No database payload, UUID or exception string is logged. A successful archive
+commit emits exactly this metadata-shaped error line (before acknowledgement):
+
+```text
+ingestor_spool_quarantined file=<active-file-name> kind=<kind> sqlstate=<code> attempts=3
+```
+
+### Equipment receipt continuity
+
+A rejected receipt must not make already-sealed successors appear continuous.
+The receipt drain therefore archives with `acknowledge=False`, retaining the
+active head until PostgreSQL accepts a gap-only receipt. Its UUID is
+`uuid5(UUID(original.receipt_id), 'quarantine-gap-v1')`; it has the original
+barrier and lineage, an empty event list and `gap_requested=true`. This marker
+produces neither event fanout nor current-source freshness. Unknown commits retry
+the same marker UUID. Once committed, the original active receipt can be
+acknowledged and the ordered tail drained. If the marker is refused, the original
+remains both archived and active, blocking the tail, with the log:
+
+```text
+equipment quarantined receipt gap marker awaits replay; ordered tail retained
+```
+
+### Inspect and explicitly replay after repair
+
+Use the release Python with `ingestor/` on `PYTHONPATH`, against the original
+active file on the retained volume. Stop the sole queue writer before maintenance;
+do not run a second drainer. Take consistent SQLite backups of **both** databases
+while quiescent, keeping any journals. Never copy a racing database file. Inspect
+metadata first; payload inspection is an explicit local action, not a log export:
+
+```python
+from pathlib import Path
+from source_spool import SourceSpool
+
+q = SourceSpool(Path('/srv/verdify/state/spool/observational-events-v1.sqlite'))
+try:
+    metadata = q.quarantine_rows()  # identity, kind, sqlstate, attempts
+    evidence = q.quarantine_rows(include_payload=True)  # original payload too
+    count, payload_bytes = q.quarantine_backlog()
+finally:
+    q.close()
+```
+
+Repair the database cause first. Check the original UUID's immutable database
+ledger and source time, especially the 35-day deduplication limit above. For
+equipment receipts, preflight the original events against the current receipt
+source interval: after a gap marker and successors advance the sequence, old
+events may be refused as outside their interval. Quarantine preserves evidence
+for reviewed recovery; it cannot guarantee automatic historical receipt insertion.
+Never redate evidence, alter its payload or change its UUID to evade a constraint.
+
+With the writer still stopped, select the exact inspected identity and call:
+
+```python
+q = SourceSpool(Path('/srv/verdify/state/spool/observational-events-v1.sqlite'))
+try:
+    requeued = q.replay_quarantined(selected_identity)
+finally:
+    q.close()
+```
+
+`True` means the original UUID/payload is durably active again with its permanent
+attempt count reset; `False` means that identity was not quarantined. A full
+active queue raises without removing quarantine. Both files use `DELETE`
+journaling and `synchronous=FULL`; replay uses one attached-database transaction
+and SQLite's super-journal to commit active acceptance, attempt reset and
+quarantine removal together. A crash leaves either the archived state or the
+requeued state, never a leftover quarantine marker that auto-acknowledges an
+explicit replay. Preserve these journal settings and keep both files together.
+After restarting the writer, verify database insertion or a renewed rejection;
+requeueing alone is not proof of recovery.
+
 ## Going back to an older ingestor
 
 Prefer a compatible fix forward. If you must go back:
@@ -162,6 +274,12 @@ Prefer a compatible fix forward. If you must go back:
 - Keep the claim `verdify-ingestor-state` mounted. With an `emptyDir` in its place, every new pod loses what it held.
 - Do not remove rows from the UUID ledgers in the database. Only the daily job of migration 342 does that.
 - A replay is never a new observation of the device.
+- Active `source_queue` columns and `user_version=1` are unchanged. Attempt
+  metadata is an additive table, so a format-1 reader can still drain active rows.
+  Older images do not inspect the separate quarantine: retain that file and its
+  journals through rollback, and use a quarantine-aware release for inspection
+  and replay. A pre-ack active copy can be retried by an older image; keep the
+  archive and database UUID ledger so recovery remains idempotent.
 
 ## Observational queue
 

@@ -835,6 +835,197 @@ def test_durable_event_sealing_is_atomic_and_old_receipt_cannot_make_freshness(d
     assert ingestor._source_spool.rows() == []
 
 
+def _accept_test_receipts(count=2):
+    receipts = []
+    for day in range(1, count + 1):
+        receipt = ingestor._new_equipment_receipt(
+            source_observed_through=datetime(2000, 1, day, tzinfo=UTC),
+            events=(),
+            source_runtime_instance_id="11111111-1111-4111-8111-111111111111",
+            source_connection_generation=2,
+            firmware_revision="old-fw",
+        )
+        assert ingestor._append_pending_equipment_receipt(receipt)
+        receipts.append(receipt)
+    return receipts
+
+
+def _gap_marker_id(receipt):
+    from uuid import UUID, uuid5
+
+    return str(uuid5(UUID(receipt.receipt_id), "quarantine-gap-v1"))
+
+
+class _RejectReceiptConnection(_Connection):
+    def __init__(self, refused, failure):
+        super().__init__()
+        self.refused, self.failure = refused, failure
+        self.committed = []
+
+    async def fetchrow(self, query, *args):
+        self.calls.append((query, [args]))
+        if args[0] == self.refused:
+            raise self.failure
+        self.committed.append(args[0])
+        return {"receipt_id": args[0]}
+
+
+def test_poison_receipt_isolated_from_good_neighbours(durable_source):
+    import asyncpg
+
+    receipts = _accept_test_receipts(3)
+    pool = _Pool()
+    pool.connection = _RejectReceiptConnection(receipts[1].receipt_id, asyncpg.CheckViolationError("rejected"))
+    for _ in range(2):
+        with pytest.raises(asyncpg.CheckViolationError):
+            asyncio.run(ingestor.write_equipment_events(pool, datetime.now(UTC)))
+        # The preceding good receipt stays committed and is not retried.
+        assert pool.connection.committed == [receipts[0].receipt_id]
+        assert ingestor.state.pending_equipment_receipts == receipts[1:]
+        assert [r[1] for r in ingestor._source_spool.rows()] == [r.receipt_id for r in receipts[1:]]
+    asyncio.run(ingestor.write_equipment_events(pool, datetime.now(UTC)))
+    assert pool.connection.committed == [receipts[0].receipt_id, _gap_marker_id(receipts[1]), receipts[2].receipt_id]
+    marker = pool.connection.calls[-2][1][0]
+    assert marker[1] == receipts[1].source_observed_through
+    assert json.loads(marker[4]) == [] and marker[5] is True
+    assert marker[6:] == (receipts[1].source_runtime_instance_id, 2, "old-fw")
+    assert ingestor.state.pending_equipment_receipts == []
+    assert ingestor._source_spool.rows() == []
+    assert ingestor._equipment_source_gap_pending()
+    assert ingestor.state.equipment_source_last_receipt_at is None
+
+
+def test_first_receipt_permanent_rejection_allows_second(durable_source):
+    import asyncpg
+
+    receipts = _accept_test_receipts()
+    pool = _Pool()
+    pool.connection = _RejectReceiptConnection(receipts[0].receipt_id, asyncpg.InvalidTextRepresentationError("bad"))
+    for _ in range(2):
+        with pytest.raises(asyncpg.InvalidTextRepresentationError):
+            asyncio.run(ingestor.write_equipment_events(pool, datetime.now(UTC)))
+    asyncio.run(ingestor.write_equipment_events(pool, datetime.now(UTC)))
+    assert pool.connection.committed == [_gap_marker_id(receipts[0]), receipts[1].receipt_id]
+    assert ingestor._source_spool.rows() == []
+
+
+def test_transient_receipt_error_retains_order_and_original_payload(durable_source):
+    import asyncpg
+
+    receipts = _accept_test_receipts()
+    original = ingestor._source_spool.rows()
+    pool = _Pool()
+    pool.connection = _RejectReceiptConnection(receipts[0].receipt_id, asyncpg.UndefinedTableError("release"))
+    for _ in range(4):
+        with pytest.raises(asyncpg.UndefinedTableError):
+            asyncio.run(ingestor.write_equipment_events(pool, datetime.now(UTC)))
+        assert ingestor.state.pending_equipment_receipts == receipts
+        assert ingestor._source_spool.rows() == original
+    assert pool.connection.committed == []
+    recovered = _Pool()
+    asyncio.run(ingestor.write_equipment_events(recovered, datetime.now(UTC)))
+    assert [rows[0][0] for _, rows in recovered.connection.calls] == [r.receipt_id for r in receipts]
+
+
+def test_cancellation_after_committed_prefix_retains_only_ordered_tail(durable_source):
+    receipts = _accept_test_receipts(3)
+    pool = _Pool()
+    pool.connection = _RejectReceiptConnection(receipts[1].receipt_id, asyncio.CancelledError())
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(ingestor.write_equipment_events(pool, datetime.now(UTC)))
+    assert pool.connection.committed == [receipts[0].receipt_id]
+    assert ingestor.state.pending_equipment_receipts == receipts[1:]
+    assert [row[1] for row in ingestor._source_spool.rows()] == [r.receipt_id for r in receipts[1:]]
+    recovered = _Pool()
+    asyncio.run(ingestor.write_equipment_events(recovered, datetime.now(UTC)))
+    assert [rows[0][0] for _, rows in recovered.connection.calls] == [r.receipt_id for r in receipts[1:]]
+
+
+def test_receipt_restart_after_quarantine_before_ack(durable_source, monkeypatch):
+    import asyncpg
+
+    receipts = _accept_test_receipts()
+    pool = _Pool()
+    pool.connection = _RejectReceiptConnection(receipts[0].receipt_id, asyncpg.CheckViolationError("rejected"))
+    for _ in range(2):
+        with pytest.raises(asyncpg.CheckViolationError):
+            asyncio.run(ingestor.write_equipment_events(pool, datetime.now(UTC)))
+    spool = ingestor._source_spool
+    monkeypatch.setattr(spool, "acknowledge", lambda _: (_ for _ in ()).throw(OSError("ack interrupted")))
+    with pytest.raises(OSError):
+        asyncio.run(ingestor.write_equipment_events(pool, datetime.now(UTC)))
+    spool.close()
+    ingestor._source_spool = None
+    ingestor.state.pending_equipment_receipts.clear()
+    ingestor._restore_source_spool()
+    recovered = _Pool()
+    asyncio.run(ingestor.write_equipment_events(recovered, datetime.now(UTC)))
+    assert [rows[0][0] for _, rows in recovered.connection.calls] == [
+        _gap_marker_id(receipts[0]),
+        receipts[1].receipt_id,
+    ]
+    # The gap marker's uncertain commit replays the exact UUID and envelope.
+    assert recovered.connection.calls[0] == pool.connection.calls[-1]
+    assert ingestor._source_spool.rows() == []
+    assert ingestor._equipment_source_gap_pending()
+
+
+def test_refused_gap_marker_keeps_archived_receipt_and_ordered_tail(durable_source, caplog):
+    import asyncpg
+
+    receipts = _accept_test_receipts()
+    original = ingestor._source_spool.rows()
+
+    class InvalidEnvelope(_Connection):
+        async def fetchrow(self, query, *args):
+            self.calls.append((query, [args]))
+            raise asyncpg.CheckViolationError("envelope also refused")
+
+    pool = _Pool()
+    pool.connection = InvalidEnvelope()
+    for _ in range(4):
+        with pytest.raises(asyncpg.CheckViolationError):
+            asyncio.run(ingestor.write_equipment_events(pool, datetime.now(UTC)))
+        assert ingestor._source_spool.rows() == original
+        assert ingestor.state.pending_equipment_receipts == receipts
+    assert [rows[0][0] for _, rows in pool.connection.calls] == (
+        [receipts[0].receipt_id] * 3 + [_gap_marker_id(receipts[0])] * 2
+    )
+    assert "gap marker awaits replay; ordered tail retained" in caplog.text
+    assert ingestor.state.equipment_source_last_receipt_at is None
+
+
+def test_quarantined_receipt_and_gap_marker_never_fanout_or_confirm(durable_source, monkeypatch):
+    import asyncpg
+
+    at = datetime(2000, 1, 1, tzinfo=UTC)
+    ingestor._mark_equipment_source_gap("prior-gap")
+    event = ingestor.PendingEquipmentStateEvent(
+        at, "heat1", True, ingestor.COUNTER_SOURCE_RUNTIME_INSTANCE_ID, 7, "test-fw"
+    )
+    receipt = ingestor._new_equipment_receipt(
+        source_observed_through=at,
+        events=(event,),
+        source_runtime_instance_id=event.source_runtime_instance_id,
+        source_connection_generation=7,
+        firmware_revision="test-fw",
+    )
+    assert ingestor._append_pending_equipment_receipt(receipt)
+    ingestor.state.diagnostics["firmware_version"] = "test-fw"
+    published = []
+    monkeypatch.setattr(ingestor, "_fanout_publish", lambda *args: published.append(args))
+    pool = _Pool()
+    pool.connection = _RejectReceiptConnection(receipt.receipt_id, asyncpg.CheckViolationError("rejected"))
+    for _ in range(2):
+        with pytest.raises(asyncpg.CheckViolationError):
+            asyncio.run(ingestor.write_equipment_events(pool, at))
+    asyncio.run(ingestor.write_equipment_events(pool, at))
+    assert published == []
+    assert ingestor.state.equipment_source_committed_gap_version == 0
+    assert ingestor.state.equipment_source_last_receipt_at is None
+    assert ingestor._equipment_source_gap_pending()
+
+
 def test_durable_retired_direct_snapshot_row_is_acknowledged_and_dropped(durable_source):
     # The experiment-v2 direct state snapshot is retired (#1649): a record a
     # previous release left in the spool is acknowledged on restore, never replayed.
