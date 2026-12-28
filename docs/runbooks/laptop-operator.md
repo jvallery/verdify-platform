@@ -182,7 +182,7 @@ The procedure for a full sync whose hook takes such locks:
    no node is being drained (`kubectl get nodes` shows no worker cordoned), and no CronJob of the Application has a
    failed last run.
 2. Pre-check `pg_stat_activity`: no transaction open longer than 20 s and no lock wait. Start at least 15 minutes
-   clear of the 02:29Z and 14:29Z compression jobs, off the :02/:32 band-curve and daily-record refresh, outside
+   clear of the compression jobs (about 02:29Z and 14:29Z, and 05:00Z and 17:00Z), off the :02/:32 band-curve and daily-record refresh, outside
    14:00-15:00Z (the daily review), outside 02:10-02:30Z (the nightly backup, `verdify-db-backup`, at 02:17 UTC all
    year: its whole-database dump holds every table for about 4 minutes, longer than a migration's lock retry), and not
    during another sync. Keep clear of the ingestor's task
