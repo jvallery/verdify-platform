@@ -11,7 +11,7 @@ The independent suspended `verdify-firmware-flasher` has no Git, Wi-Fi, API or
 signing credential. It stages a private copy of the reviewed artifact, verifies
 the cosign bundle with the pinned key, checks all binary hashes and the exact
 reviewed manifest digest, and defaults to verification only. Its only permitted
-network destination is the controller, and it uses TCP/3232 only. Neither template opens TCP/6053.
+network destination is the controller, and it uses TCP/3232 only. Neither template uses TCP/6053.
 
 A flash Job's pod has a second network card in the controller's network, from the attachment
 `verdify-firmware-flasher-vlan10`, and uploads through it. The upload does not cross the gateway, so a change of the
@@ -605,11 +605,15 @@ Write the reason down afterwards, because nothing recorded it.
 
 **The second network card fails.** A flash pod that gets no card, or finds no node with the label, stays `Pending`, and
 nothing was sent. `k describe pod -l job-name=JOB_NAME` names the cause: `FailedCreatePodSandBox` or `FailedScheduling`.
-The Job ends as Failed at its 600 s deadline. If the cause cannot be repaired in time, delete that Job, see its pod
-gone, and send the saved file through the gateway, as before the card existed. An internet line that changes can cut
-this upload:
+The Job fails at its 600 s deadline and its pod goes with it; `k get events --sort-by=.lastTimestamp` still has the
+cause. For a candidate, repair the cause and start again at the wet gate: nothing is urgent. Only for a rollback that
+cannot wait, send the saved file through the gateway, as before the card existed. An internet line that changes can cut
+this upload. First let the stuck Job end, or delete it while its pod is still `Pending`: a running pod can be in the
+middle of an upload. Then see that its pod is gone:
 
 ```sh
+k get pod -l job-name=JOB_NAME    # Pending: k delete job JOB_NAME. Any other phase: leave it alone
+k get pod -l job-name=JOB_NAME    # must find nothing
 jq '.metadata.name = "NEW_NAME" | del(.spec.template.metadata.annotations["k8s.v1.cni.cncf.io/networks"], .spec.template.spec.nodeSelector["verdify.io/firmware-network-ready"])' PRIVATE_DIR/way-back.json | k create -f -
 ```
 
