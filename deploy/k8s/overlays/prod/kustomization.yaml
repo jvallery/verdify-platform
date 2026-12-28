@@ -276,16 +276,16 @@ patches:
 images:
   - name: ghcr.io/verdifyconsultancy/verdify-api
     newName: registry.vallery.net/verdifyconsultancy/verdify-api
-    digest: sha256:e9334886f94e9470b4870a860bd873068b73490050e96dc7aff378ffa9b5646f
+    digest: sha256:08de2c170e531c58748a497897c62f2932c4920cd82ea2dc6964aeaf4c906b36
   - name: ghcr.io/verdifyconsultancy/verdify-mcp
     newName: registry.vallery.net/verdifyconsultancy/verdify-mcp
-    digest: sha256:320ca07d2ae0852eb675270b17a8889a39ae505b236160f75b1b6513b002cd35
+    digest: sha256:b086e2ed6c2725800801cee64e9a2ba8aa224c8b90015e3eccf8d1c76bbc377f
   - name: ghcr.io/verdifyconsultancy/verdify-ingestor
     newName: registry.vallery.net/verdifyconsultancy/verdify-ingestor
     digest: sha256:dc7fd8ca6033d0e63afa74c3105b220def6b0687ffc8bd7a9657bb104157260a
   - name: ghcr.io/verdifyconsultancy/verdify-migrate
     newName: registry.vallery.net/verdifyconsultancy/verdify-migrate
-    digest: sha256:61e9d131353de6b9083543c3fd615587291b83331aed7d582f88ad0c6eaa9b81
+    digest: sha256:38baf711c5574747420fd562aed73b038851d41c952869140db21ad527446f31
   # The grow-light writer. The #399 HA call allowlist confines this prod-only writer to the declared
   # main/grow light switches.
   # hermes-agent is deliberately ABSENT from this transformer — its upstream
