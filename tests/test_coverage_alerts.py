@@ -51,12 +51,12 @@ def test_a_fan_with_the_vent_closed_raises_and_a_short_overlap_does_not():
 
 def test_a_relay_chip_that_does_not_answer_raises():
     def chips(down, age_s=30.0):
-        return {"value": json.dumps({"v": 1, "down": down, "failed_writes": [0, 31]}), "age_s": age_s}
+        return {"value": json.dumps({"v": 1, "down": down, "failed_passes": [0, 31]}), "age_s": age_s}
 
     env = valid(cov.relay_chip_alert(chips(["0x25"])), "critical")
-    assert env.alert_type == "relay_chip_down" and env.details == {"down": ["0x25"], "failed_writes": [0, 31]}
+    assert env.alert_type == "relay_chip_down" and env.details == {"down": ["0x25"], "failed_passes": [0, 31]}
     assert "heaters" in env.message and "watering" not in env.message
-    assert cov.relay_chip_alert(chips([])) is None  # failed writes alone were sent again
+    assert cov.relay_chip_alert(chips([])) is None  # commands that were lost for a moment were sent again
     assert cov.relay_chip_alert(chips(["0x25"], 900.0)) is None  # the controller silent: its own alerts speak
     assert cov.relay_chip_alert(None) is None  # a build without the entity
     assert cov.relay_chip_alert({"value": "unknown", "age_s": 1.0}) is None

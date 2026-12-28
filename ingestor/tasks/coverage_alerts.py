@@ -95,7 +95,7 @@ def forbidden_pair_alert(rows: Sequence[Mapping]) -> dict | None:
 
 
 # ── A relay chip that does not answer ────────────────────────────────────────
-# The controller judges it (failed at its setup, or no write taken for 30 s) and publishes it on the change and every
+# The controller judges it (no setup or write taken for 30 s) and publishes it on the change and every
 # 300 s. No row opens for a build that does not publish it, nor on a reading older than 600 s.
 RELAY_CHIPS_FRESH_S = 600.0
 RELAY_CHIPS_SQL = """
@@ -122,7 +122,7 @@ def relay_chip_alert(row: Mapping | None) -> dict | None:
         "equipment",
         "A relay chip does not answer the controller, so it cannot switch "
         + " and ".join(RELAY_CHIP_DUTIES[chip] for chip in down),
-        {"down": down, "failed_writes": list(chips["failed_writes"])},
+        {"down": down, "failed_passes": list(chips["failed_passes"])},
         float(len(down)),
         None,
     )

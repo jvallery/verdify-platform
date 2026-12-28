@@ -439,14 +439,14 @@ class ClimateDryingMeter(BaseModel):
 
 
 class RelayChips(BaseModel):
-    """``relay_chips``: the port expanders behind the sixteen relays that do not answer (``down``) and the failed
-    writes to 0x21 and to 0x25 since boot. Published on a change of ``down`` and every 300 s; stored on every receipt."""
+    """``relay_chips``: the port expanders behind the sixteen relays that do not answer (``down``) and the control
+    passes since boot that found 0x21 and 0x25 failed. Published on a change of ``down`` and every 300 s; stored on every receipt."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
     v: Literal[1]
     down: list[Literal["0x21", "0x25"]] = Field(max_length=2)
-    failed_writes: tuple[Annotated[int, Field(ge=0, le=_UINT32_MAX)], Annotated[int, Field(ge=0, le=_UINT32_MAX)]]
+    failed_passes: tuple[Annotated[int, Field(ge=0, le=_UINT32_MAX)], Annotated[int, Field(ge=0, le=_UINT32_MAX)]]
 
 
 # The versioned JSON text entities the ingestor validates before it stores them in system_state: any other

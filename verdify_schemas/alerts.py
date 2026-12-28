@@ -742,9 +742,9 @@ class RelayPairForbiddenDetails(_DetailsBase):
 
 
 class RelayChipDownDetails(_DetailsBase):
-    # The port expanders that do not answer the controller, and the failed writes to 0x21 and to 0x25 since its boot.
+    # The port expanders that do not answer the controller, and its passes since boot that found 0x21 and 0x25 failed.
     down: list[Literal["0x21", "0x25"]] = Field(..., min_length=1)
-    failed_writes: list[int]
+    failed_passes: list[int]
 
 
 class OutdoorSourceNoneDetails(_DetailsBase):

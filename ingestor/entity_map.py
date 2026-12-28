@@ -348,7 +348,7 @@ STATE_MAP: dict[str, str] = {
     "climate_law_state": "climate_law_state",
     "climate_drying_meter": "climate_drying_meter",
     "climate_law_constants": "climate_law_constants",
-    # The relay chips that do not answer and the failed writes since boot (every receipt), validated by
+    # The relay chips that do not answer and the passes that found each failed (every receipt), validated by
     # verdify_schemas.telemetry.RelayChips. A build without this entity publishes nothing, and nothing is alerted.
     "relay_chips": "relay_chips",
 }
