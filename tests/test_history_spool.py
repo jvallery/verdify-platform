@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 import sys
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -46,7 +47,7 @@ class Database:
 
     async def __aexit__(self, *exc):
         if self.silent:
-            await asyncio.sleep(3)
+            await asyncio.Event().wait()  # as asyncpg does on a dead connection: whoever waits for this never returns
 
     def is_closed(self):
         return self.cut
@@ -134,15 +135,34 @@ def test_a_commit_whose_answer_was_lost_is_not_stored_twice(db):
     assert history_spool.spool().backlog()[0] == 0
 
 
-def test_a_silent_database_holds_nobody_up(db, monkeypatch):
+@pytest.mark.parametrize("disk_s", [0, 0.5], ids=["idle", "slow disk"])
+def test_a_silent_database_holds_nobody_up(db, monkeypatch, own_time, disk_s):
+    """The bound is on the wait for the database alone, not on the queue's own disk work after it."""
     monkeypatch.setattr(history_spool, "DB_WAIT_S", 0.01)
     db.silent = True
+    asked, waits = [], []
+    execute, spool = db.execute, history_spool.spool
+
+    async def silent_execute(sql, *args):
+        asked.append(own_time())
+        await execute(sql, *args)
+
+    def slow_spool():
+        waits.append(own_time() - asked[-1])
+        time.sleep(disk_s)
+        return spool()
+
+    monkeypatch.setattr(db, "execute", silent_execute)
+    monkeypatch.setattr(history_spool, "spool", slow_spool)
 
     async def play():
-        await asyncio.wait_for(asyncio.shield(asyncio.ensure_future(one_minute(db, 0))), 1)
+        # Only ends a hang: a writer that waits for the dead connection to close would never come back.
+        await asyncio.wait_for(asyncio.shield(asyncio.ensure_future(one_minute(db, 0))), 60)
 
     asyncio.run(play())
-    assert history_spool.spool().backlog()[0] == 3
+    assert len(waits) == len(asked) == 3
+    assert max(waits) < 5  # the limit is 0.01 s here, and 10 s where the program would ignore it
+    assert spool().backlog()[0] == 3
 
 
 def test_a_row_the_database_refuses_is_no_outage_and_blocks_nothing(db):

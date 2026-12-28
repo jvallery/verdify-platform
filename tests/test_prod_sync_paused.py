@@ -7,12 +7,15 @@ status) and rejects a patch whose `test` names an older version. Cases: a sync t
 stalled sync, Ctrl-C, SIGTERM and a closed terminal during the wait, a Deployment whose read fails or hangs, a conflict on submit,
 and a checkout that is not the release. The three end at their Git counts, or the script names the one it could
 not restore.
+
+PROD_SYNC_STUB_DELAY=1 makes every stub call take a second longer, as on a busy machine; all cases must pass then too.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -39,6 +42,7 @@ import fcntl, json, sys, time
 from pathlib import Path
 
 state_path = Path(__file__).with_name("state.json")
+time.sleep(json.loads(state_path.read_text())["delay"])
 # An interrupt can leave a call behind that still runs beside the next one: only one at a time reads and saves the file.
 lock = state_path.with_suffix(".lock").open("w")
 fcntl.flock(lock, fcntl.LOCK_EX)
@@ -140,6 +144,7 @@ parser.add_argument("matchers", nargs="+")
 args = parser.parse_args()
 path = Path(__file__).with_name("state.json")
 state = json.loads(path.read_text())
+time.sleep(state["delay"])
 state["calls"].append(["silence", "add"])
 state["silence"] = {
     "createdBy": args.author, "comment": args.comment,
@@ -169,12 +174,37 @@ STALLED = operation("Running", hook("verdify-migrate", "Running"))
 # Seconds after which a call that hangs (for 600 s) is given up. The calls that answer start a Python within the
 # same limit, so it leaves them room on a busy machine.
 CUT_OFF = "10"
+STUB_DELAY = float(os.environ.get("PROD_SYNC_STUB_DELAY", "0"))
+# Wait limits in seconds for a case that must reach its limit. The first keeps an idle machine fast; the next is for a
+# machine so busy that the calls before the wait used the first one up.
+LIMITS = (1, 8, 32)
+NEVER_WAITED = "sync was not submitted|NOT KNOWN whether|phase not started"
 
 
-def run_with_a_hung_call(command: list[str], own_time) -> subprocess.CompletedProcess[str]:
+def slowed(path: Path) -> float:
+    """The seconds that the stubs of this run were told to add."""
+    return STUB_DELAY * len(read(path)["calls"])
+
+
+def run_to_the_limit(
+    stub, own_time, after_submit: dict, too_slow: str, limits=LIMITS, **faults
+) -> tuple[subprocess.CompletedProcess[str], dict]:
+    """Run the script against its real wait limit. Only a run whose output matches too_slow, so that it did not get as
+    far as the case under test, is repeated with the next limit. Every run ends close to its own limit."""
+    for limit in limits:
+        path, command = stub(after_submit, max_wait=str(limit), **faults)
+        started = own_time()
+        proc = subprocess.run(command, capture_output=True, text=True, check=False, timeout=150)
+        assert own_time() - started < limit + 25 + slowed(path), proc.stderr
+        if not re.search(too_slow, proc.stderr):
+            break
+    return proc, read(path)
+
+
+def run_with_a_hung_call(path: Path, command: list[str], own_time) -> subprocess.CompletedProcess[str]:
     started = own_time()
     proc = subprocess.run(command, capture_output=True, text=True, check=False, timeout=100)
-    assert own_time() - started < 25  # the script's other limits are 30 s and more
+    assert own_time() - started < 25 + slowed(path)  # the script's other limits are 30 s and more
     assert f"did not answer within {CUT_OFF} s" in proc.stderr
     return proc
 
@@ -225,6 +255,7 @@ def stub(tmp_path, checkout, git_counts, short_render):
         (tmp_path / "kubectl.py").write_text(STUB, encoding="utf-8")
         state = {
             "calls": [],
+            "delay": STUB_DELAY,
             "rv": 7,
             "rejected": 0,
             "conflicts": faults.get("conflicts", 0),
@@ -262,7 +293,7 @@ def stub(tmp_path, checkout, git_counts, short_render):
             "--poll",
             "0.1",
             "--max-wait",
-            faults.get("max_wait", "5"),
+            faults.get("max_wait", "120"),
             "--call-timeout",
             faults.get("call_timeout", "20"),
             "--restore-for",
@@ -381,12 +412,11 @@ def test_a_submit_that_keeps_conflicting_restores_without_a_sync(stub, git_count
     assert_paused_then_restored(state, git_counts)
 
 
-def test_a_stalled_sync_is_restored_at_the_wait_limit(stub, git_counts):
-    path, command = stub(STALLED, max_wait="1")
-    proc = subprocess.run(command, capture_output=True, text=True, check=False)
+def test_a_stalled_sync_is_restored_at_the_wait_limit(stub, git_counts, own_time):
+    proc, state = run_to_the_limit(stub, own_time, STALLED, NEVER_WAITED)
     assert proc.returncode == 0, proc.stderr
-    assert "wait limit" in proc.stderr
-    assert_paused_then_restored(read(path), git_counts)
+    assert "wait limit reached (phase Running)" in proc.stderr
+    assert_paused_then_restored(state, git_counts)
 
 
 def test_the_default_pause_limit_is_two_minutes():
@@ -424,7 +454,7 @@ def muted(silence: dict, labels: dict[str, str], now: datetime) -> bool:
 def test_silence_is_narrow_precedes_pause_and_outlasts_restore_without_renewal(stub, git_counts, checkout):
     path, command = stub(FAILED, max_wait="120")
     before = datetime.now(UTC)
-    proc = subprocess.run(with_silence(path, command), capture_output=True, text=True, check=False, timeout=40)
+    proc = subprocess.run(with_silence(path, command), capture_output=True, text=True, check=False, timeout=100)
     after = datetime.now(UTC)
     assert proc.returncode == 0, proc.stderr
     state = read(path)
@@ -451,7 +481,7 @@ def test_silence_is_narrow_precedes_pause_and_outlasts_restore_without_renewal(s
 def test_an_overlong_pause_pages_after_the_fixed_silence_end(stub, git_counts):
     # The API cannot be restored. The watchdog keeps sending the firing alert; expiry must expose it again.
     path, command = stub(STALLED, max_wait="1", fail_get=["verdify-api"])
-    proc = subprocess.run(with_silence(path, command), capture_output=True, text=True, check=False, timeout=40)
+    proc = subprocess.run(with_silence(path, command), capture_output=True, text=True, check=False, timeout=100)
     assert proc.returncode == 1, proc.stderr
     state = read(path)
     assert state["replicas"]["verdify-api"] == 0
@@ -468,16 +498,16 @@ def test_an_overlong_pause_pages_after_the_fixed_silence_end(stub, git_counts):
 
 
 @pytest.mark.parametrize("fault", ["fail", "hang", "missing", "malformed"])
-def test_silence_failure_is_bounded_and_does_not_stop_release_or_restore(stub, git_counts, fault):
+def test_silence_failure_is_bounded_and_does_not_stop_release_or_restore(stub, git_counts, own_time, fault):
     path, command = stub(FAILED)
     command = with_silence(path, command, fault)
     if fault == "missing":
         command[-1] = str(path.with_name("no-such-command"))
     elif fault == "malformed":
         command[-1] = "'unterminated"
-    started = time.monotonic()
-    proc = subprocess.run(command, capture_output=True, text=True, check=False, timeout=40)
-    assert time.monotonic() - started < 25
+    started = own_time()
+    proc = subprocess.run(command, capture_output=True, text=True, check=False, timeout=100)
+    assert own_time() - started < 25 + slowed(path)
     assert proc.returncode == 0, proc.stderr
     assert "WARNING: silence command failed" in proc.stderr
     if fault == "hang":
@@ -489,7 +519,7 @@ def test_silence_failure_is_bounded_and_does_not_stop_release_or_restore(stub, g
 
 def test_no_silence_command_warns_and_still_restores(stub, git_counts):
     path, command = stub(FAILED)
-    proc = subprocess.run(command, capture_output=True, text=True, check=False, timeout=40)
+    proc = subprocess.run(command, capture_output=True, text=True, check=False, timeout=100)
     assert proc.returncode == 0, proc.stderr
     assert "--silence-command is missing" in proc.stderr
     assert_paused_then_restored(read(path), git_counts)
@@ -498,20 +528,20 @@ def test_no_silence_command_warns_and_still_restores(stub, git_counts):
 @pytest.mark.parametrize("wait", ["nan", "inf", "-1", "0"])
 def test_nonpositive_or_unbounded_pause_limit_is_refused_before_calls(stub, wait):
     path, command = stub(FAILED, max_wait=wait)
-    proc = subprocess.run(with_silence(path, command), capture_output=True, text=True, check=False, timeout=40)
+    proc = subprocess.run(with_silence(path, command), capture_output=True, text=True, check=False, timeout=100)
     assert proc.returncode == 2
     assert "--max-wait must be finite and greater than zero" in proc.stderr
     assert read(path)["calls"] == []
 
 
-def test_the_account_that_is_named_like_the_hook_does_not_end_the_wait(stub, git_counts):
+def test_the_account_that_is_named_like_the_hook_does_not_end_the_wait(stub, git_counts, own_time):
     """An armed sync makes a ServiceAccount verdify-migrate in the wave before the Job of the same name."""
     account = {**hook("verdify-migrate", "Succeeded"), "kind": "ServiceAccount"}
-    path, command = stub(operation("Running", account, hook("verdify-migrate", "Running")), max_wait="2")
-    proc = subprocess.run(command, capture_output=True, text=True, check=False)
+    after_submit = operation("Running", account, hook("verdify-migrate", "Running"))
+    proc, state = run_to_the_limit(stub, own_time, after_submit, NEVER_WAITED)
     assert "migrate hook done" not in proc.stderr
-    assert "wait limit reached" in proc.stderr
-    assert_paused_then_restored(read(path), git_counts)
+    assert "wait limit reached (phase Running)" in proc.stderr
+    assert_paused_then_restored(state, git_counts)
 
 
 def started_and_paused(path: Path, command: list[str]) -> subprocess.Popen[str]:
@@ -591,7 +621,7 @@ def test_one_failing_deployment_does_not_stop_the_others(stub, git_counts):
 
 def test_a_hung_kubectl_in_the_restore_is_a_miss_and_the_others_are_restored(stub, git_counts, own_time):
     path, command = stub(FAILED, hang_get=["verdify-api"], call_timeout=CUT_OFF)
-    proc = run_with_a_hung_call(command, own_time)
+    proc = run_with_a_hung_call(path, command, own_time)
     assert proc.returncode == 1
     assert "NOT RESTORED: verdify-api" in proc.stderr
     state = read(path)
@@ -645,7 +675,7 @@ def test_a_submit_whose_reply_was_lost_is_recognised_as_ours(stub, git_counts):
 
 def test_a_hung_scale_to_zero_restores_without_submitting(stub, git_counts, own_time):
     path, command = stub(FAILED, hang_scale_zero=True, call_timeout=CUT_OFF)
-    proc = run_with_a_hung_call(command, own_time)
+    proc = run_with_a_hung_call(path, command, own_time)
     assert proc.returncode == 1
     assert "did not answer" in proc.stderr
     state = read(path)
@@ -655,7 +685,7 @@ def test_a_hung_scale_to_zero_restores_without_submitting(stub, git_counts, own_
 
 def test_a_hung_summary_still_ends_with_not_restored(stub, git_counts, own_time):
     path, command = stub(FAILED, fail_get=["verdify-api"], hang_table=True, call_timeout=CUT_OFF)
-    proc = run_with_a_hung_call(command, own_time)
+    proc = run_with_a_hung_call(path, command, own_time)
     assert proc.returncode == 1
     assert "Traceback" not in proc.stderr
     assert proc.stderr.rstrip().splitlines()[-1].startswith("NOT RESTORED: verdify-api")
@@ -697,13 +727,11 @@ def test_a_sync_of_the_same_operator_and_commit_is_not_taken_for_ours(stub, git_
     assert_paused_then_restored(state, git_counts)
 
 
-def test_the_wait_limit_counts_from_the_moment_the_three_go_down(stub, git_counts):
+def test_the_wait_limit_counts_from_the_moment_the_three_go_down(stub, git_counts, own_time):
     """Conflicts cost a second each. After the limit no sync starts: its migration would meet the running API."""
-    path, command = stub(STALLED, conflicts=3, max_wait="1")
-    proc = subprocess.run(command, capture_output=True, text=True, check=False)
+    proc, state = run_to_the_limit(stub, own_time, STALLED, "did not answer within", conflicts=4)
     assert proc.returncode == 1
     assert "too little of the wait limit is left, and the sync was not submitted" in proc.stderr
-    state = read(path)
     assert "submitted" not in state
     assert_paused_then_restored(state, git_counts)
 
@@ -737,12 +765,10 @@ def test_a_lost_reply_without_a_trace_is_never_sent_again(stub, git_counts):
     assert_paused_then_restored(state, git_counts)
 
 
-def test_a_submit_that_hangs_ends_with_the_wait_limit(stub, git_counts):
+def test_a_submit_that_hangs_ends_with_the_wait_limit(stub, git_counts, own_time):
     """The calls of the submit get what is left of the limit, not their whole time."""
-    path, command = stub(FAILED, hang_patch=True, max_wait="4", call_timeout="60")
-    started = time.monotonic()
-    proc = subprocess.run(command, capture_output=True, text=True, check=False, timeout=50)
-    assert time.monotonic() - started < 30
+    faults = {"hang_patch": True, "call_timeout": "60"}
+    proc, state = run_to_the_limit(stub, own_time, FAILED, "sync was not submitted", limits=(4, 16), **faults)
     assert proc.returncode == 1
     assert "NOT KNOWN whether the sync was submitted" in proc.stderr
-    assert_paused_then_restored(read(path), git_counts)
+    assert_paused_then_restored(state, git_counts)
