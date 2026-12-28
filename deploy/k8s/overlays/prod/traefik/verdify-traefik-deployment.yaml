@@ -56,8 +56,8 @@ spec:
       priorityClassName: estate-production  # vp#1546, D-328
       # Spread the 2 replicas across nodes so a single node loss can't take the
       # whole verdify edge tier down. Sprint ha-1 (#230): upgraded to HARD
-      # (DoNotSchedule) — 4 schedulable workers >= 2 replicas => always
-      # satisfiable, so the hard guarantee carries no Pending risk.
+      # (DoNotSchedule). Scheduling still depends on available resources and
+      # the other placement constraints.
       # matchLabelKeys:[pod-template-hash] so a rolling update's surging replica
       # also lands on a distinct node. nodeTaintsPolicy Honor keeps nodes with
       # untolerated taints, including the cordoned control plane, out of the

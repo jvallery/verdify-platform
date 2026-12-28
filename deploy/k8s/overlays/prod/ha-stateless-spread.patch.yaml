@@ -12,9 +12,8 @@
 #   1. replicas 1 -> 2 (N+1: survive one node loss/drain with >=1 ready endpoint).
 #   2. topologySpreadConstraints hostname maxSkew:1 whenUnsatisfiable:DoNotSchedule
 #      with matchLabelKeys:[pod-template-hash] -> the 2 replicas (and a rolling
-#      update's surging replica) land on 2 DISTINCT of the 4 schedulable workers
-#      (node4/5/6/7). 4 workers >= 2 replicas => the hard constraint is ALWAYS
-#      satisfiable, so DoNotSchedule carries no Pending risk.
+#      update's surging replica) spread across eligible workers. Scheduling
+#      still depends on available resources and the other placement constraints.
 #   3. RollingUpdate maxUnavailable:0, maxSurge:1 -> zero-downtime: scaling and
 #      every future rollout never drops the ready-endpoint count below running.
 #
