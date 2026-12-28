@@ -612,6 +612,11 @@ button.term:hover{border-color:var(--accent);background:none;color:inherit}
 .toast-body .actions{margin-bottom:0}
 @media(max-width:860px){.toasts{left:0;right:0;width:auto;padding-inline:var(--space-2);bottom:calc(var(--bar-h) + env(safe-area-inset-bottom) + var(--space-2))}}
 
+/* The words beside Stop all water while fertilizer is fed: under the button in the top bar and the tabs row, so neither grows; in the flow elsewhere. */
+.stop-all-note{font-size:var(--fs-sm);color:var(--text)}
+.topbar-stop,.page-tabs-end{position:relative}
+:is(.topbar-stop,.page-tabs-end) .stop-all-note{position:absolute;top:calc(100% + var(--space-2));right:0;z-index:var(--z-nav);width:18rem;padding:var(--space-2) var(--space-3);background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius-sm);box-shadow:var(--shadow-2)}
+.now-stop .stop-all-note{padding:0 .5rem .5rem}
 @media(max-width:860px){
   .page{gap:var(--space-5)}
   .page>.page-toolbar{margin-bottom:calc(var(--space-4) - var(--space-5))}

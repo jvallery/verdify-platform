@@ -7,7 +7,8 @@ import { cleanup, fireEvent, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Session } from "../lib/session";
-import { StopAllWater } from "./stop-all-water";
+import { NOW_QUERY_KEY } from "../lib/shell";
+import { FLUSH_NOTE, StopAllWater } from "./stop-all-water";
 import { renderUi, text } from "./test-render";
 import { ToastProvider } from "./toast";
 
@@ -47,4 +48,16 @@ test("compact hides the last word on phones (the stylesheet), wide is full width
   mount(<StopAllWater control={{ stop, sending: true }} />, { role: "operator", writesEnabled: true });
   expect(text(screen.getByRole("button"))).toBe("Sending…");
   expect(screen.getByRole("button").hasAttribute("disabled")).toBe(true);
+});
+
+test.each([
+  ["L02", "feed", true], ["L01", "prewet", true], ["L01", "flush", false], ["L01", "schedule", false], [null, null, false],
+])("with %s open for %s the button says that a clean flush follows: %s", (line_id, cause, says) => {
+  const client = new QueryClient();
+  client.setQueryData(NOW_QUERY_KEY, { running: line_id ? [{ equipment: "valve", line_id, cause, since: null }] : [] });
+  renderUi(<QueryClientProvider client={client}><ToastProvider><StopAllWater /></ToastProvider></QueryClientProvider>, { role: "operator", writesEnabled: true });
+  const described = button()!.getAttribute("aria-describedby");
+  expect(described !== null).toBe(says);
+  if (described) expect(text(document.getElementById(described))).toBe(FLUSH_NOTE);
+  else expect(screen.queryByText(FLUSH_NOTE)).toBeNull();
 });

@@ -108,6 +108,8 @@ never refetches.
   enable, VPD control, Schedule) saves manual on as well. Run, Stop, Pause, Resume, Clear fault and bursts carry no
   manual value and never change it. Only Iris skips manual items (Q-02); people and other agents may change them, each
   write storing the flag it carries (MCP's default is off), and Activity says so.
+- **Stop during a feed.** While fertilizer is fed (its prewet or feed), the words beside Stop all water say that a Stop
+  ends the feed, that clean water then flushes the line for up to 30 min, and that a second Stop ends the flush.
 - **Stop result.** Stop and Stop all water leave one toast until dismissed: "Stopped every running valve. VPD misting,
   fog and the next scheduled run can still start on their own; to keep a line off, disable it", with Disable for each
   line that was running (never L03 or fog L11, which have no enable on the board). Before the irrigation firmware it reads "Stopped every running valve. VPD misting and fog can
