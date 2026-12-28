@@ -300,9 +300,10 @@ checks took). Delete the Job by exact name after recording the receipt below.
 For when the database is lost, or when so much of it is wrong that all of it has to go back to an earlier moment. If
 only some rows are wrong or missing, [read them from a copy](#read-rows-from-a-copy) instead.
 
-**What is proven.** The copy, its checks and the three logins were rehearsed (the drill tables above). The full return
-to service, steps 3 to 7 with production's services on a recovered copy, was **never rehearsed**, neither from the
-archive nor from a nightly set. Read the output of every step before the next one.
+**What is proven.** The copy, its checks and the three logins were rehearsed (the drill tables above), and on 28 December
+2026 the way from a nightly set and the binding of a volume, on throwaway objects
+([times](#rehearsal-of-28-december-2026)). The full return to service, steps 3 to 7 with production's services on a
+recovered copy, was **never rehearsed**. Read the output of every step before the next one.
 
 The copy goes on a new volume and the old one is kept, so every step can be undone (step 8). Meanwhile the controller
 runs the greenhouse by itself ([Running alone](../CONTROL-ARCHITECTURE.md#6-running-alone)). It switches the lights too, by
@@ -368,9 +369,13 @@ readings are in the Longhorn volume. The `pv` is only the object by which Kubern
   on with step 2 if its readings are wrong or missing.
 - **Both are there, and the claim is anything else.** Nothing is lost: bind the volume to its claim
   again. If there is a claim, it is `Lost` or `Pending`, or it names another volume than `$VOLUME`, so it holds no readings
-  from before the loss: delete it.
+  from before the loss: delete it. Kubernetes keeps a claim in `Terminating` as long as any pod names it, a finished one
+  too. The finished pods of the base backup do, for two days. So look first, and delete the Jobs of the pods that are
+  listed, by exact name; keep a log that you still need. Never remove the claim's finalizer by hand.
 
   ```sh
+  kubectl --context vallery -n verdify-prod describe pvc "$CLAIM" | grep -A9 'Used By'      # pods that name the claim
+  kubectl --context vallery -n verdify-prod delete job verdify-db-base-backup-NUMBER        # each Job of these pods
   kubectl --context vallery -n verdify-prod delete pvc "$CLAIM"                             # if there is one
   kubectl --context vallery patch pv "$VOLUME" --type=json \
     -p '[{"op":"remove","path":"/spec/claimRef/uid"},{"op":"remove","path":"/spec/claimRef/resourceVersion"}]'
@@ -381,8 +386,8 @@ readings are in the Longhorn volume. The `pv` is only the object by which Kubern
 
   If the database then answers with its readings, no recovery is needed. If not, go on with step 2: `recover check`
   passes now.
-- **Only the `pv` is `NotFound`.** Nothing is lost here either. First delete the claim if there is one, as above: a `Pending`
-  one would take the new `pv`. Then make the `pv` again for the Longhorn volume, with the size that `$FILE` names, and go on
+- **Only the `pv` is `NotFound`.** Nothing is lost here either. First delete the claim if there is one, as above, with the
+  Jobs whose pods name it: a `Pending` one would take the new `pv`. Then make the `pv` again for the Longhorn volume, with the size that `$FILE` names, and go on
   above with `create -f "$FILE"`, without the `patch`:
 
   ```sh
@@ -404,7 +409,7 @@ readings are in the Longhorn volume. The `pv` is only the object by which Kubern
 - **The server says `NotFound` for both.** The volume is lost, and all readings after `$T` with it. There is no way back to
   it (step 8). Look at the claim:
   - `NotFound`: leave the database at 0. Give every step up to `render` in step 6 the option `--lost-claim "$CLAIM"`.
-  - `Lost`, or `Pending`: the same, but delete a `Pending` claim first. It has no volume.
+  - `Lost`, or `Pending`: the same, but delete a `Pending` claim first, as above. It has no volume.
   - `Bound` to another volume: the StatefulSet has made the claim again, and that volume holds nothing from before the
     loss. Go on **without** the option, and leave the database at 0.
 
@@ -412,7 +417,8 @@ readings are in the Longhorn volume. The `pv` is only the object by which Kubern
   size and class from the StatefulSet.
 - **There is no answer, or another error.** That is not a lost volume. Repair the access first.
 
-Binding a volume again was not rehearsed. The way without the claim is only covered by `tests/test_db_recover.py`.
+Binding a volume again, with its `pv` and with a new one, was rehearsed on a throwaway volume on 28 December 2026
+([times](#rehearsal-of-28-december-2026)). The way without the claim is only covered by `tests/test_db_recover.py`.
 
 **2. Make the copy on the new claim**, with the archive drill's Job. The old database may still run meanwhile, or be lost.
 
@@ -615,14 +621,23 @@ the archive reaches back.
 ### From a nightly set instead
 
 Only when the archive cannot give the copy. A nightly set is up to a day old, and a restore from a dump makes a new
-cluster, so four things differ. The restore of step 2 was rehearsed on 23 December 2026 (705 seconds), the four together
-were not. The set must hold the newest migration: a migration names the digests of the database it was written for, and
-refuses another one. So a set from before 25 December 2026, the monthly one of December included, is only for
-[reading rows](#read-rows-from-a-copy).
+cluster, so four things differ. They were rehearsed together on 28 December 2026
+([times, and what is still open](#rehearsal-of-28-december-2026)).
+
+**Does the set hold the newest migration?** The Job's log names the set's `latest_migration`; compare it with the newest
+file in `db/migrations`. If a newer one is there, today's release cannot start on the set: a migration names the digests
+of the database it was written for, and refuses another one. The rehearsal showed it, with a set one day old and
+four migrations behind. Then the set goes into service with the release that ran when it was written. Find that release and
+bring it back as in item 3 of [A copy from before migration 346](#a-copy-from-before-migration-346), with the time of the
+set as `$T`, and put the receipts
+of step 6 below into its files, under the set's newest migration. Leave out the newer migrations and their images until
+their digests have been measured again on the new database. A set from before 25 December 2026, the monthly one of
+December included, is only for [reading rows](#read-rows-from-a-copy).
 
 **Step 2** restores the set onto the new claim. The roles have new ids then, so the Job renews the login receipts. It also
 gives the database its name back and logs in as the three services. Its log ends with three `new receipt` lines (keep them
-for step 6), `logged in as api ingestor mcp` and `PASS`.
+for step 6), `logged in as api ingestor mcp` and `PASS`. Two restores of one set gave the same three receipts. So if the
+weekly drill has already restored this set, its log has them, and the pull request of step 6 can begin during the copy.
 
 The run id ends with the number of the new pod: `recovery-1` for `verdify-db-1`. After an earlier recovery, or on a second
 try, it is `recovery-2` here and in the names below, and `copy`, `stop` and `start` get `--ordinal 2`.
@@ -648,7 +663,7 @@ echo 'host all all all scram-sha-256' >> "$PGDATA/pg_hba.conf"
 printf '%s\n' 'max_worker_processes = 31' 'max_locks_per_transaction = 128' 'random_page_cost = 1.1' 'jit = off' \
   >> "$PGDATA/postgresql.conf"
 printf '%s\n%s\n' "$POSTGRES_PASSWORD" "$POSTGRES_PASSWORD" | psql -qX -U verdify -d verdify -c '\password verdify'
-vacuumdb -U verdify -d verdify --analyze-only
+vacuumdb -U verdify -d verdify -j 8 --analyze-only
 SH
 kubectl --context vallery -n verdify-prod rollout restart statefulset/verdify-db
 kubectl --context vallery -n verdify-prod rollout status statefulset/verdify-db --timeout=30m
@@ -656,7 +671,7 @@ kubectl --context vallery -n verdify-prod rollout status statefulset/verdify-db 
 
 **Leave out step 5: no `recover writers`.** The roles of a nightly set have no passwords, so no service could log in. The
 services stay stopped until the full sync of step 6, whose hooks set the passwords. That includes a pull request with its
-checks and a build of the migrate image: count on more than an hour.
+checks and a build of the migrate image: count on more than an hour, beside the 20 minutes or so of the steps before it.
 
 **Step 6** is a release with a full sync. Each release compares the receipts with digests in Git, so the three from the
 Job's log go in as the newest: `SUCCESSOR_<n>_DIGESTS` and `SUCCESSOR_<n>_MCP_DIGEST` in
@@ -665,3 +680,34 @@ Job's log go in as the newest: `SUCCESSOR_<n>_DIGESTS` and `SUCCESSOR_<n>_MCP_DI
 sync ([prod-promotion.md](prod-promotion.md)). Its hooks give every service login its password, and it starts the
 writers. Run `recover git --checkout .` for the same pull request, `recover render` before the sync, the operator checks
 after it, `recover writers` for the CronJob `verdify-greenhouse-brief`, which the sync leaves suspended, and then step 7.
+
+#### Rehearsal of 28 December 2026
+
+On a StatefulSet, a claim and a volume of its own, beside production, with the set `verdify-20261227T091712Z` (663 MB, 6.9 GB
+restored) and the code of `copy --nightly` and `start --copy-job` under other names. The set was first copied from the
+backup volume at 20 MB/s, and the Job restored from that copy.
+
+| Step | Time | Result |
+|---|---|---|
+| Copy of the set from the backup volume, slowed down on purpose | 33 s | |
+| 2, the restore Job on the new claim | 696 s | `PASS`, 588,968 `climate` rows |
+| 4, `start`, until the pod is ready | 25 s | newest migration 352, three logins on the local socket |
+| After step 4: login rule, settings, password, statistics | 289 s | nearly all of it is the statistics, one table at a time. A second run with `-j 8`, on a warm cache, took 102 s, so the command has `-j 8` now |
+| After step 4: the restart | 15 s | the four settings are in force |
+| 6, the receipts written into the three files of the set's release | | the four test files that read them pass |
+| 6, the migrate hook without the new receipts | 12 s | refuses: `reviewed post-249 boundary is not exact` |
+| 6, the migrate hook and the five role hooks with them, one after the other | 94 s | all pass, and set 13 passwords |
+| 6, today's migrate hook, with the receipts entered at 352 | 27 s | refuses: `353 refuses an unqualified predecessor`; nothing was changed |
+| Logins of the API, the ingestor and the MCP server over the network | | accepted with the password; refused with a wrong one and with none |
+| 1, claim deleted, volume bound again by the `patch` | 1 s, and 24 s until the database is ready | the claim hung in `Terminating` until the two finished Jobs that named it were deleted |
+| 1, claim and `pv` deleted, `pv` made again | 2 s, and 23 s until ready | |
+
+After each of the two bindings all 80 tables had the same number of rows as before, and after the second one the
+logins worked as before. Production ran on: its database was not restarted, and `climate` has no gap.
+
+**Still not rehearsed,** because only a real switch or a real sync shows it: `stop` and `writers`; the database's new name
+in the archive, and archiving from the new cluster; the pull request of step 6 with `recover git` and `recover render`,
+its checks and the build of its images; the full sync by Argo CD (the hooks ran as plain Jobs, with the two changed scripts
+mounted over an existing image); the services on the new database; the base backup of step 7. The passwords were made
+for the rehearsal, so the real ones were not tried. The return of an older release for a set that lacks the newest
+migration was tried with its hooks only.
