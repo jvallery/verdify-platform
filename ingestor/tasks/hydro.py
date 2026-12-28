@@ -2,8 +2,8 @@
 
 Every 300 s: read the meter over the Tuya local protocol (``hydro_probe``),
 decode, validate with ``ClimateRow`` and overlay the ``hydro_*`` columns onto
-the newest ESP32 ``climate`` row through the statement ``ha_sensor_sync``
-shares. While the host or a key file of the optional ``verdify-hydro-probe``
+the newest ESP32 ``climate`` row through ``update_latest_climate_row``.
+While the host or a key file of the optional ``verdify-hydro-probe``
 Secret is missing the reader idles: one log line per process, no I/O.
 
 The meter answers for a few minutes after it joins Wi-Fi, then stops answering

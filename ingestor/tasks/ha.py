@@ -6,6 +6,8 @@ surface so every `from tasks import X` still resolves.
 """
 
 import os
+import tempfile
+from pathlib import Path
 
 import history_spool
 import shared
@@ -15,7 +17,6 @@ from task_health import note_failure
 
 from ._common import (
     _HA_STATE_FILE,
-    _HYDRO_MAP,
     _LIGHT_ENTITIES,
     _OCCUPANCY_ENTITIES,
     GREENHOUSE_ID,
@@ -25,7 +26,6 @@ from ._common import (
     LEAK_TRIGGER_GPM,
     UTC,
     AlertEnvelope,
-    ClimateRow,
     EquipmentStateEvent,
     HARefused,
     ValidationError,
@@ -42,15 +42,23 @@ from ._common import (
     json,
     log,
     sync_occupancy_state,
-    update_latest_climate_row,
 )
+
+# Flow normally arrives every few seconds; an old reading is not a new observation.
+WATER_FLOW_MAX_AGE_S = 300
 
 
 async def water_flowing_sync(pool: asyncpg.Pool) -> None:
     global _leak_counter, _leak_state
     async with pool.acquire() as conn:
-        flow = await conn.fetchval("SELECT flow_gpm FROM climate WHERE flow_gpm IS NOT NULL ORDER BY ts DESC LIMIT 1")
-        flow = float(flow) if flow is not None else 0.0
+        sample = await conn.fetchrow(
+            "SELECT ts, flow_gpm FROM climate WHERE flow_gpm IS NOT NULL ORDER BY ts DESC LIMIT 1"
+        )
+        if sample is None or not 0 <= (datetime.now(UTC) - sample["ts"]).total_seconds() <= WATER_FLOW_MAX_AGE_S:
+            log.warning("water_flowing_sync: no fresh flow reading; leaving flow and leak state unchanged")
+            note_failure()
+            return
+        flow = float(sample["flow_gpm"])
 
         # water_flowing
         flowing = flow > 0.05
@@ -283,13 +291,12 @@ async def _read_home_assistant(pool: asyncpg.Pool, entity_ids: list[str]) -> dic
 
 
 async def ha_sensor_sync(pool: asyncpg.Pool) -> None:
-    """Poll the three reads Home Assistant keeps (D-IRP-24, irrigation §7).
+    """Poll the Lutron light readback and Frigate occupancy sensor.
 
-    The Lutron grow-light readback, the YINMIK hydro probe (until #1183) and the
-    Frigate occupancy sensor. Nothing else is requested from Home Assistant.
+    Reservoir telemetry belongs to the direct hydro_probe_sync reader.
     """
     global _ha_prev_state
-    all_eids = list(_LIGHT_ENTITIES) + list(_HYDRO_MAP) + list(_OCCUPANCY_ENTITIES)
+    all_eids = list(_LIGHT_ENTITIES) + list(_OCCUPANCY_ENTITIES)
     states = await _read_home_assistant(pool, all_eids)
     if not states:
         await expire_occupancy_latch(pool, "ha_sensor_sync")
@@ -297,20 +304,28 @@ async def ha_sensor_sync(pool: asyncpg.Pool) -> None:
         return
 
     # Load previous state on first run
-    if not _ha_prev_state and _HA_STATE_FILE.exists():
-        _ha_prev_state = json.loads(_HA_STATE_FILE.read_text())
+    if not _ha_prev_state:
+        try:
+            previous = json.loads(_HA_STATE_FILE.read_text())
+            if not isinstance(previous, dict):
+                raise ValueError("expected an object")
+            _ha_prev_state = previous
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError) as exc:
+            log.warning("HA state cache unreadable (%s); rebuilding from current observations", type(exc).__name__)
 
     now = datetime.now(UTC)
     new_state = dict(_ha_prev_state)
     occupancy_observations: list[tuple[bool, datetime, datetime | None]] = []
 
     # Occupancy → latched system_state + ESP32 occupancy switch. The Frigate
-    # sensor through HA is the only input (decisions Round 2b A). Every poll
+    # sensor through HA supplements the Frigate MQTT subscriber. Every poll
     # that sees it available is an observation: ON re-extends the latch from
     # the poll time, capped at OCCUPANCY_VISIT_MAX_MIN after the ON edge
-    # (HA last_changed); OFF releases at once. An unavailable sensor records
-    # nothing, so expire_occupancy_latch() below ends the hold
-    # OCCUPANCY_LATCH_MIN after the last ON poll.
+    # (HA last_changed). OFF leaves an active latch intact; an unavailable
+    # sensor records nothing. expire_occupancy_latch() below ends the hold
+    # OCCUPANCY_LATCH_MIN after the last detection, subject to the visit cap.
     for eid, entity in _OCCUPANCY_ENTITIES.items():
         ha = _ha_state(states, eid)
         if ha is None or not ha.is_available:
@@ -343,24 +358,6 @@ async def ha_sensor_sync(pool: asyncpg.Pool) -> None:
         await expire_occupancy_latch(pool, "ha_sensor_sync")
 
     async with pool.acquire() as conn:
-        # Hydro probe → climate, merged into the latest ESP32 climate row.
-        climate_cols = {}
-        for eid, (col, conv) in _HYDRO_MAP.items():
-            ha = _ha_state(states, eid)
-            if ha is None:
-                continue
-            val = ha.as_float()
-            if val is not None:
-                climate_cols[col] = conv(val) if conv else val
-        if climate_cols:
-            try:
-                ClimateRow.model_validate({"ts": now, **climate_cols})
-            except ValidationError as e:
-                log.error("HA climate overlay failed schema validation: %s", e)
-                climate_cols = {}
-        if climate_cols:
-            await update_latest_climate_row(conn, climate_cols)
-
         # Grow lights → equipment_state. Record every HA poll so lighting
         # traceability can prove physical state after OTA even if a relay held.
         for eid, equip in _LIGHT_ENTITIES.items():
@@ -385,4 +382,21 @@ async def ha_sensor_sync(pool: asyncpg.Pool) -> None:
             new_state[eid] = is_on
 
     _ha_prev_state = new_state
-    _HA_STATE_FILE.write_text(json.dumps(new_state))
+    _save_ha_state(new_state)
+
+
+def _save_ha_state(state: dict) -> None:
+    """Replace the cache only after a complete write on the same filesystem."""
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", dir=_HA_STATE_FILE.parent, prefix=f".{_HA_STATE_FILE.name}.", delete=False
+        ) as stream:
+            temporary = Path(stream.name)
+            json.dump(state, stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, _HA_STATE_FILE)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)

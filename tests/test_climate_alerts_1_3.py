@@ -312,16 +312,6 @@ def test_one_failing_read_skips_its_alert_and_the_others_are_still_evaluated():
     assert heat_kept == frozenset() and [a["alert_type"] for a in alerts._heat_power_alerts(heat)] == ["heat_no_power"]
 
 
-def test_every_new_read_in_the_monitor_is_guarded_and_its_type_kept_open():
-    import inspect
-
-    monitor = inspect.getsource(alerts.alert_monitor)
-    for read in ("_CLOCK_SQL", "_HEAT_SQL", "FROM v_band_device_divergence"):
-        before = monitor[: monitor.index(read)]
-        assert "_guarded_fetchrow(" in before[-500:], read
-    assert "preserve_open_types=delivery_preserved | read_preserved | irrigation_preserved" in monitor
-
-
 def band(diff, age_s, *, edge=None):
     return {
         "max_temp_abs_diff": edge,

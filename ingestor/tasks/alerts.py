@@ -1,11 +1,7 @@
-"""tasks.alerts — split from the monolithic tasks.py (issue #46).
-
-Behaviour-preserving extraction; bodies are byte-identical to the
-original module. The tasks package __init__ re-exports the public
-surface so every `from tasks import X` still resolves.
-"""
+"""Independent alert checks and the shared alert-log lifecycle."""
 
 from collections.abc import Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
 
@@ -62,6 +58,8 @@ from ._common import (
     soil_dryout_probes,
 )
 from .coverage_alerts import (
+    COVERAGE_TYPES,
+    H3_TYPES,
     LAW_BAND_SQL,
     SOIL_OPEN_ROWS_SQL,
     coverage_cycle,
@@ -193,6 +191,24 @@ def _setpoint_delivery_stuck_alert(rows: Sequence[Mapping]) -> dict[str, object]
 
 
 _READ_FAILED = object()
+
+
+@contextmanager
+def _alert_check(alerts, preserved, *types):
+    """Isolate one independent check, including its reads and evaluation.
+
+    A failed check contributes no partial envelopes and cannot resolve its open
+    rows. Exception deliberately excludes cancellation and other BaseExceptions.
+    The periodic task still records a failed pass even if later checks succeed.
+    """
+    start = len(alerts)
+    try:
+        yield
+    except Exception as e:
+        del alerts[start:]
+        preserved.update(types)
+        note_failure()
+        log.warning("alert check for %s failed: %s", ", ".join(types), e)
 
 
 async def _guarded_fetchrow(conn, types: frozenset[str], sql: str, *args) -> tuple[object, frozenset[str]]:
@@ -1575,69 +1591,74 @@ def _reservoir_out(samples: Sequence[Mapping], limits: Mapping[str, tuple[float,
 async def alert_monitor(pool: asyncpg.Pool) -> None:
     async with pool.acquire() as conn:
         alerts = []
+        read_preserved = set()
+        leak_refresh_only_keys = frozenset()
+        soil_keep_open_keys, soil_unpotted_keys = set(), set()
 
         # 1. sensor_offline: one row per silent device, one per other sensor (#1664)
-        alerts.extend(
-            _sensor_offline_alerts(
-                await conn.fetch(
-                    "SELECT sensor_id, type, staleness_ratio FROM v_sensor_staleness WHERE is_stale = true"
+        with _alert_check(alerts, read_preserved, "sensor_offline"):
+            alerts.extend(
+                _sensor_offline_alerts(
+                    await conn.fetch(
+                        "SELECT sensor_id, type, staleness_ratio FROM v_sensor_staleness WHERE is_stale = true"
+                    )
                 )
             )
-        )
 
-        forecast_health = await conn.fetchrow(
-            """
-            SELECT max(fetched_at) AS latest_fetched_at,
-                   EXTRACT(EPOCH FROM now() - max(fetched_at))::int AS age_s,
-                   count(DISTINCT ts) FILTER (
-                       WHERE ts >= date_trunc('hour', now())
-                         AND ts < date_trunc('hour', now()) + interval '2 hours'
-                   )::int AS current_horizon_hours,
-                   count(DISTINCT ts) FILTER (
-                       WHERE ts >= now()
-                         AND ts < now() + interval '24 hours'
-                   )::int AS future_24h_hours
-              FROM weather_forecast
-            """
-        )
-        forecast_age_s = forecast_health["age_s"] if forecast_health else None
-        current_horizon_hours = int(forecast_health["current_horizon_hours"] or 0) if forecast_health else 0
-        future_24h_hours = int(forecast_health["future_24h_hours"] or 0) if forecast_health else 0
-        latest_fetched_at = forecast_health["latest_fetched_at"] if forecast_health else None
-        if (
-            latest_fetched_at is None
-            or forecast_age_s is None
-            or forecast_age_s > _FORECAST_STALE_THRESHOLD_S
-            or current_horizon_hours == 0
-            or future_24h_hours < 12
-        ):
-            reason_parts = []
-            if latest_fetched_at is None:
-                reason_parts.append("no forecast rows")
-            elif forecast_age_s is not None and forecast_age_s > _FORECAST_STALE_THRESHOLD_S:
-                reason_parts.append(f"last fetch {forecast_age_s // 60}min ago")
-            if current_horizon_hours == 0:
-                reason_parts.append("no current-hour forecast coverage")
-            if future_24h_hours < 12:
-                reason_parts.append(f"only {future_24h_hours} distinct future forecast hours")
-            alerts.append(
-                {
-                    "alert_type": "sensor_offline",
-                    "severity": "warning",
-                    "category": "system",
-                    "sensor_id": _FORECAST_STALE_SENSOR_ID,
-                    "zone": None,
-                    "message": "Forecast data stale: " + "; ".join(reason_parts),
-                    "details": {
-                        "type": "forecast_sync",
-                        "staleness_ratio": round(float(forecast_age_s) / float(_FORECAST_STALE_THRESHOLD_S), 2)
-                        if forecast_age_s is not None
-                        else None,
-                    },
-                    "metric_value": float(forecast_age_s) if forecast_age_s is not None else None,
-                    "threshold_value": float(_FORECAST_STALE_THRESHOLD_S),
-                }
+        with _alert_check(alerts, read_preserved, "sensor_offline"):
+            forecast_health = await conn.fetchrow(
+                """
+                SELECT max(fetched_at) AS latest_fetched_at,
+                       EXTRACT(EPOCH FROM now() - max(fetched_at))::int AS age_s,
+                       count(DISTINCT ts) FILTER (
+                           WHERE ts >= date_trunc('hour', now())
+                             AND ts < date_trunc('hour', now()) + interval '2 hours'
+                       )::int AS current_horizon_hours,
+                       count(DISTINCT ts) FILTER (
+                           WHERE ts >= now()
+                             AND ts < now() + interval '24 hours'
+                       )::int AS future_24h_hours
+                  FROM weather_forecast
+                """
             )
+            forecast_age_s = forecast_health["age_s"] if forecast_health else None
+            current_horizon_hours = int(forecast_health["current_horizon_hours"] or 0) if forecast_health else 0
+            future_24h_hours = int(forecast_health["future_24h_hours"] or 0) if forecast_health else 0
+            latest_fetched_at = forecast_health["latest_fetched_at"] if forecast_health else None
+            if (
+                latest_fetched_at is None
+                or forecast_age_s is None
+                or forecast_age_s > _FORECAST_STALE_THRESHOLD_S
+                or current_horizon_hours == 0
+                or future_24h_hours < 12
+            ):
+                reason_parts = []
+                if latest_fetched_at is None:
+                    reason_parts.append("no forecast rows")
+                elif forecast_age_s is not None and forecast_age_s > _FORECAST_STALE_THRESHOLD_S:
+                    reason_parts.append(f"last fetch {forecast_age_s // 60}min ago")
+                if current_horizon_hours == 0:
+                    reason_parts.append("no current-hour forecast coverage")
+                if future_24h_hours < 12:
+                    reason_parts.append(f"only {future_24h_hours} distinct future forecast hours")
+                alerts.append(
+                    {
+                        "alert_type": "sensor_offline",
+                        "severity": "warning",
+                        "category": "system",
+                        "sensor_id": _FORECAST_STALE_SENSOR_ID,
+                        "zone": None,
+                        "message": "Forecast data stale: " + "; ".join(reason_parts),
+                        "details": {
+                            "type": "forecast_sync",
+                            "staleness_ratio": round(float(forecast_age_s) / float(_FORECAST_STALE_THRESHOLD_S), 2)
+                            if forecast_age_s is not None
+                            else None,
+                        },
+                        "metric_value": float(forecast_age_s) if forecast_age_s is not None else None,
+                        "threshold_value": float(_FORECAST_STALE_THRESHOLD_S),
+                    }
+                )
 
         # 1b. House climate OUT of the commanded band — the wet-night detector.
         # The 2026-06-15 regression ran the house at RH ~84% / VPD ~0.37 (far
@@ -1646,8 +1667,122 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
         # actual house VPD to the commanded vpd_low/high; fire when sustained
         # out-of-band — too WET (below floor = the orchid-drying risk) or too DRY
         # (above ceiling = over-drying risk). Auto-resolves on recovery.
-        band_drift = await conn.fetchrow(
-            """
+        with _alert_check(alerts, read_preserved, "house_band_drift"):
+            await _house_band_drift_check(conn, alerts, read_preserved)
+
+        with _alert_check(alerts, read_preserved, "band_device_db_divergence"):
+            await _band_divergence_check(conn, alerts, read_preserved)
+
+        # 1c. clock_unconfirmed: the controller's clock is off or has not synced (#1638)
+        with _alert_check(alerts, read_preserved, "clock_unconfirmed"):
+            clock_row = await conn.fetchrow(_CLOCK_SQL)
+            if clock_row is None or (clock_row["offset_s"] is None and not clock_row["sntp_invalid_30m"]):
+                read_preserved.add("clock_unconfirmed")
+            clock = _clock_unconfirmed_alert(clock_row)
+            if clock is not None:
+                alerts.append(clock)
+
+        with _alert_check(
+            alerts, read_preserved, "irrigation_fence_breach", "irrigation_run_missed", "irrigation_line_faulted"
+        ):
+            await _irrigation_check(conn, alerts, read_preserved)
+        with _alert_check(alerts, read_preserved, "temp_safety"):
+            await _temp_safety_check(conn, alerts, read_preserved)
+        with _alert_check(alerts, read_preserved, "house_cold"):
+            await _house_cold_check(conn, alerts, read_preserved)
+        with _alert_check(alerts, read_preserved, "reservoir_out_of_range"):
+            await _reservoir_check(conn, alerts, read_preserved)
+        with _alert_check(alerts, read_preserved, "sensor_fault"):
+            fault = await _sensor_fault_alert(conn)
+            if fault is not None:
+                alerts.append(fault)
+        with _alert_check(alerts, read_preserved, "law_constants_mismatch"):
+            mismatch = await _law_constants_alert(conn, LAW_CONSTANTS_SHA256)
+            if mismatch is not None:
+                alerts.append(mismatch)
+        with _alert_check(alerts, read_preserved, "payload_rejected"):
+            alerts.extend(_payload_rejected_alerts(dict(shared.payload_rejected_since), datetime.now(UTC)))
+        with _alert_check(alerts, read_preserved, "vpd_extreme"):
+            await _vpd_extreme_check(conn, alerts, read_preserved)
+        with _alert_check(alerts, read_preserved, "leak_detected"):
+            leak, leak_refresh_only_keys = await _leak_cycle_alert(conn)
+            if leak is not None:
+                alerts.append(leak)
+        with _alert_check(alerts, read_preserved, "esp32_reboot"):
+            reboot, failed = await reboot_check(conn)
+            if failed:
+                note_failure()
+            if reboot is not None:
+                alerts.append(reboot)
+            read_preserved |= failed
+        with _alert_check(alerts, read_preserved, "climate_action_proof_stale"):
+            await _action_proof_check(conn, alerts)
+        with _alert_check(alerts, read_preserved, "lighting_cfg_threshold_drift"):
+            await _lighting_check(conn, alerts)
+        with _alert_check(alerts, read_preserved, "heat_no_power", "heat_manual_override"):
+            heat_row = await conn.fetchrow(_HEAT_SQL, HEAT_SETTLE)
+            if heat_row is None or (heat_row["samples"] or 0) < HEAT_MIN_FRESH_SAMPLES:
+                read_preserved.update({"heat_no_power", "heat_manual_override"})
+            else:
+                alerts.extend(_heat_power_alerts(heat_row))
+        soil_active_zones = None
+        with _alert_check(alerts, read_preserved, "soil_sensor_offline", "soil_dryout"):
+            soil_active_zones = {str(r["zone"]) for r in await conn.fetch(ACTIVE_PLANTING_ZONES_SQL)}
+        if soil_active_zones is not None:
+            local_hour = datetime.now(ZoneInfo("America/Denver")).hour
+            with _alert_check(alerts, read_preserved, "soil_sensor_offline"):
+                soil_alerts, kept, unpotted = await _soil_probe_offline_cycle(conn, soil_active_zones, local_hour)
+                alerts.extend(soil_alerts)
+                soil_keep_open_keys.update(kept)
+                soil_unpotted_keys.update(unpotted)
+            with _alert_check(alerts, read_preserved, "soil_dryout"):
+                await _soil_dryout_check(
+                    conn, alerts, read_preserved, soil_keep_open_keys, soil_active_zones, local_hour
+                )
+        with _alert_check(alerts, read_preserved, "irrigation_feedback_gap"):
+            await _irrigation_feedback_check(conn, alerts)
+        with _alert_check(alerts, read_preserved, "heat_staging_inversion"):
+            await _heat_staging_check(conn, alerts)
+        with _alert_check(alerts, read_preserved, "firmware_version_mismatch"):
+            await _firmware_check(conn, alerts, read_preserved)
+        with _alert_check(alerts, read_preserved, "heap_pressure_warning", "heap_pressure_critical"):
+            await _heap_check(conn, alerts)
+        with _alert_check(alerts, read_preserved, "setpoint_delivery_stuck"):
+            stuck_alert, failed = await _setpoint_delivery_cycle(conn)
+            read_preserved |= failed
+            if stuck_alert is not None:
+                alerts.append(stuck_alert)
+        with _alert_check(alerts, read_preserved, *COVERAGE_TYPES, *H3_TYPES):
+            coverage_alerts, failed = await coverage_cycle(conn)
+            if failed:
+                note_failure()
+            alerts.extend(coverage_alerts)
+            read_preserved |= failed
+        with _alert_check(alerts, read_preserved, "esp32_push_failed"):
+            await _resolve_recovered_push_failures(conn)
+
+        # The silence reader already marks failures and applies no silences on
+        # an unreadable table. Shared lifecycle write failures still propagate.
+        silences = await _active_alert_silences(conn)
+        refresh_only_keys = set(leak_refresh_only_keys)
+        if datetime.now(UTC) - _STARTED_AT < _td(minutes=10):
+            refresh_only_keys.update(
+                (a["alert_type"], a["sensor_id"]) for a in alerts if a["alert_type"] in PROBE_OFFLINE_ALERT_TYPES
+            )
+        await _sync_monitor_alerts(
+            conn,
+            alerts,
+            keep_open_keys=soil_keep_open_keys,
+            unpotted_keys=soil_unpotted_keys,
+            refresh_only_keys=refresh_only_keys,
+            silences=silences,
+            preserve_open_types=read_preserved,
+        )
+
+
+async def _house_band_drift_check(conn, alerts, read_preserved):
+    band_drift = await conn.fetchrow(
+        """
             WITH cmd AS (
               SELECT fn_crop_band_value('house','vpd_low',  now()) AS vpd_low,
                      fn_crop_band_value('house','vpd_high', now()) AS vpd_high,
@@ -1667,139 +1802,141 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
                    count(*) FILTER (WHERE r.vpd_avg > (SELECT vpd_high FROM cmd) + 0.12) AS rows_dry
               FROM recent r
             """
-        )
-        if band_drift and band_drift["band_low"] is not None and int(band_drift["total"] or 0) >= 15:
-            total = int(band_drift["total"])
-            wet_frac = int(band_drift["rows_wet"] or 0) / total
-            dry_frac = int(band_drift["rows_dry"] or 0) / total
-            if wet_frac > 0.8 or dry_frac > 0.8:
-                too_wet = wet_frac >= dry_frac
-                frac = wet_frac if too_wet else dry_frac
-                alerts.append(
-                    {
-                        "alert_type": "house_band_drift",
-                        "severity": "warning",
-                        "category": "climate",
-                        "sensor_id": None,
-                        "zone": "house",
-                        "message": (
-                            f"House {'TOO WET' if too_wet else 'TOO DRY'} vs commanded band "
-                            f"for {int(frac * 45)}+ of last 45min: actual VPD "
-                            f"{band_drift['actual_vpd']} kPa / RH {band_drift['actual_rh']}% vs band "
-                            f"[{round(float(band_drift['band_low']), 2)}-{round(float(band_drift['band_high']), 2)}]"
-                            + (" — ORCHID DRYING AT RISK" if too_wet else " — over-drying risk")
-                        ),
-                        "details": {
-                            "actual_vpd": float(band_drift["actual_vpd"]),
-                            "actual_rh": float(band_drift["actual_rh"]),
-                            "band_low": float(band_drift["band_low"]),
-                            "band_high": float(band_drift["band_high"]),
-                            "band_target": float(band_drift["band_target"]),
-                            "wet_frac": round(wet_frac, 2),
-                            "dry_frac": round(dry_frac, 2),
-                        },
-                        "metric_value": float(band_drift["actual_vpd"]),
-                        "threshold_value": float(band_drift["band_low"]) if too_wet else float(band_drift["band_high"]),
-                    }
-                )
+    )
+    if (
+        band_drift
+        and all(band_drift[field] is not None for field in ("band_low", "band_high", "actual_vpd"))
+        and int(band_drift["total"] or 0) >= 15
+    ):
+        total = int(band_drift["total"])
+        wet_frac = int(band_drift["rows_wet"] or 0) / total
+        dry_frac = int(band_drift["rows_dry"] or 0) / total
+        if wet_frac > 0.8 or dry_frac > 0.8:
+            too_wet = wet_frac >= dry_frac
+            frac = wet_frac if too_wet else dry_frac
+            alerts.append(
+                {
+                    "alert_type": "house_band_drift",
+                    "severity": "warning",
+                    "category": "climate",
+                    "sensor_id": None,
+                    "zone": "house",
+                    "message": (
+                        f"House {'TOO WET' if too_wet else 'TOO DRY'} vs commanded band "
+                        f"for {int(frac * 45)}+ of last 45min: actual VPD "
+                        f"{band_drift['actual_vpd']} kPa / RH {band_drift['actual_rh']}% vs band "
+                        f"[{round(float(band_drift['band_low']), 2)}-{round(float(band_drift['band_high']), 2)}]"
+                        + (" — ORCHID DRYING AT RISK" if too_wet else " — over-drying risk")
+                    ),
+                    "details": {
+                        "actual_vpd": float(band_drift["actual_vpd"]),
+                        "actual_rh": float(band_drift["actual_rh"]),
+                        "band_low": float(band_drift["band_low"]),
+                        "band_high": float(band_drift["band_high"]),
+                        "band_target": float(band_drift["band_target"]),
+                        "wet_frac": round(wet_frac, 2),
+                        "dry_frac": round(dry_frac, 2),
+                    },
+                    "metric_value": float(band_drift["actual_vpd"]),
+                    "threshold_value": float(band_drift["band_low"]) if too_wet else float(band_drift["band_high"]),
+                }
+            )
 
-        # 1b. band_device_db_divergence — the device's resolved on-chip band vs
-        # the DB-served band (issue 2). Catches a silent firmware-vs-DB curve skew,
-        # a frozen/unsynced on-chip band, or sw_onchip_band_enabled flipped off —
-        # all of which the compliance panels (which read the DB band) would HIDE.
-        # Since migration 250 the edge inputs are NULL in on-chip mode; the served temperature target
-        # difference reads there (#1638).
-        bdd, read_preserved = await _guarded_fetchrow(
-            conn,
-            frozenset({"band_device_db_divergence"}),
-            """
+    else:
+        read_preserved.add("house_band_drift")
+
+
+async def _band_divergence_check(conn, alerts, read_preserved):
+    # 1b. band_device_db_divergence — the device's resolved on-chip band vs
+    # the DB-served band (issue 2). Catches a silent firmware-vs-DB curve skew,
+    # a frozen/unsynced on-chip band, or sw_onchip_band_enabled flipped off —
+    # all of which the compliance panels (which read the DB band) would HIDE.
+    # Since migration 250 the edge inputs are NULL in on-chip mode; the served temperature target
+    # difference reads there (#1638).
+    bdd, failed = await _guarded_fetchrow(
+        conn,
+        frozenset({"band_device_db_divergence"}),
+        """
             SELECT max_temp_abs_diff, max_vpd_abs_diff,
                    EXTRACT(EPOCH FROM device_age) AS device_age_s,
                    temp_target_abs_diff, EXTRACT(EPOCH FROM target_age) AS target_age_s
               FROM v_band_device_divergence
             """,
-        )
-        if bdd is _READ_FAILED:
-            bdd = None
-        # The law-record branch (OBS-46): with a fresh climate_law_state record it alone judges the band;
-        # without one (before the law flash) it is silent and the target and edge branches below judge.
-        try:
-            law_rows = await conn.fetch(LAW_BAND_SQL)
-        except Exception as e:
-            note_failure()
-            log.warning("alert read for band_device_db_divergence (law record) failed: %s", e)
-            law_rows = None
-            read_preserved |= frozenset({"band_device_db_divergence"})
-        law_alert, law_present = law_band_alert(law_rows or [])
-        target_alert = None if law_present else _band_target_alert(bdd)
-        if law_alert is not None:
-            alerts.append(law_alert)
-        elif law_present:
-            pass
-        elif target_alert is not None:
-            alerts.append(target_alert)
-        elif bdd and bdd["max_temp_abs_diff"] is not None:
-            temp_d = float(bdd["max_temp_abs_diff"])
-            vpd_d = float(bdd["max_vpd_abs_diff"])
-            age_s = float(bdd["device_age_s"] or 0.0)
-            # Thresholds sit ABOVE the expected firmware harmonic-approximation
-            # noise (~0.05-0.25 kPa between anchors): they catch a GROSS drift
-            # (band off, anchors unsynced, on-chip curve frozen) or a stale device
-            # readback — not the normal small curve approximation.
-            temp_thr, vpd_thr, age_thr = 3.0, 0.40, 900.0
-            if temp_d > temp_thr or vpd_d > vpd_thr or age_s > age_thr:
-                reason = "device band readback stale" if age_s > age_thr else "device band drifted from DB band"
-                alerts.append(
-                    {
-                        "alert_type": "band_device_db_divergence",
-                        "severity": "warning",
-                        "category": "climate",
-                        "sensor_id": None,
-                        "zone": "house",
-                        "message": (
-                            f"Band {reason}: device-vs-DB max ΔT {round(temp_d, 2)}°F / "
-                            f"ΔVPD {round(vpd_d, 3)} kPa, device readback {int(age_s)}s old "
-                            f"(compliance panels read the DB band and would not show this)"
-                        ),
-                        "details": {
-                            "max_temp_abs_diff": round(temp_d, 3),
-                            "max_vpd_abs_diff": round(vpd_d, 3),
-                            "device_age_s": round(age_s, 1),
-                        },
-                        "metric_value": round(max(temp_d / temp_thr, vpd_d / vpd_thr), 3),
-                        "threshold_value": 1.0,
-                    }
-                )
-
-        # 1c. clock_unconfirmed: the controller's clock is off or has not synced (#1638)
-        clock_row, failed = await _guarded_fetchrow(conn, frozenset({"clock_unconfirmed"}), _CLOCK_SQL)
-        read_preserved |= failed
-        clock = None if clock_row is _READ_FAILED else _clock_unconfirmed_alert(clock_row)
-        if clock is not None:
-            alerts.append(clock)
-
-        # 2. Irrigation fence breaches (2026-07-11 audit): the replay harness
-        # and the 15 invariants model the CLIMATE FSM only — none of the #450
-        # recovery irrigation contracts are observable there. Assert them on
-        # live relay truth instead. Any breach is CRITICAL: these relays are
-        # supposed to be unconditionally fenced in firmware, so one ON edge
-        # means the fence itself failed (or firmware regressed). With an applied
-        # irrigation program (VD-42) the check is against that program instead:
-        # these three rules hold only before the engine, or on src=rom.
-        irrigation_preserved: frozenset[str] = frozenset()
-        try:
-            irrigation_view = await _irrigation_view(conn)
-            alerts.extend(await _irrigation_engine_alerts(conn, irrigation_view, datetime.now(UTC)))
-        except Exception as e:
-            # Unknown state is never evidence that an open water alert recovered.
-            note_failure()
-            log.warning("irrigation alert cycle unavailable: %s", type(e).__name__)
-            irrigation_view = None
-            irrigation_preserved = frozenset(
-                {"irrigation_fence_breach", "irrigation_run_missed", "irrigation_line_faulted"}
+    )
+    read_preserved |= failed
+    if bdd is _READ_FAILED:
+        bdd = None
+    # The law-record branch (OBS-46): with a fresh climate_law_state record it alone judges the band;
+    # without one (before the law flash) it is silent and the target and edge branches below judge.
+    try:
+        law_rows = await conn.fetch(LAW_BAND_SQL)
+    except Exception as e:
+        note_failure()
+        log.warning("alert read for band_device_db_divergence (law record) failed: %s", e)
+        law_rows = None
+        read_preserved |= frozenset({"band_device_db_divergence"})
+    law_alert, law_present = law_band_alert(law_rows or [])
+    target_alert = None if law_present else _band_target_alert(bdd)
+    if law_alert is not None:
+        alerts.append(law_alert)
+    elif law_present:
+        pass
+    elif target_alert is not None:
+        alerts.append(target_alert)
+    elif bdd and bdd["max_temp_abs_diff"] is not None:
+        temp_d = float(bdd["max_temp_abs_diff"])
+        vpd_d = float(bdd["max_vpd_abs_diff"])
+        age_s = float(bdd["device_age_s"] or 0.0)
+        # Thresholds sit ABOVE the expected firmware harmonic-approximation
+        # noise (~0.05-0.25 kPa between anchors): they catch a GROSS drift
+        # (band off, anchors unsynced, on-chip curve frozen) or a stale device
+        # readback — not the normal small curve approximation.
+        temp_thr, vpd_thr, age_thr = 3.0, 0.40, 900.0
+        if temp_d > temp_thr or vpd_d > vpd_thr or age_s > age_thr:
+            reason = "device band readback stale" if age_s > age_thr else "device band drifted from DB band"
+            alerts.append(
+                {
+                    "alert_type": "band_device_db_divergence",
+                    "severity": "warning",
+                    "category": "climate",
+                    "sensor_id": None,
+                    "zone": "house",
+                    "message": (
+                        f"Band {reason}: device-vs-DB max ΔT {round(temp_d, 2)}°F / "
+                        f"ΔVPD {round(vpd_d, 3)} kPa, device readback {int(age_s)}s old "
+                        f"(compliance panels read the DB band and would not show this)"
+                    ),
+                    "details": {
+                        "max_temp_abs_diff": round(temp_d, 3),
+                        "max_vpd_abs_diff": round(vpd_d, 3),
+                        "device_age_s": round(age_s, 1),
+                    },
+                    "metric_value": round(max(temp_d / temp_thr, vpd_d / vpd_thr), 3),
+                    "threshold_value": 1.0,
+                }
             )
-        fence_rows = await conn.fetch(
-            """
+
+
+async def _irrigation_check(conn, alerts, read_preserved):
+    # 2. Irrigation fence breaches (2026-07-11 audit): the replay harness
+    # and the 15 invariants model the CLIMATE FSM only — none of the #450
+    # recovery irrigation contracts are observable there. Assert them on
+    # live relay truth instead. Any breach is CRITICAL: these relays are
+    # supposed to be unconditionally fenced in firmware, so one ON edge
+    # means the fence itself failed (or firmware regressed). With an applied
+    # irrigation program (VD-42) the check is against that program instead:
+    # these three rules hold only before the engine, or on src=rom.
+    try:
+        irrigation_view = await _irrigation_view(conn)
+        alerts.extend(await _irrigation_engine_alerts(conn, irrigation_view, datetime.now(UTC)))
+    except Exception as e:
+        # Unknown state is never evidence that an open water alert recovered.
+        note_failure()
+        log.warning("irrigation alert cycle unavailable: %s", type(e).__name__)
+        irrigation_view = None
+        read_preserved.update({"irrigation_fence_breach", "irrigation_run_missed", "irrigation_line_faulted"})
+    fence_rows = await conn.fetch(
+        """
             SELECT equipment,
                    bool_or(state) FILTER (WHERE ts >= now() - interval '15 minutes') AS any_on_15m,
                    max(ts) FILTER (WHERE state AND ts >= now() - interval '15 minutes') AS last_on_ts,
@@ -1811,192 +1948,176 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
                                  'irrigation_center_enabled')
              GROUP BY equipment
             """
+    )
+    fence = {r["equipment"]: r for r in fence_rows}
+    fence_hits = _no_program_fence_hits(irrigation_view, fence)
+    latest_state = {equipment: bool(row["latest_state"]) for equipment, row in fence.items()}
+    for rule, equipment in fence_hits:
+        row = fence[equipment]
+        ts = row["last_on_ts"]
+        alerts.append(
+            {
+                "alert_type": "irrigation_fence_breach",
+                "severity": "critical",
+                "category": "water",
+                "sensor_id": f"equipment.{equipment}",
+                "zone": None,
+                "message": (
+                    f"IRRIGATION FENCE BREACH ({rule}): `{equipment}` reported ON at {ts.isoformat()} — "
+                    "this path is supposed to be firmware-fenced (#450 recovery contracts). "
+                    "Verify relay truth and close the water paths before anything else."
+                ),
+                "details": {
+                    "rule": rule,
+                    "equipment": equipment,
+                    "observed_at": ts.isoformat(),
+                    "context": {k: v for k, v in latest_state.items()},
+                },
+                "metric_value": None,
+                "threshold_value": None,
+            }
         )
-        fence = {r["equipment"]: r for r in fence_rows}
-        fence_hits = _no_program_fence_hits(irrigation_view, fence)
-        latest_state = {equipment: bool(row["latest_state"]) for equipment, row in fence.items()}
-        for rule, equipment in fence_hits:
-            row = fence[equipment]
-            ts = row["last_on_ts"]
+
+    # 3. vpd_stress, vent_vpd_moisture_gap and vent_moisture_capacity_limit retired with the climate law
+    # (RULINGS Q4, contracts/alert-coverage.md): they judged the retired engine's choices; band compliance is the
+    # daily record's job now. Their open rows resolve on the next pass (no producer).
+
+
+async def _temp_safety_check(conn, alerts, read_preserved):
+    # 4. Temp safety
+    row = await conn.fetchrow(
+        "SELECT ts, temp_avg FROM climate WHERE temp_avg IS NOT NULL AND ts >= now() - interval '10 minutes' ORDER BY ts DESC LIMIT 1"
+    )
+    if row and row["temp_avg"] is not None:
+        t = row["temp_avg"]
+        if t < 40:
             alerts.append(
                 {
-                    "alert_type": "irrigation_fence_breach",
+                    "alert_type": "temp_safety",
                     "severity": "critical",
+                    "category": "climate",
+                    "sensor_id": "climate.temp_avg",
+                    "zone": None,
+                    "message": f"FREEZE WARNING — {t:.1f}°F",
+                    "details": {"temp_f": t},
+                    "metric_value": t,
+                    "threshold_value": 40.0,
+                }
+            )
+        elif t > 100:
+            alerts.append(
+                {
+                    "alert_type": "temp_safety",
+                    "severity": "critical",
+                    "category": "climate",
+                    "sensor_id": "climate.temp_avg",
+                    "zone": None,
+                    "message": f"OVERHEAT WARNING — {t:.1f}°F",
+                    "details": {"temp_f": t},
+                    "metric_value": t,
+                    "threshold_value": 100.0,
+                }
+            )
+    else:
+        # No reading for 10 minutes is no all-clear: an open alert stays as it is.
+        read_preserved |= frozenset({"temp_safety"})
+
+
+async def _house_cold_check(conn, alerts, read_preserved):
+    # 4'. House cold: its own type, so an acknowledged row does not silence temp_safety at 40 °F
+    house = await conn.fetch(
+        "SELECT ts, temp_avg FROM climate"
+        " WHERE temp_avg IS NOT NULL AND ts >= now() - interval '20 minutes' ORDER BY ts DESC"
+    )
+    cold = _house_cold(house, datetime.now(UTC))
+    if cold is None:
+        read_preserved |= frozenset({"house_cold"})
+    elif cold:
+        t = house[0]["temp_avg"]
+        alerts.append(
+            {
+                "alert_type": "house_cold",
+                "severity": "critical",
+                "category": "climate",
+                "sensor_id": "climate.temp_avg",
+                "zone": None,
+                "message": f"The house is at {t:.1f}°F, under {HOUSE_COLD_F:.0f}°F for 15 minutes or more",
+                "details": {"temp_f": t},
+                "metric_value": t,
+                "threshold_value": HOUSE_COLD_F,
+            }
+        )
+
+
+async def _reservoir_check(conn, alerts, read_preserved):
+    # 4''. Reservoir out of range (#2183), while a hydroponic planting is registered
+    if await conn.fetchval(_HYDRO_PLANTING_SQL):
+        samples = await conn.fetch(_RESERVOIR_SQL)
+        critical = _reservoir_out(samples, RESERVOIR_CRITICAL_RANGE)
+        limits = RESERVOIR_CRITICAL_RANGE if critical else RESERVOIR_RANGE
+        out = _reservoir_out(samples, limits)
+        # Back inside for less than an hour, as after a water change: nothing opens, an open row stays as it is.
+        if out is None or (out and _reservoir_in(samples[-1], limits)):
+            read_preserved |= frozenset({"reservoir_out_of_range"})
+        elif out:
+            ph, ec = samples[-1]["ph"], samples[-1]["ec_us_cm"]
+            (ph_low, ph_high), (ec_low, ec_high) = RESERVOIR_RANGE["ph"], RESERVOIR_RANGE["ec_us_cm"]
+            alerts.append(
+                {
+                    "alert_type": "reservoir_out_of_range",
+                    "severity": "critical" if critical else "warning",
                     "category": "water",
-                    "sensor_id": f"equipment.{equipment}",
+                    "sensor_id": "device.hydro_probe",
                     "zone": None,
                     "message": (
-                        f"IRRIGATION FENCE BREACH ({rule}): `{equipment}` reported ON at {ts.isoformat()} — "
-                        "this path is supposed to be firmware-fenced (#450 recovery contracts). "
-                        "Verify relay truth and close the water paths before anything else."
+                        "The reservoir was out of range for 24 hours or more. Last reading:"
+                        f" pH {ph:.2f} (range {ph_low:g} to {ph_high:g}),"
+                        f" EC {ec:,.0f} µS/cm (range {ec_low:,.0f} to {ec_high:,.0f})."
+                        " Check pH and EC with a hand meter first, then change the water."
                     ),
-                    "details": {
-                        "rule": rule,
-                        "equipment": equipment,
-                        "observed_at": ts.isoformat(),
-                        "context": {k: v for k, v in latest_state.items()},
-                    },
+                    "details": {"ph": ph, "ec_us_cm": ec},
                     "metric_value": None,
                     "threshold_value": None,
                 }
             )
 
-        # 3. vpd_stress, vent_vpd_moisture_gap and vent_moisture_capacity_limit retired with the climate law
-        # (RULINGS Q4, contracts/alert-coverage.md): they judged the retired engine's choices; band compliance is the
-        # daily record's job now. Their open rows resolve on the next pass (no producer).
 
-        # 4. Temp safety
-        row = await conn.fetchrow(
-            "SELECT ts, temp_avg FROM climate WHERE temp_avg IS NOT NULL AND ts >= now() - interval '10 minutes' ORDER BY ts DESC LIMIT 1"
-        )
-        if row and row["temp_avg"] is not None:
-            t = row["temp_avg"]
-            if t < 40:
-                alerts.append(
-                    {
-                        "alert_type": "temp_safety",
-                        "severity": "critical",
-                        "category": "climate",
-                        "sensor_id": "climate.temp_avg",
-                        "zone": None,
-                        "message": f"FREEZE WARNING — {t:.1f}°F",
-                        "details": {"temp_f": t},
-                        "metric_value": t,
-                        "threshold_value": 40.0,
-                    }
-                )
-            elif t > 100:
-                alerts.append(
-                    {
-                        "alert_type": "temp_safety",
-                        "severity": "critical",
-                        "category": "climate",
-                        "sensor_id": "climate.temp_avg",
-                        "zone": None,
-                        "message": f"OVERHEAT WARNING — {t:.1f}°F",
-                        "details": {"temp_f": t},
-                        "metric_value": t,
-                        "threshold_value": 100.0,
-                    }
-                )
-        else:
-            # No reading for 10 minutes is no all-clear: an open alert stays as it is.
-            read_preserved |= frozenset({"temp_safety"})
-
-        # 4'. House cold: its own type, so an acknowledged row does not silence temp_safety at 40 °F
-        house = await conn.fetch(
-            "SELECT ts, temp_avg FROM climate"
-            " WHERE temp_avg IS NOT NULL AND ts >= now() - interval '20 minutes' ORDER BY ts DESC"
-        )
-        cold = _house_cold(house, datetime.now(UTC))
-        if cold is None:
-            read_preserved |= frozenset({"house_cold"})
-        elif cold:
-            t = house[0]["temp_avg"]
+async def _vpd_extreme_check(conn, alerts, read_preserved):
+    # 4b. VPD extreme
+    vpd_row = await conn.fetchrow(
+        "SELECT vpd_avg FROM climate WHERE vpd_avg IS NOT NULL AND ts >= now() - interval '10 minutes' ORDER BY ts DESC LIMIT 1"
+    )
+    if vpd_row and vpd_row["vpd_avg"] is not None:
+        v = vpd_row["vpd_avg"]
+        if v < 0.3 or v > 3.0:
             alerts.append(
                 {
-                    "alert_type": "house_cold",
-                    "severity": "critical",
+                    "alert_type": "vpd_extreme",
+                    "severity": "warning",
                     "category": "climate",
-                    "sensor_id": "climate.temp_avg",
+                    "sensor_id": "climate.vpd_avg",
                     "zone": None,
-                    "message": f"The house is at {t:.1f}°F, under {HOUSE_COLD_F:.0f}°F for 15 minutes or more",
-                    "details": {"temp_f": t},
-                    "metric_value": t,
-                    "threshold_value": HOUSE_COLD_F,
+                    "message": f"VPD {'low' if v < 0.3 else 'high'}: {v:.2f} kPa",
+                    "details": {"vpd_kpa": v},
+                    "metric_value": v,
+                    "threshold_value": 0.3 if v < 0.3 else 3.0,
                 }
             )
 
-        # 4''. Reservoir out of range (#2183), while a hydroponic planting is registered
-        if await conn.fetchval(_HYDRO_PLANTING_SQL):
-            samples = await conn.fetch(_RESERVOIR_SQL)
-            critical = _reservoir_out(samples, RESERVOIR_CRITICAL_RANGE)
-            limits = RESERVOIR_CRITICAL_RANGE if critical else RESERVOIR_RANGE
-            out = _reservoir_out(samples, limits)
-            # Back inside for less than an hour, as after a water change: nothing opens, an open row stays as it is.
-            if out is None or (out and _reservoir_in(samples[-1], limits)):
-                read_preserved |= frozenset({"reservoir_out_of_range"})
-            elif out:
-                ph, ec = samples[-1]["ph"], samples[-1]["ec_us_cm"]
-                (ph_low, ph_high), (ec_low, ec_high) = RESERVOIR_RANGE["ph"], RESERVOIR_RANGE["ec_us_cm"]
-                alerts.append(
-                    {
-                        "alert_type": "reservoir_out_of_range",
-                        "severity": "critical" if critical else "warning",
-                        "category": "water",
-                        "sensor_id": "device.hydro_probe",
-                        "zone": None,
-                        "message": (
-                            "The reservoir was out of range for 24 hours or more. Last reading:"
-                            f" pH {ph:.2f} (range {ph_low:g} to {ph_high:g}),"
-                            f" EC {ec:,.0f} µS/cm (range {ec_low:,.0f} to {ec_high:,.0f})."
-                            " Check pH and EC with a hand meter first, then change the water."
-                        ),
-                        "details": {"ph": ph, "ec_us_cm": ec},
-                        "metric_value": None,
-                        "threshold_value": None,
-                    }
-                )
+    else:
+        read_preserved.add("vpd_extreme")
 
-        # 4a. No valid indoor reading: the controller has been in SENSOR_FAULT for SENSOR_FAULT_ALERT_AFTER_S
-        fault = await _sensor_fault_alert(conn)
-        if fault is not None:
-            alerts.append(fault)
 
-        # 4a'. The controller's compiled climate-law constants against this release's
-        mismatch = await _law_constants_alert(conn, LAW_CONSTANTS_SHA256)
-        if mismatch is not None:
-            alerts.append(mismatch)
-        alerts.extend(_payload_rejected_alerts(dict(shared.payload_rejected_since), datetime.now(UTC)))
-
-        # 4b. VPD extreme
-        vpd_row = await conn.fetchrow(
-            "SELECT vpd_avg FROM climate WHERE vpd_avg IS NOT NULL AND ts >= now() - interval '10 minutes' ORDER BY ts DESC LIMIT 1"
-        )
-        if vpd_row and vpd_row["vpd_avg"] is not None:
-            v = vpd_row["vpd_avg"]
-            if v < 0.3 or v > 3.0:
-                alerts.append(
-                    {
-                        "alert_type": "vpd_extreme",
-                        "severity": "warning",
-                        "category": "climate",
-                        "sensor_id": "climate.vpd_avg",
-                        "zone": None,
-                        "message": f"VPD {'low' if v < 0.3 else 'high'}: {v:.2f} kPa",
-                        "details": {"vpd_kpa": v},
-                        "metric_value": v,
-                        "threshold_value": 0.3 if v < 0.3 else 3.0,
-                    }
-                )
-
-        # 5. Leak: water flowing with every Verdify valve closed (US-WAT-18, J6).
-        # An alert only (Round 2 #3, Q-05). The flag has two writers: the
-        # ingestor's water_flowing_sync and the controller's bs_leak_detected.
-        # The open row outlives the flag: it reads "Flow stopped at HH:MM" once
-        # the meter goes quiet and stays open until someone resolves it.
-        leak, leak_refresh_only_keys = await _leak_cycle_alert(conn)
-        if leak is not None:
-            alerts.append(leak)
-
-        # 6. ESP32 reboot (RULINGS AF8): a restart on an unchanged firmware version warns with its reset reason, three
-        # reported in 60 minutes page; a flash (version changed) stays quiet. coverage_alerts.reboot_check.
-        reboot, failed = await reboot_check(conn)
-        if failed:
-            note_failure()
-        if reboot is not None:
-            alerts.append(reboot)
-        read_preserved |= failed
-
-        # 6b. Climate action proof stale/incomplete. This is the controller
-        # graph/OTA-readiness surface: fresh climate rows alone do not prove
-        # what action the authority controller selected or why.
-        action_log_exists = await conn.fetchval("SELECT to_regclass('public.climate_action_log') IS NOT NULL")
-        if not action_log_exists:
-            action_proof = {"age_s": None, "latest_ts": None, "proof_missing": "table_missing"}
-        else:
-            action_proof = await conn.fetchrow(
-                """
+async def _action_proof_check(conn, alerts):
+    # 6b. Climate action proof stale/incomplete. This is the controller
+    # graph/OTA-readiness surface: fresh climate rows alone do not prove
+    # what action the authority controller selected or why.
+    action_log_exists = await conn.fetchval("SELECT to_regclass('public.climate_action_log') IS NOT NULL")
+    if not action_log_exists:
+        action_proof = {"age_s": None, "latest_ts": None, "proof_missing": "table_missing"}
+    else:
+        action_proof = await conn.fetchrow(
+            """
                 WITH latest AS (
                     SELECT *
                       FROM climate_action_log
@@ -2066,57 +2187,59 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
                         'missing'
                     ) AS proof_missing
                 """
-            )
-        proof_age_s = action_proof["age_s"] if action_proof else None
-        proof_missing = action_proof["proof_missing"] if action_proof else "missing"
-        latest_ts = action_proof["latest_ts"] if action_proof else None
-        # The law build proves its decisions with its state record heartbeat; the action log is then not needed.
-        law_age_s = await conn.fetchval(LAW_STATE_AGE_SQL)
-        if not law_fresh(law_age_s) and (proof_age_s is None or proof_age_s > 300 or proof_missing):
-            reason_parts = []
-            if proof_age_s is None:
-                reason_parts.append("missing")
-            elif proof_age_s > 300:
-                reason_parts.append(f"stale {proof_age_s}s")
-            if proof_missing:
-                reason_parts.append(f"incomplete: {proof_missing}")
-            if law_age_s is not None:
-                reason_parts.append(f"law state record stale {law_age_s}s")
-            alerts.append(
-                {
-                    "alert_type": "climate_action_proof_stale",
-                    "severity": "warning",
-                    "category": "system",
-                    "sensor_id": "system.climate_action_log",
-                    "zone": None,
-                    "message": "Climate action proof is " + "; ".join(reason_parts),
-                    "details": {
-                        "age_s": proof_age_s,
-                        "latest_ts": latest_ts.isoformat() if latest_ts else None,
-                        "proof_missing": proof_missing or None,
-                    },
-                    "metric_value": float(proof_age_s) if proof_age_s is not None else None,
-                    "threshold_value": 300.0,
-                }
-            )
+        )
+    proof_age_s = action_proof["age_s"] if action_proof else None
+    proof_missing = action_proof["proof_missing"] if action_proof else "missing"
+    latest_ts = action_proof["latest_ts"] if action_proof else None
+    # The law build proves its decisions with its state record heartbeat; the action log is then not needed.
+    law_age_s = await conn.fetchval(LAW_STATE_AGE_SQL)
+    if not law_fresh(law_age_s) and (proof_age_s is None or proof_age_s > 300 or proof_missing):
+        reason_parts = []
+        if proof_age_s is None:
+            reason_parts.append("missing")
+        elif proof_age_s > 300:
+            reason_parts.append(f"stale {proof_age_s}s")
+        if proof_missing:
+            reason_parts.append(f"incomplete: {proof_missing}")
+        if law_age_s is not None:
+            reason_parts.append(f"law state record stale {law_age_s}s")
+        alerts.append(
+            {
+                "alert_type": "climate_action_proof_stale",
+                "severity": "warning",
+                "category": "system",
+                "sensor_id": "system.climate_action_log",
+                "zone": None,
+                "message": "Climate action proof is " + "; ".join(reason_parts),
+                "details": {
+                    "age_s": proof_age_s,
+                    "latest_ts": latest_ts.isoformat() if latest_ts else None,
+                    "proof_missing": proof_missing or None,
+                },
+                "metric_value": float(proof_age_s) if proof_age_s is not None else None,
+                "threshold_value": 300.0,
+            }
+        )
 
-        # 7. The planner alerts (planner_stale, the trigger SLA, required plans, band ownership, tunable range and
-        # plan horizon) are retired with the plan cycle (climate refactor 4.2). The one left, daily_review_missed,
-        # is raised by the daily review task (tasks/heartbeat.py).
+    # 7. The planner alerts (planner_stale, the trigger SLA, required plans, band ownership, tunable range and
+    # plan horizon) are retired with the plan cycle (climate refactor 4.2). The one left, daily_review_missed,
+    # is raised by the daily review task (tasks/heartbeat.py).
 
-        # 7f. Device lighting threshold drift. The per-circuit grow-light lux
-        # ON/OFF thresholds are dispatcher-owned but firmware-persisted, and a
-        # restore_value:no global reverts to a cold default on an ESP32
-        # reboot/OTA. On 2026-06-16 that revert (40000->3000) silently cut the
-        # grow lights at dawn for hours. This is an INDEPENDENT check (it does
-        # NOT rely on the dispatcher's own drift re-push, which is exactly what
-        # failed): desired = the single AI-tunable source of truth
-        # fn_lighting_circuit_policy; observed = setpoint_snapshot, the device's
-        # authoritative cfg mirror (NOT the sparse setpoint_changes esp32 rows).
-        # Self-clears the moment the dispatcher/operator re-asserts the policy
-        # value and the device snapshots it back.
-        lux_drift_rows = await conn.fetch(
-            """
+
+async def _lighting_check(conn, alerts):
+    # 7f. Device lighting threshold drift. The per-circuit grow-light lux
+    # ON/OFF thresholds are dispatcher-owned but firmware-persisted, and a
+    # restore_value:no global reverts to a cold default on an ESP32
+    # reboot/OTA. On 2026-06-16 that revert (40000->3000) silently cut the
+    # grow lights at dawn for hours. This is an INDEPENDENT check (it does
+    # NOT rely on the dispatcher's own drift re-push, which is exactly what
+    # failed): desired = the single AI-tunable source of truth
+    # fn_lighting_circuit_policy; observed = setpoint_snapshot, the device's
+    # authoritative cfg mirror (NOT the sparse setpoint_changes esp32 rows).
+    # Self-clears the moment the dispatcher/operator re-asserts the policy
+    # value and the device snapshots it back.
+    lux_drift_rows = await conn.fetch(
+        """
             WITH policy AS (
                 SELECT light_key, lux_on_threshold, lux_hysteresis
                   FROM fn_lighting_circuit_policy(now(), 'vallery')
@@ -2141,94 +2264,89 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
              WHERE abs(o.value - d.value) > 0.5
              ORDER BY d.parameter
             """
+    )
+    if lux_drift_rows:
+        lux_offenders = [
+            {
+                "parameter": r["parameter"],
+                "light_key": r["light_key"],
+                "desired": float(r["desired"]),
+                "device_cfg": float(r["observed"]),
+                "observed_ts": r["observed_ts"].isoformat() if r["observed_ts"] else None,
+            }
+            for r in lux_drift_rows
+        ]
+        lux_sample = ", ".join(
+            f"{o['parameter']}: device {o['device_cfg']:g} != desired {o['desired']:g}" for o in lux_offenders[:4]
         )
-        if lux_drift_rows:
-            lux_offenders = [
-                {
-                    "parameter": r["parameter"],
-                    "light_key": r["light_key"],
-                    "desired": float(r["desired"]),
-                    "device_cfg": float(r["observed"]),
-                    "observed_ts": r["observed_ts"].isoformat() if r["observed_ts"] else None,
-                }
-                for r in lux_drift_rows
-            ]
-            lux_sample = ", ".join(
-                f"{o['parameter']}: device {o['device_cfg']:g} != desired {o['desired']:g}" for o in lux_offenders[:4]
-            )
-            lux_worst = max(abs(o["device_cfg"] - o["desired"]) for o in lux_offenders)
-            alerts.append(
-                {
-                    "alert_type": "lighting_cfg_threshold_drift",
-                    "severity": "critical",
-                    "category": "system",
-                    "sensor_id": "system.lighting_lux_threshold",
-                    "zone": None,
-                    "message": (
-                        f"{len(lux_offenders)} grow-light lux threshold(s) drifted on the device "
-                        f"vs the AI-tunable policy: {lux_sample}. A too-low ON threshold cuts the "
-                        f"grow lights at dawn."
-                    ),
-                    "details": {"offenders": lux_offenders},
-                    "metric_value": float(lux_worst),
-                    "threshold_value": 0.5,
-                }
-            )
-
-        # 8. (Release 4) The safety-rail sanity check left with the rails: the law compiles 40 F and 100 F.
-
-        # 9. The electric heater's power against its relay (#1637): on without a draw (heat_no_power), or a
-        # heater-sized draw with both heat relays off (heat_manual_override). Fresh meter samples only.
-        heat_row, failed = await _guarded_fetchrow(
-            conn, frozenset({"heat_no_power", "heat_manual_override"}), _HEAT_SQL, HEAT_SETTLE
+        lux_worst = max(abs(o["device_cfg"] - o["desired"]) for o in lux_offenders)
+        alerts.append(
+            {
+                "alert_type": "lighting_cfg_threshold_drift",
+                "severity": "critical",
+                "category": "system",
+                "sensor_id": "system.lighting_lux_threshold",
+                "zone": None,
+                "message": (
+                    f"{len(lux_offenders)} grow-light lux threshold(s) drifted on the device "
+                    f"vs the AI-tunable policy: {lux_sample}. A too-low ON threshold cuts the "
+                    f"grow lights at dawn."
+                ),
+                "details": {"offenders": lux_offenders},
+                "metric_value": float(lux_worst),
+                "threshold_value": 0.5,
+            }
         )
-        read_preserved |= failed
-        if heat_row is not _READ_FAILED:
-            alerts.extend(_heat_power_alerts(heat_row))
 
-        # 9. Soil probes offline: one alert per probe (VD-72, Round 2b C).
-        #
-        # UNPOTTED != BROKEN (Vanda zone-control design §5.4 / correction #1):
-        # a silent soil probe is only a *sensor* fault if its zone has an
-        # active crop. A probe in an empty zone (e.g. Canna moved to the patio
-        # for summer 2026, leaving south/west soil probes dangling in bare
-        # media) raises nothing, and an open row for it resolves at once. An
-        # occupied zone's silent probe raises from 06:00 to 22:00 local as
-        # before, and the check runs every cycle so the night keeps its row
-        # open instead of resolving it at 22:00 and re-raising it at 06:00.
-        soil_active_zones = {str(r["zone"]) for r in await conn.fetch(ACTIVE_PLANTING_ZONES_SQL)}
-        local_hour = datetime.now(ZoneInfo("America/Denver")).hour
-        soil_alerts, soil_keep_open_keys, soil_unpotted_keys = await _soil_probe_offline_cycle(
-            conn, soil_active_zones, local_hour
+    # 8. (Release 4) The safety-rail sanity check left with the rails: the law compiles 40 F and 100 F.
+
+
+async def _soil_dryout_check(conn, alerts, read_preserved, soil_keep_open_keys, soil_active_zones, local_hour):
+    # 9. Soil probes offline: one alert per probe (VD-72, Round 2b C).
+    #
+    # UNPOTTED != BROKEN (Vanda zone-control design §5.4 / correction #1):
+    # a silent soil probe is only a *sensor* fault if its zone has an
+    # active crop. A probe in an empty zone (e.g. Canna moved to the patio
+    # for summer 2026, leaving south/west soil probes dangling in bare
+    # media) raises nothing, and an open row for it resolves at once. An
+    # occupied zone's silent probe raises from 06:00 to 22:00 local as
+    # before, and the check runs every cycle so the night keeps its row
+    # open instead of resolving it at 22:00 and re-raising it at 06:00.
+    if 6 <= local_hour < 22:
+        # 9a. Soil dryout (issue #40): a LIVE root-zone probe reading
+        # continuously below its zone wilt threshold for > 2h pages a
+        # CRITICAL. Read-side paging only — no actuation, no device write.
+        # Occupancy-aware + daytime-gated (this block), so empty/dark zones
+        # are suppressed, consistent with soil_sensor_offline. A stuck-zero
+        # or missing probe is NOT a dryout (owned by irrigation_feedback_gap
+        # / soil_sensor_offline); the SQL window + evaluate_soil_dryout()
+        # require every in-window sample strictly positive and below wilt.
+        # Auto-resolves on recovery via the standard dedupe loop below: once
+        # the probe climbs back to/above wilt the (alert_type, sensor_id)
+        # key drops out of active_keys and the alert closes 'resolved'.
+        # The probe map and each zone's wilt are soil_moisture_targets rows (303, #1345), editable by operators.
+        probes = soil_dryout_probes(await conn.fetch(SOIL_DRYOUT_TARGETS_SQL))
+        # An enabled schedule that waters a zone says it is planted, whatever the crop register holds.
+        planted_zones = soil_active_zones | {str(r["zone"]) for r in await conn.fetch(_IRR_SCHEDULED_SQL)}
+        soil_open = await conn.fetch(SOIL_OPEN_ROWS_SQL)
+        for probe in probes:
+            with _alert_check(alerts, read_preserved, "soil_dryout"):
+                await _soil_dryout_probe_check(conn, alerts, soil_keep_open_keys, planted_zones, soil_open, probe)
+    else:
+        # Not judged at night: an open dryout row stays open instead of resolving at 22:00 and paging again
+        # the next morning (the 2026-11-02 to 11-04 south_1 flaps).
+        soil_keep_open_keys.update(
+            ("soil_dryout", r["sensor_id"])
+            for r in await conn.fetch(SOIL_OPEN_ROWS_SQL)
+            if r["alert_type"] == "soil_dryout"
         )
-        soil_keep_open_keys = set(soil_keep_open_keys)
-        alerts.extend(soil_alerts)
-        if 6 <= local_hour < 22:
-            # 9a. Soil dryout (issue #40): a LIVE root-zone probe reading
-            # continuously below its zone wilt threshold for > 2h pages a
-            # CRITICAL. Read-side paging only — no actuation, no device write.
-            # Occupancy-aware + daytime-gated (this block), so empty/dark zones
-            # are suppressed, consistent with soil_sensor_offline. A stuck-zero
-            # or missing probe is NOT a dryout (owned by irrigation_feedback_gap
-            # / soil_sensor_offline); the SQL window + evaluate_soil_dryout()
-            # require every in-window sample strictly positive and below wilt.
-            # Auto-resolves on recovery via the standard dedupe loop below: once
-            # the probe climbs back to/above wilt the (alert_type, sensor_id)
-            # key drops out of active_keys and the alert closes 'resolved'.
-            # The probe map and each zone's wilt are soil_moisture_targets rows (303, #1345), editable by operators.
-            probes = soil_dryout_probes(await conn.fetch(SOIL_DRYOUT_TARGETS_SQL))
-            # An enabled schedule that waters a zone says it is planted, whatever the crop register holds.
-            planted_zones = soil_active_zones | {str(r["zone"]) for r in await conn.fetch(_IRR_SCHEDULED_SQL)}
-            try:
-                soil_open = await conn.fetch(SOIL_OPEN_ROWS_SQL)
-            except Exception as e:  # noqa: BLE001 - judge as before; nothing held, nothing skipped
-                note_failure()
-                log.warning("soil open-row read failed: %s", e)
-                soil_open = []
-            lookback_interval = f"{SOIL_DRYOUT_MIN_DURATION_H + 0.5} hours"
-            for col, sensor_id, zone, _target_zone, wilt_pct in probes:
-                stats = await conn.fetchrow(
-                    f"""
+
+
+async def _soil_dryout_probe_check(conn, alerts, soil_keep_open_keys, planted_zones, soil_open, probe):
+    col, sensor_id, zone, _target_zone, wilt_pct = probe
+    lookback_interval = f"{SOIL_DRYOUT_MIN_DURATION_H + 0.5} hours"
+    stats = await conn.fetchrow(
+        f"""
                     SELECT COUNT({col}) AS samples,
                            MIN({col}) AS min_pct,
                            MAX({col}) AS max_pct,
@@ -2239,73 +2357,61 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
                       FROM climate
                      WHERE ts >= now() - interval '{lookback_interval}'
                     """
-                )
-                window = SoilDryoutWindow(
-                    column=col,
-                    sensor_id=sensor_id,
-                    zone=zone,
-                    samples=int(stats["samples"] or 0),
-                    min_pct=float(stats["min_pct"]) if stats["min_pct"] is not None else None,
-                    max_pct=float(stats["max_pct"]) if stats["max_pct"] is not None else None,
-                    latest_pct=float(stats["latest_pct"]) if stats["latest_pct"] is not None else None,
-                    oldest_sample_age_h=float(stats["oldest_sample_age_h"])
-                    if stats["oldest_sample_age_h"] is not None
-                    else None,
-                )
-                zone_occupied = zone in planted_zones
-                if soil_probe_offline(soil_open, sensor_id, col):
-                    continue  # an offline probe is not judged dry (its offline row speaks for it)
-                if not evaluate_soil_dryout(window, wilt_pct, zone_occupied):
-                    if soil_dryout_hold(soil_open, f"{sensor_id}.{col}", window.latest_pct, wilt_pct):
-                        soil_keep_open_keys.add(("soil_dryout", f"{sensor_id}.{col}"))
-                    continue
-                alerts.append(
-                    {
-                        "alert_type": "soil_dryout",
-                        "severity": "critical",
-                        "category": "sensor",
-                        "sensor_id": f"{sensor_id}.{col}",
-                        "zone": zone,
-                        "message": (
-                            f"SOIL DRYOUT: `{col}` ({zone}) below wilt "
-                            f"({wilt_pct:.0f}%) for {window.oldest_sample_age_h:.1f}h — "
-                            f"now {window.latest_pct:.1f}% (min {window.min_pct:.1f}%, "
-                            f"max {window.max_pct:.1f}% over window). Inspect irrigation to this zone."
-                        ),
-                        "details": {
-                            "column": col,
-                            "sensor": sensor_id,
-                            "zone": zone,
-                            "wilt_pct": wilt_pct,
-                            "latest_pct": window.latest_pct,
-                            "min_pct": window.min_pct,
-                            "max_pct": window.max_pct,
-                            "duration_h": window.oldest_sample_age_h,
-                            "samples": window.samples,
-                            "occupancy": "occupied",
-                        },
-                        "metric_value": window.latest_pct,
-                        "threshold_value": wilt_pct,
-                    }
-                )
-        else:
-            # Not judged at night: an open dryout row stays open instead of resolving at 22:00 and paging again
-            # the next morning (the 2026-11-02 to 11-04 south_1 flaps).
-            try:
-                soil_keep_open_keys.update(
-                    ("soil_dryout", r["sensor_id"])
-                    for r in await conn.fetch(SOIL_OPEN_ROWS_SQL)
-                    if r["alert_type"] == "soil_dryout"
-                )
-            except Exception as e:  # noqa: BLE001 - the row may resolve tonight; nothing else depends on it
-                note_failure()
-                log.warning("soil open-row read failed: %s", e)
+    )
+    window = SoilDryoutWindow(
+        column=col,
+        sensor_id=sensor_id,
+        zone=zone,
+        samples=int(stats["samples"] or 0),
+        min_pct=float(stats["min_pct"]) if stats["min_pct"] is not None else None,
+        max_pct=float(stats["max_pct"]) if stats["max_pct"] is not None else None,
+        latest_pct=float(stats["latest_pct"]) if stats["latest_pct"] is not None else None,
+        oldest_sample_age_h=float(stats["oldest_sample_age_h"]) if stats["oldest_sample_age_h"] is not None else None,
+    )
+    zone_occupied = zone in planted_zones
+    if soil_probe_offline(soil_open, sensor_id, col):
+        return  # an offline probe is not judged dry (its offline row speaks for it)
+    if not evaluate_soil_dryout(window, wilt_pct, zone_occupied):
+        if soil_dryout_hold(soil_open, f"{sensor_id}.{col}", window.latest_pct, wilt_pct):
+            soil_keep_open_keys.add(("soil_dryout", f"{sensor_id}.{col}"))
+        return
+    alerts.append(
+        {
+            "alert_type": "soil_dryout",
+            "severity": "critical",
+            "category": "sensor",
+            "sensor_id": f"{sensor_id}.{col}",
+            "zone": zone,
+            "message": (
+                f"SOIL DRYOUT: `{col}` ({zone}) below wilt "
+                f"({wilt_pct:.0f}%) for {window.oldest_sample_age_h:.1f}h — "
+                f"now {window.latest_pct:.1f}% (min {window.min_pct:.1f}%, "
+                f"max {window.max_pct:.1f}% over window). Inspect irrigation to this zone."
+            ),
+            "details": {
+                "column": col,
+                "sensor": sensor_id,
+                "zone": zone,
+                "wilt_pct": wilt_pct,
+                "latest_pct": window.latest_pct,
+                "min_pct": window.min_pct,
+                "max_pct": window.max_pct,
+                "duration_h": window.oldest_sample_age_h,
+                "samples": window.samples,
+                "occupancy": "occupied",
+            },
+            "metric_value": window.latest_pct,
+            "threshold_value": wilt_pct,
+        }
+    )
 
-        # 9b. Irrigation feedback gaps: south probe stuck-zero and center
-        # root-zone/runoff feedback missing/stale. The status view owns the
-        # physical sensor semantics; alert lifecycle follows status != ok.
-        for r in await conn.fetch(
-            """
+
+async def _irrigation_feedback_check(conn, alerts):
+    # 9b. Irrigation feedback gaps: south probe stuck-zero and center
+    # root-zone/runoff feedback missing/stale. The status view owns the
+    # physical sensor semantics; alert lifecycle follows status != ok.
+    for r in await conn.fetch(
+        """
             SELECT feedback_key,
                    zone,
                    signal,
@@ -2325,82 +2431,82 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
                AND feedback_key NOT LIKE 'center%'
              ORDER BY zone, signal
             """
-        ):
-            latest_value = r["latest_value"]
-            view_details = r["details"] or {}
-            if isinstance(view_details, str):
-                try:
-                    view_details = json.loads(view_details)
-                except json.JSONDecodeError:
-                    view_details = {"raw": view_details}
-            elif not isinstance(view_details, dict):
-                view_details = {"raw": str(view_details)}
-            alerts.append(
-                {
-                    "alert_type": "irrigation_feedback_gap",
-                    "severity": "warning",
-                    "category": "sensor",
-                    "sensor_id": f"irrigation.feedback.{r['feedback_key']}",
-                    "zone": r["zone"],
-                    "message": (f"Irrigation feedback `{r['signal']}` is {r['status']}: {r['required_action']}"),
-                    "details": {
-                        "feedback_key": r["feedback_key"],
-                        "signal": r["signal"],
-                        "status": r["status"],
-                        "latest_value": float(latest_value) if latest_value is not None else None,
-                        "last_sample_ts": r["last_sample_ts"].isoformat() if r["last_sample_ts"] else None,
-                        "required_action": r["required_action"],
-                        "view_details": view_details,
-                    },
-                    "metric_value": float(latest_value) if latest_value is not None else None,
-                    "threshold_value": None,
-                }
-            )
+    ):
+        latest_value = r["latest_value"]
+        view_details = r["details"] or {}
+        if isinstance(view_details, str):
+            try:
+                view_details = json.loads(view_details)
+            except json.JSONDecodeError:
+                view_details = {"raw": view_details}
+        elif not isinstance(view_details, dict):
+            view_details = {"raw": str(view_details)}
+        alerts.append(
+            {
+                "alert_type": "irrigation_feedback_gap",
+                "severity": "warning",
+                "category": "sensor",
+                "sensor_id": f"irrigation.feedback.{r['feedback_key']}",
+                "zone": r["zone"],
+                "message": (f"Irrigation feedback `{r['signal']}` is {r['status']}: {r['required_action']}"),
+                "details": {
+                    "feedback_key": r["feedback_key"],
+                    "signal": r["signal"],
+                    "status": r["status"],
+                    "latest_value": float(latest_value) if latest_value is not None else None,
+                    "last_sample_ts": r["last_sample_ts"].isoformat() if r["last_sample_ts"] else None,
+                    "required_action": r["required_action"],
+                    "view_details": view_details,
+                },
+                "metric_value": float(latest_value) if latest_value is not None else None,
+                "threshold_value": None,
+            }
+        )
 
-        # 10. Heating staging inversion (heat2 ON without heat1)
-        staging_row = await conn.fetchrow("SELECT * FROM fn_heat_staging_inversion()")
-        if staging_row:
-            dur = staging_row["duration_s"]
-            alerts.append(
-                {
-                    "alert_type": "heat_staging_inversion",
-                    "severity": "warning",
-                    "category": "equipment",
-                    "sensor_id": "equipment.heat2",
-                    "zone": None,
-                    "message": (
-                        f"STAGING INVERSION: heat2 (gas) ON for {dur:.0f}s while heat1 (electric) OFF. "
-                        f"Temp={staging_row['temp_avg']:.1f}°F, "
-                        # fn_heat_staging_inversion's temp_low is the served band's low edge (fn_band_setpoints since
-                        # migration 317); the message still tolerates a NULL there, and the alert stands without it.
-                        + (
-                            f"Tlow={staging_row['temp_low']:.1f}°F"
-                            if staging_row["temp_low"] is not None
-                            else "Tlow=n/a"
-                        )
-                    ),
-                    "details": {
-                        "heat2_on_since": staging_row["heat2_on_since"].isoformat(),
-                        "duration_s": dur,
-                        "temp_avg": float(staging_row["temp_avg"]) if staging_row["temp_avg"] else None,
-                        "temp_low": float(staging_row["temp_low"]) if staging_row["temp_low"] else None,
-                    },
-                    "metric_value": dur,
-                    "threshold_value": 60.0,
-                }
-            )
 
-        # 11. The relief-cycle and vent-latch checks left with their two readings (#2188): the law has neither.
+async def _heat_staging_check(conn, alerts):
+    # 10. Heating staging inversion (heat2 ON without heat1)
+    staging_row = await conn.fetchrow("SELECT * FROM fn_heat_staging_inversion()")
+    if staging_row:
+        dur = staging_row["duration_s"]
+        alerts.append(
+            {
+                "alert_type": "heat_staging_inversion",
+                "severity": "warning",
+                "category": "equipment",
+                "sensor_id": "equipment.heat2",
+                "zone": None,
+                "message": (
+                    f"STAGING INVERSION: heat2 (gas) ON for {dur:.0f}s while heat1 (electric) OFF. "
+                    f"Temp={staging_row['temp_avg']:.1f}°F, "
+                    # fn_heat_staging_inversion's temp_low is the served band's low edge (fn_band_setpoints since
+                    # migration 317); the message still tolerates a NULL there, and the alert stands without it.
+                    + (f"Tlow={staging_row['temp_low']:.1f}°F" if staging_row["temp_low"] is not None else "Tlow=n/a")
+                ),
+                "details": {
+                    "heat2_on_since": staging_row["heat2_on_since"].isoformat(),
+                    "duration_s": dur,
+                    "temp_avg": float(staging_row["temp_avg"]) if staging_row["temp_avg"] else None,
+                    "temp_low": float(staging_row["temp_low"]) if staging_row["temp_low"] else None,
+                },
+                "metric_value": dur,
+                "threshold_value": 60.0,
+            }
+        )
 
-        # 12. Firmware version mismatch. scripts/firmware-release-job.py pin writes
-        # STATE_DIR/expected-firmware-version once a flash is accepted, so a healthy
-        # flash reads as a mismatch until then. If diagnostics later report a
-        # different build, the operator may be validating the wrong binary or an
-        # out-of-band OTA happened.
-        expected_fw = _expected_firmware_version()
-        if expected_fw:
-            latest_fw = await conn.fetchrow(
-                """
+    # 11. The relief-cycle and vent-latch checks left with their two readings (#2188): the law has neither.
+
+
+async def _firmware_check(conn, alerts, read_preserved):
+    # 12. Firmware version mismatch. scripts/firmware-release-job.py pin writes
+    # STATE_DIR/expected-firmware-version once a flash is accepted, so a healthy
+    # flash reads as a mismatch until then. If diagnostics later report a
+    # different build, the operator may be validating the wrong binary or an
+    # out-of-band OTA happened.
+    expected_fw = _expected_firmware_version()
+    if expected_fw:
+        latest_fw = await conn.fetchrow(
+            """
                 SELECT firmware_version, ts
                   FROM diagnostics
                  WHERE ts >= now() - interval '10 minutes'
@@ -2408,35 +2514,42 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
                  ORDER BY ts DESC
                  LIMIT 1
                 """
+        )
+        live_fw = latest_fw["firmware_version"] if latest_fw else None
+        if not live_fw:
+            read_preserved.add("firmware_version_mismatch")
+        elif live_fw != expected_fw:
+            alerts.append(
+                {
+                    "alert_type": "firmware_version_mismatch",
+                    "severity": "warning",
+                    "category": "system",
+                    "sensor_id": "diag.firmware_version",
+                    "zone": None,
+                    "message": (f"ESP32 firmware_version={live_fw} does not match expected pin {expected_fw}"),
+                    "details": {
+                        "expected_firmware_version": expected_fw,
+                        "live_firmware_version": live_fw,
+                        "diagnostics_ts": latest_fw["ts"].isoformat() if latest_fw else None,
+                        "pin_source": EXPECTED_FIRMWARE_VERSION_FILE
+                        if not EXPECTED_FIRMWARE_VERSION.strip()
+                        else "EXPECTED_FIRMWARE_VERSION",
+                    },
+                    "metric_value": None,
+                    "threshold_value": None,
+                }
             )
-            live_fw = latest_fw["firmware_version"] if latest_fw else None
-            if live_fw and live_fw != expected_fw:
-                alerts.append(
-                    {
-                        "alert_type": "firmware_version_mismatch",
-                        "severity": "warning",
-                        "category": "system",
-                        "sensor_id": "diag.firmware_version",
-                        "zone": None,
-                        "message": (f"ESP32 firmware_version={live_fw} does not match expected pin {expected_fw}"),
-                        "details": {
-                            "expected_firmware_version": expected_fw,
-                            "live_firmware_version": live_fw,
-                            "diagnostics_ts": latest_fw["ts"].isoformat() if latest_fw else None,
-                            "pin_source": EXPECTED_FIRMWARE_VERSION_FILE
-                            if not EXPECTED_FIRMWARE_VERSION.strip()
-                            else "EXPECTED_FIRMWARE_VERSION",
-                        },
-                        "metric_value": None,
-                        "threshold_value": None,
-                    }
-                )
 
-        # 13. ESP32 heap pressure watchdogs. Firmware publishes debounced
-        # binary sensors; route them into alert_log so heap exhaustion has the
-        # same lifecycle and delivery path as the other system-owned alerts.
-        heap_resolution_rows = await conn.fetch(
-            """
+    else:
+        read_preserved.add("firmware_version_mismatch")
+
+
+async def _heap_check(conn, alerts):
+    # 13. ESP32 heap pressure watchdogs. Firmware publishes debounced
+    # binary sensors; route them into alert_log so heap exhaustion has the
+    # same lifecycle and delivery path as the other system-owned alerts.
+    heap_resolution_rows = await conn.fetch(
+        """
             SELECT sensor_id, max(resolved_at) AS resolved_at
               FROM alert_log
              WHERE disposition = 'resolved'
@@ -2445,12 +2558,12 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
                AND sensor_id IN ('equipment.heap_pressure_warning', 'equipment.heap_pressure_critical')
              GROUP BY sensor_id
             """
-        )
-        heap_event_floor = {row["sensor_id"]: row["resolved_at"] for row in heap_resolution_rows}
-        heap_critical_floor = heap_event_floor.get("equipment.heap_pressure_critical")
-        heap_warning_floor = heap_event_floor.get("equipment.heap_pressure_warning")
-        heap_rows = await conn.fetch(
-            """
+    )
+    heap_event_floor = {row["sensor_id"]: row["resolved_at"] for row in heap_resolution_rows}
+    heap_critical_floor = heap_event_floor.get("equipment.heap_pressure_critical")
+    heap_warning_floor = heap_event_floor.get("equipment.heap_pressure_warning")
+    heap_rows = await conn.fetch(
+        """
             SELECT equipment,
                    (array_agg(state ORDER BY ts DESC, state ASC))[1] AS latest_state,
                    max(ts) AS latest_ts,
@@ -2464,11 +2577,11 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
                )
              GROUP BY equipment
             """,
-            heap_critical_floor,
-            heap_warning_floor,
-        )
-        heap_log = await conn.fetchrow(
-            """
+        heap_critical_floor,
+        heap_warning_floor,
+    )
+    heap_log = await conn.fetchrow(
+        """
             SELECT count(*) FILTER (
                        WHERE message ILIKE '%Heap pressure CRITICAL%'
                    ) AS critical_logs,
@@ -2495,11 +2608,11 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
                    OR (message ILIKE '%Heap pressure WARNING%' AND ts > COALESCE($2, '-infinity'::timestamptz))
                )
             """,
-            heap_critical_floor,
-            heap_warning_floor,
-        )
-        heap_diag = await conn.fetchrow(
-            """
+        heap_critical_floor,
+        heap_warning_floor,
+    )
+    heap_diag = await conn.fetchrow(
+        """
             SELECT heap_bytes,
                    heap_min_free_kb,
                    heap_largest_free_block_kb,
@@ -2512,65 +2625,65 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
              ORDER BY ts DESC
              LIMIT 1
             """
-        )
-        # The since-boot low-water mark never recovers until a reboot, so it
-        # raises on a NEW low and resolves on consecutive healthy current
-        # samples instead of holding the warning open until the next reboot.
-        heap_low_watermark = _heap_low_watermark_episode(
-            await conn.fetch(
-                """
+    )
+    # The since-boot low-water mark never recovers until a reboot, so it
+    # raises on a NEW low and resolves on consecutive healthy current
+    # samples instead of holding the warning open until the next reboot.
+    heap_low_watermark = _heap_low_watermark_episode(
+        await conn.fetch(
+            """
                 SELECT ts, heap_bytes, heap_min_free_kb, heap_largest_free_block_kb, uptime_s
                   FROM diagnostics
                  WHERE ts > now() - interval '6 hours'
                    AND (heap_bytes IS NOT NULL OR heap_min_free_kb IS NOT NULL)
                  ORDER BY ts
                 """
-            ),
-            healthy_free_kb=HEAP_CRITICAL_RECOVERY_FREE_KB,
-            healthy_largest_kb=HEAP_CRITICAL_RECOVERY_LARGEST_BLOCK_KB,
-            healthy_samples=HEAP_CRITICAL_RECOVERY_SAMPLES,
-        )
-        heap_state = {r["equipment"]: r for r in heap_rows}
-        heap_critical = heap_state.get("heap_pressure_critical")
-        heap_warning = heap_state.get("heap_pressure_warning")
-        heap_bytes = float(heap_diag["heap_bytes"]) if heap_diag and heap_diag["heap_bytes"] is not None else None
-        heap_min_free_kb = (
-            float(heap_diag["heap_min_free_kb"]) if heap_diag and heap_diag["heap_min_free_kb"] is not None else None
-        )
-        heap_largest_free_block_kb = (
-            float(heap_diag["heap_largest_free_block_kb"])
-            if heap_diag and heap_diag["heap_largest_free_block_kb"] is not None
-            else None
-        )
-        critical_logs = int(heap_log["critical_logs"] or 0) if heap_log else 0
-        warning_logs = int(heap_log["warning_logs"] or 0) if heap_log else 0
-        last_critical_event_ts = max(
-            [
-                ts
-                for ts in (
-                    heap_critical["last_true_ts"] if heap_critical else None,
-                    heap_log["last_critical_ts"] if heap_log else None,
-                )
-                if ts is not None
-            ],
-            default=None,
-        )
-        last_warning_event_ts = max(
-            [
-                ts
-                for ts in (
-                    heap_warning["last_true_ts"] if heap_warning else None,
-                    heap_log["last_warning_ts"] if heap_log else None,
-                )
-                if ts is not None
-            ],
-            default=None,
-        )
-        healthy_after_critical = 0
-        healthy_after_warning = 0
-        if last_critical_event_ts:
-            healthy_after_critical = await conn.fetchval(
-                """
+        ),
+        healthy_free_kb=HEAP_CRITICAL_RECOVERY_FREE_KB,
+        healthy_largest_kb=HEAP_CRITICAL_RECOVERY_LARGEST_BLOCK_KB,
+        healthy_samples=HEAP_CRITICAL_RECOVERY_SAMPLES,
+    )
+    heap_state = {r["equipment"]: r for r in heap_rows}
+    heap_critical = heap_state.get("heap_pressure_critical")
+    heap_warning = heap_state.get("heap_pressure_warning")
+    heap_bytes = float(heap_diag["heap_bytes"]) if heap_diag and heap_diag["heap_bytes"] is not None else None
+    heap_min_free_kb = (
+        float(heap_diag["heap_min_free_kb"]) if heap_diag and heap_diag["heap_min_free_kb"] is not None else None
+    )
+    heap_largest_free_block_kb = (
+        float(heap_diag["heap_largest_free_block_kb"])
+        if heap_diag and heap_diag["heap_largest_free_block_kb"] is not None
+        else None
+    )
+    critical_logs = int(heap_log["critical_logs"] or 0) if heap_log else 0
+    warning_logs = int(heap_log["warning_logs"] or 0) if heap_log else 0
+    last_critical_event_ts = max(
+        [
+            ts
+            for ts in (
+                heap_critical["last_true_ts"] if heap_critical else None,
+                heap_log["last_critical_ts"] if heap_log else None,
+            )
+            if ts is not None
+        ],
+        default=None,
+    )
+    last_warning_event_ts = max(
+        [
+            ts
+            for ts in (
+                heap_warning["last_true_ts"] if heap_warning else None,
+                heap_log["last_warning_ts"] if heap_log else None,
+            )
+            if ts is not None
+        ],
+        default=None,
+    )
+    healthy_after_critical = 0
+    healthy_after_warning = 0
+    if last_critical_event_ts:
+        healthy_after_critical = await conn.fetchval(
+            """
                 SELECT count(*)
                   FROM diagnostics
                  WHERE ts > $1
@@ -2580,13 +2693,13 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
                        OR heap_largest_free_block_kb >= $3
                    )
                 """,
-                last_critical_event_ts,
-                HEAP_CRITICAL_RECOVERY_FREE_KB,
-                HEAP_CRITICAL_RECOVERY_LARGEST_BLOCK_KB,
-            )
-        if last_warning_event_ts:
-            healthy_after_warning = await conn.fetchval(
-                """
+            last_critical_event_ts,
+            HEAP_CRITICAL_RECOVERY_FREE_KB,
+            HEAP_CRITICAL_RECOVERY_LARGEST_BLOCK_KB,
+        )
+    if last_warning_event_ts:
+        healthy_after_warning = await conn.fetchval(
+            """
                 SELECT count(*)
                   FROM diagnostics
                  WHERE ts > $1
@@ -2596,203 +2709,157 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
                        OR heap_largest_free_block_kb >= $3
                    )
                 """,
-                last_warning_event_ts,
-                HEAP_CRITICAL_RECOVERY_FREE_KB,
-                HEAP_CRITICAL_RECOVERY_LARGEST_BLOCK_KB,
-            )
-        startup_heap_grace = False
-        if last_critical_event_ts and heap_diag and heap_diag["uptime_s"] is not None:
-            boot_ts = heap_diag["ts"] - _td(seconds=float(heap_diag["uptime_s"]))
-            age_after_boot_s = (last_critical_event_ts - boot_ts).total_seconds()
-            # ESPHome/API reconnect and reconnect setpoint reconciliation can
-            # transiently dip heap during the first boot minute. Keep those
-            # events out of critical alerting once the current heap sample is
-            # healthy; sustained pressure still alerts after startup.
-            startup_heap_grace = 0 <= age_after_boot_s <= 180
-        critical_active = bool((heap_critical and heap_critical["recent_true"]) or critical_logs > 0)
-        warning_active = bool((heap_warning and heap_warning["recent_true"]) or warning_logs > 0)
-        low_watermark_warning = bool(heap_low_watermark and heap_low_watermark["active"])
-        fragmentation_warning = bool(heap_largest_free_block_kb is not None and heap_largest_free_block_kb < 20.0)
-        largest_block_recovered = bool(
-            heap_largest_free_block_kb is None or heap_largest_free_block_kb >= HEAP_CRITICAL_RECOVERY_LARGEST_BLOCK_KB
+            last_warning_event_ts,
+            HEAP_CRITICAL_RECOVERY_FREE_KB,
+            HEAP_CRITICAL_RECOVERY_LARGEST_BLOCK_KB,
         )
-        if heap_bytes is not None:
-            # The binary sensors and diagnostics can arrive at the same second;
-            # a recent true event still matters until firmware reports the
-            # problem sensor false and current fragmentation has recovered.
-            # Historical low-watermark risk remains a warning; it should not
-            # hold the OTA critical gate open after the current heap recovers.
-            if heap_bytes < 15.0:
-                critical_active = True
-                warning_active = False
-            elif heap_bytes < 30.0 and not critical_active:
-                critical_active = False
-                warning_active = True
-            elif (low_watermark_warning or fragmentation_warning) and not critical_active:
-                warning_active = True
-            elif heap_bytes >= HEAP_CRITICAL_RECOVERY_FREE_KB and largest_block_recovered and heap_diag:
-                # Recovery is explicit once firmware publishes a false binary
-                # event after the last true/log event and the numeric heap
-                # sample is healthy after that false. This preserves real
-                # transients while preventing stale log lines from holding a
-                # critical alert open after observed recovery.
-                if (
-                    critical_active
-                    and last_critical_event_ts
-                    and heap_diag["ts"] > last_critical_event_ts
-                    and healthy_after_critical >= HEAP_CRITICAL_RECOVERY_SAMPLES
-                    and not (
-                        heap_critical
-                        and heap_critical["latest_state"] is True
-                        and heap_critical["latest_ts"] >= last_critical_event_ts
-                    )
-                ):
-                    critical_active = False
-                if (
-                    warning_active
-                    and last_warning_event_ts
-                    and heap_diag["ts"] > last_warning_event_ts
-                    and healthy_after_warning >= HEAP_CRITICAL_RECOVERY_SAMPLES
-                    and not (
-                        heap_warning
-                        and heap_warning["latest_state"] is True
-                        and heap_warning["latest_ts"] >= last_warning_event_ts
-                    )
-                ):
-                    warning_active = False
-            if critical_active and startup_heap_grace and heap_bytes >= HEAP_CRITICAL_RECOVERY_FREE_KB:
-                critical_active = False
-            if not critical_active and (low_watermark_warning or fragmentation_warning):
-                warning_active = True
-        elif low_watermark_warning or fragmentation_warning:
+    startup_heap_grace = False
+    if last_critical_event_ts and heap_diag and heap_diag["uptime_s"] is not None:
+        boot_ts = heap_diag["ts"] - _td(seconds=float(heap_diag["uptime_s"]))
+        age_after_boot_s = (last_critical_event_ts - boot_ts).total_seconds()
+        # ESPHome/API reconnect and reconnect setpoint reconciliation can
+        # transiently dip heap during the first boot minute. Keep those
+        # events out of critical alerting once the current heap sample is
+        # healthy; sustained pressure still alerts after startup.
+        startup_heap_grace = 0 <= age_after_boot_s <= 180
+    critical_active = bool((heap_critical and heap_critical["recent_true"]) or critical_logs > 0)
+    warning_active = bool((heap_warning and heap_warning["recent_true"]) or warning_logs > 0)
+    low_watermark_warning = bool(heap_low_watermark and heap_low_watermark["active"])
+    fragmentation_warning = bool(heap_largest_free_block_kb is not None and heap_largest_free_block_kb < 20.0)
+    largest_block_recovered = bool(
+        heap_largest_free_block_kb is None or heap_largest_free_block_kb >= HEAP_CRITICAL_RECOVERY_LARGEST_BLOCK_KB
+    )
+    if heap_bytes is not None:
+        # The binary sensors and diagnostics can arrive at the same second;
+        # a recent true event still matters until firmware reports the
+        # problem sensor false and current fragmentation has recovered.
+        # Historical low-watermark risk remains a warning; it should not
+        # hold the OTA critical gate open after the current heap recovers.
+        if heap_bytes < 15.0:
+            critical_active = True
+            warning_active = False
+        elif heap_bytes < 30.0 and not critical_active:
+            critical_active = False
             warning_active = True
-        if critical_active:
-            alerts.append(
-                {
-                    "alert_type": "heap_pressure_critical",
-                    "severity": "critical",
-                    "category": "system",
-                    "sensor_id": "equipment.heap_pressure_critical",
-                    "zone": None,
-                    "message": "ESP32 heap pressure critical: free heap dropped below firmware critical threshold",
-                    "details": {
-                        "equipment": "heap_pressure_critical",
-                        "equipment_ts": heap_critical["latest_ts"].isoformat() if heap_critical else None,
-                        "last_true_ts": heap_critical["last_true_ts"].isoformat()
-                        if heap_critical and heap_critical["last_true_ts"]
-                        else None,
-                        "heap_free_kb": round(heap_bytes, 1) if heap_bytes is not None else None,
-                        "heap_min_free_kb": round(heap_min_free_kb, 1) if heap_min_free_kb is not None else None,
-                        "heap_largest_free_block_kb": round(heap_largest_free_block_kb, 1)
-                        if heap_largest_free_block_kb is not None
-                        else None,
-                        "heap_low_watermark_warning": low_watermark_warning,
-                        "heap_fragmentation_warning": fragmentation_warning,
-                        "heap_diag_ts": heap_diag["ts"].isoformat() if heap_diag else None,
-                        "critical_logs_30m": critical_logs,
-                        "heap_low_watermark_event_ts": heap_low_watermark["event_ts"].isoformat()
-                        if heap_low_watermark
-                        else None,
-                        "heap_low_watermark_event_kb": round(heap_low_watermark["event_low_kb"], 1)
-                        if heap_low_watermark
-                        else None,
-                        "healthy_heap_samples_after_event": healthy_after_critical,
-                        "last_critical_log_ts": heap_log["last_critical_ts"].isoformat()
-                        if heap_log and heap_log["last_critical_ts"]
-                        else None,
-                        "last_critical_log_message": heap_log["last_critical_message"] if heap_log else None,
-                    },
-                    "metric_value": heap_bytes,
-                    "threshold_value": 15.0,
-                }
-            )
-        elif warning_active:
-            alerts.append(
-                {
-                    "alert_type": "heap_pressure_warning",
-                    "severity": "warning",
-                    "category": "system",
-                    "sensor_id": "equipment.heap_pressure_warning",
-                    "zone": None,
-                    "message": "ESP32 heap pressure warning: free heap stayed below firmware warning threshold",
-                    "details": {
-                        "equipment": "heap_pressure_warning",
-                        "equipment_ts": heap_warning["latest_ts"].isoformat() if heap_warning else None,
-                        "last_true_ts": heap_warning["last_true_ts"].isoformat()
-                        if heap_warning and heap_warning["last_true_ts"]
-                        else None,
-                        "heap_free_kb": round(heap_bytes, 1) if heap_bytes is not None else None,
-                        "heap_min_free_kb": round(heap_min_free_kb, 1) if heap_min_free_kb is not None else None,
-                        "heap_largest_free_block_kb": round(heap_largest_free_block_kb, 1)
-                        if heap_largest_free_block_kb is not None
-                        else None,
-                        "heap_low_watermark_warning": low_watermark_warning,
-                        "heap_fragmentation_warning": fragmentation_warning,
-                        "heap_diag_ts": heap_diag["ts"].isoformat() if heap_diag else None,
-                        "warning_logs_30m": warning_logs,
-                        "healthy_heap_samples_after_event": healthy_after_warning
-                        if last_warning_event_ts or not heap_low_watermark
-                        else heap_low_watermark["healthy_after"],
-                        "heap_low_watermark_event_ts": heap_low_watermark["event_ts"].isoformat()
-                        if heap_low_watermark
-                        else None,
-                        "heap_low_watermark_event_kb": round(heap_low_watermark["event_low_kb"], 1)
-                        if heap_low_watermark
-                        else None,
-                        "last_warning_log_ts": heap_log["last_warning_ts"].isoformat()
-                        if heap_log and heap_log["last_warning_ts"]
-                        else None,
-                        "last_warning_log_message": heap_log["last_warning_message"] if heap_log else None,
-                    },
-                    "metric_value": heap_bytes,
-                    "threshold_value": 30.0,
-                }
-            )
-
-        # 14. (Tunable zero-variance) deleted with the setpoint_snapshot band scalars it read (#1734 C-7).
-
-        # Reactive trigger marker removed in Sprint 5 P6 — deviation monitor handles replans
-
-        # 15. Setpoint delivery stuck (#1636): every requested value against its readback, from the
-        # database alone; warning at 15 minutes, critical at 45.
-        stuck_alert, delivery_preserved = await _setpoint_delivery_cycle(conn)
-        if stuck_alert is not None:
-            alerts.append(stuck_alert)
-        # 15c. Alert coverage, host release 2 (contracts/alert-coverage.md): all warnings, each read guarded.
-        coverage_alerts, failed = await coverage_cycle(conn)
-        if failed:
-            note_failure()
-        alerts.extend(coverage_alerts)
-        read_preserved |= failed
-
-        # 15b. ESP32 push failures are one-shot event rows (dispatcher and
-        # setpoint listener); nothing else closes them. Close each once every
-        # parameter it names has been confirmed on the controller since.
-        try:
-            await _resolve_recovered_push_failures(conn)
-        except Exception as e:
-            note_failure()
-            log.warning("esp32_push_failed recovery resolve failed: %s", e)
-
-        # 16. Time-bounded silences (migration 289), read each cycle: an operator's
-        # insert, extension or early end applies on the next one.
-        silences = await _active_alert_silences(conn)
-
-        refresh_only_keys = set(leak_refresh_only_keys)
-        if datetime.now(UTC) - _STARTED_AT < _td(minutes=10):
-            refresh_only_keys.update(
-                (a["alert_type"], a["sensor_id"]) for a in alerts if a["alert_type"] in PROBE_OFFLINE_ALERT_TYPES
-            )
-
-        await _sync_monitor_alerts(
-            conn,
-            alerts,
-            keep_open_keys=soil_keep_open_keys,
-            unpotted_keys=soil_unpotted_keys,
-            refresh_only_keys=refresh_only_keys,
-            silences=silences,
-            # An open alert stays open while its read failed (state unknown).
-            preserve_open_types=delivery_preserved | read_preserved | irrigation_preserved,
+        elif (low_watermark_warning or fragmentation_warning) and not critical_active:
+            warning_active = True
+        elif heap_bytes >= HEAP_CRITICAL_RECOVERY_FREE_KB and largest_block_recovered and heap_diag:
+            # Recovery is explicit once firmware publishes a false binary
+            # event after the last true/log event and the numeric heap
+            # sample is healthy after that false. This preserves real
+            # transients while preventing stale log lines from holding a
+            # critical alert open after observed recovery.
+            if (
+                critical_active
+                and last_critical_event_ts
+                and heap_diag["ts"] > last_critical_event_ts
+                and healthy_after_critical >= HEAP_CRITICAL_RECOVERY_SAMPLES
+                and not (
+                    heap_critical
+                    and heap_critical["latest_state"] is True
+                    and heap_critical["latest_ts"] >= last_critical_event_ts
+                )
+            ):
+                critical_active = False
+            if (
+                warning_active
+                and last_warning_event_ts
+                and heap_diag["ts"] > last_warning_event_ts
+                and healthy_after_warning >= HEAP_CRITICAL_RECOVERY_SAMPLES
+                and not (
+                    heap_warning
+                    and heap_warning["latest_state"] is True
+                    and heap_warning["latest_ts"] >= last_warning_event_ts
+                )
+            ):
+                warning_active = False
+        if critical_active and startup_heap_grace and heap_bytes >= HEAP_CRITICAL_RECOVERY_FREE_KB:
+            critical_active = False
+        if not critical_active and (low_watermark_warning or fragmentation_warning):
+            warning_active = True
+    elif low_watermark_warning or fragmentation_warning:
+        warning_active = True
+    if critical_active:
+        alerts.append(
+            {
+                "alert_type": "heap_pressure_critical",
+                "severity": "critical",
+                "category": "system",
+                "sensor_id": "equipment.heap_pressure_critical",
+                "zone": None,
+                "message": "ESP32 heap pressure critical: free heap dropped below firmware critical threshold",
+                "details": {
+                    "equipment": "heap_pressure_critical",
+                    "equipment_ts": heap_critical["latest_ts"].isoformat() if heap_critical else None,
+                    "last_true_ts": heap_critical["last_true_ts"].isoformat()
+                    if heap_critical and heap_critical["last_true_ts"]
+                    else None,
+                    "heap_free_kb": round(heap_bytes, 1) if heap_bytes is not None else None,
+                    "heap_min_free_kb": round(heap_min_free_kb, 1) if heap_min_free_kb is not None else None,
+                    "heap_largest_free_block_kb": round(heap_largest_free_block_kb, 1)
+                    if heap_largest_free_block_kb is not None
+                    else None,
+                    "heap_low_watermark_warning": low_watermark_warning,
+                    "heap_fragmentation_warning": fragmentation_warning,
+                    "heap_diag_ts": heap_diag["ts"].isoformat() if heap_diag else None,
+                    "critical_logs_30m": critical_logs,
+                    "heap_low_watermark_event_ts": heap_low_watermark["event_ts"].isoformat()
+                    if heap_low_watermark
+                    else None,
+                    "heap_low_watermark_event_kb": round(heap_low_watermark["event_low_kb"], 1)
+                    if heap_low_watermark
+                    else None,
+                    "healthy_heap_samples_after_event": healthy_after_critical,
+                    "last_critical_log_ts": heap_log["last_critical_ts"].isoformat()
+                    if heap_log and heap_log["last_critical_ts"]
+                    else None,
+                    "last_critical_log_message": heap_log["last_critical_message"] if heap_log else None,
+                },
+                "metric_value": heap_bytes,
+                "threshold_value": 15.0,
+            }
+        )
+    elif warning_active:
+        alerts.append(
+            {
+                "alert_type": "heap_pressure_warning",
+                "severity": "warning",
+                "category": "system",
+                "sensor_id": "equipment.heap_pressure_warning",
+                "zone": None,
+                "message": "ESP32 heap pressure warning: free heap stayed below firmware warning threshold",
+                "details": {
+                    "equipment": "heap_pressure_warning",
+                    "equipment_ts": heap_warning["latest_ts"].isoformat() if heap_warning else None,
+                    "last_true_ts": heap_warning["last_true_ts"].isoformat()
+                    if heap_warning and heap_warning["last_true_ts"]
+                    else None,
+                    "heap_free_kb": round(heap_bytes, 1) if heap_bytes is not None else None,
+                    "heap_min_free_kb": round(heap_min_free_kb, 1) if heap_min_free_kb is not None else None,
+                    "heap_largest_free_block_kb": round(heap_largest_free_block_kb, 1)
+                    if heap_largest_free_block_kb is not None
+                    else None,
+                    "heap_low_watermark_warning": low_watermark_warning,
+                    "heap_fragmentation_warning": fragmentation_warning,
+                    "heap_diag_ts": heap_diag["ts"].isoformat() if heap_diag else None,
+                    "warning_logs_30m": warning_logs,
+                    "healthy_heap_samples_after_event": healthy_after_warning
+                    if last_warning_event_ts or not heap_low_watermark
+                    else heap_low_watermark["healthy_after"],
+                    "heap_low_watermark_event_ts": heap_low_watermark["event_ts"].isoformat()
+                    if heap_low_watermark
+                    else None,
+                    "heap_low_watermark_event_kb": round(heap_low_watermark["event_low_kb"], 1)
+                    if heap_low_watermark
+                    else None,
+                    "last_warning_log_ts": heap_log["last_warning_ts"].isoformat()
+                    if heap_log and heap_log["last_warning_ts"]
+                    else None,
+                    "last_warning_log_message": heap_log["last_warning_message"] if heap_log else None,
+                },
+                "metric_value": heap_bytes,
+                "threshold_value": 30.0,
+            }
         )
 
 
@@ -3085,6 +3152,8 @@ async def _sync_monitor_alerts(
     # night) whose row was last raised before the period resolves, marked
     # long_offline so the failure it keeps reporting writes nothing.
     for key, row in list(open_keys.items()):
+        if key[0] in preserve_open_types:
+            continue
         if not _probe_offline_key(key) or _legacy_soil_column_key(key):
             continue
         if key in unpotted_keys or (key not in active_keys and key not in kept_keys):
@@ -3273,7 +3342,7 @@ async def _sync_monitor_alerts(
         sorted(PROBE_OFFLINE_ALERT_TYPES),
     ):
         key = (row["alert_type"], row["sensor_id"])
-        if not _probe_offline_key(key) or key in active_keys or key in kept_keys:
+        if key[0] in preserve_open_types or not _probe_offline_key(key) or key in active_keys or key in kept_keys:
             continue
         if silences and _alert_silence(silences, key, now) is not None:
             # Held back, not reporting again: the mark stays until the silence ends.
