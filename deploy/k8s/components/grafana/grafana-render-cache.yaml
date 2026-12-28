@@ -37,8 +37,8 @@ spec:
       topologySpreadConstraints:
         - maxSkew: 1
           minDomains: 2
-          # Exclude cordoned and tainted nodes (node8 dedicated=frigate) from
-          # the skew math.
+          # Exclude nodes with untolerated taints from the skew math.
+          # The untainted camera worker is eligible and counts as a domain.
           nodeTaintsPolicy: Honor
           # Count the new ReplicaSet independently while old pods retire.
           matchLabelKeys: [pod-template-hash]

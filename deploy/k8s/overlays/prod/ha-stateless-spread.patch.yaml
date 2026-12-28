@@ -27,9 +27,9 @@
 # Lab serving caches are independent emptyDir generations. Required anti-affinity
 # separates the two live serving replicas; the publisher retains its RWO origin.
 #
-# Sched audit 2026-11-04: every TSC here sets nodeTaintsPolicy: Honor. With the
-# default Ignore, the cordoned node1-3 and the dedicated=frigate node8 count as
-# permanent zero-pod domains, so maxSkew 1 silently meant one pod per node. The
+# Every TSC here sets nodeTaintsPolicy: Honor, excluding nodes with untolerated
+# taints, including the cordoned control-plane nodes, from the skew math.
+# The untainted camera worker is eligible and counts as a domain. The
 # single-replica planner carries no TSC: one pod can never be skewed.
 #
 # ha-5 (#230, this commit): verdify-planner added — the last replicas:1

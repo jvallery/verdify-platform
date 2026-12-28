@@ -42,8 +42,7 @@ spec:
       # #1363: the zot origin denies anonymous reads.
       imagePullSecrets:
         - name: zot-origin-cluster-pull
-      # Any non-control-plane worker; node8 stays out through its untolerated
-      # dedicated=frigate taint.
+      # Any non-control-plane worker, including the untainted camera worker.
       nodeSelector:
         agentfleet.vallery.net/control-plane: "false"
       serviceAccountName: verdify-traefik
@@ -60,9 +59,9 @@ spec:
       # (DoNotSchedule) — 4 schedulable workers >= 2 replicas => always
       # satisfiable, so the hard guarantee carries no Pending risk.
       # matchLabelKeys:[pod-template-hash] so a rolling update's surging replica
-      # also lands on a distinct node. nodeTaintsPolicy Honor keeps the
-      # cordoned control plane and the tainted node8 out of the skew math, so
-      # they do not count as permanent zero-pod domains.
+      # also lands on a distinct node. nodeTaintsPolicy Honor keeps nodes with
+      # untolerated taints, including the cordoned control plane, out of the
+      # skew math. The untainted camera worker is eligible and counts as a domain.
       topologySpreadConstraints:
         - maxSkew: 1
           nodeTaintsPolicy: Honor
