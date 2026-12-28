@@ -27,8 +27,8 @@ scripts/verdify-db.sh prod --write                              # a session that
 scripts/verdify-db.sh prod --tunnel        # localhost:5433 for asyncpg/psycopg/DBeaver
 ```
 
-Credentials: k8s Secret `verdify-app-secrets`, key `POSTGRES_PASSWORD`, in `verdify-prod` (the script never prints
-it; `--tunnel` prints the kubectl one-liner to export `PGPASSWORD` yourself). kubectl exec and port-forward ride the
+No password is needed: both ways end inside the database pod, on its own socket or `localhost`, where the server asks
+for none. The right to `exec` or port-forward is the protection. kubectl exec and port-forward ride the
 API-server channel, so the in-cluster default-deny NetworkPolicies do not apply. There is no second database: heavy
 analysis uses a dump or an explicitly provisioned disposable copy, not the live writer database.
 
@@ -183,9 +183,9 @@ The procedure for a full sync whose hook takes such locks:
    failed last run.
 2. Pre-check `pg_stat_activity`: no transaction open longer than 20 s and no lock wait. Start at least 15 minutes
    clear of the 02:29Z and 14:29Z compression jobs, off the :02/:32 band-curve and daily-record refresh, outside
-   14:00-15:00Z (the daily review), outside 09:10-09:30Z (the nightly backup at 02:17 local, `verdify-db-backup`: its
-   whole-database dump holds every table for about 4 minutes, longer than a migration's lock retry; in daylight time
-   it runs an hour earlier, 08:10-08:30Z), and not during another sync. Keep clear of the ingestor's task
+   14:00-15:00Z (the daily review), outside 02:10-02:30Z (the nightly backup, `verdify-db-backup`, at 02:17 UTC all
+   year: its whole-database dump holds every table for about 4 minutes, longer than a migration's lock retry), and not
+   during another sync. Keep clear of the ingestor's task
    `daily_summary_live` too. It runs from half a minute to four minutes after the start of the ingestor's container,
    and again every 30 minutes. It asks `v_equipment_runtime_daily` for three days, and each query takes 30 to 53 s
    (2026-12-23). The guard of a first-command migration refuses after 20 s, and an exclusive lock on a table under that

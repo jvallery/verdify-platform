@@ -18,6 +18,7 @@ LIVE = "2026.11.3.0435.5e24d07c"
 
 MARKERS = {
     "provenance": "climate_source_events",
+    "log": "log_age_s",
     "modbus": "FROM esp32_logs",
     "probes": "active_probe_count",
     "continuity": "lag(uptime_s)",
@@ -65,6 +66,7 @@ def run(tmp_path, *args, ages=None, fail=(), **rows):
         "ages": {"temp_south": None, "rh_south": None, "vpd_south": None, **(ages or {})},
         "fail": fail,
         "rows": {
+            "log": ["600"],
             "modbus": [],
             "probes": ["3|9000"],
             "continuity": [],
@@ -132,6 +134,7 @@ def test_rows_with_no_value_are_not_a_missing_row_and_no_rows_are(tmp_path):
     "query,label",
     [
         ("provenance", "Climate provenance"),
+        ("log", "Controller log"),
         ("modbus", "Modbus timeout query unavailable"),
         ("probes", "Active probe count"),
         ("diagnostics", "ESP32 diagnostics"),
@@ -151,10 +154,20 @@ def test_a_failed_query_fails_with_its_error_and_claims_nothing_healthy(tmp_path
         "edges": "No wet relay opened",
         "overrides": "0 override events",
         "probes": "zone probes active",
+        "log": "No Modbus timeouts",
         "modbus": "No Modbus timeouts",
     }
     if query in healthy:
         assert healthy[query] not in result.stdout
+
+
+def test_an_empty_controller_log_fails_and_says_nothing_of_the_bus(tmp_path):
+    """A controller whose log does not arrive reports no timeout either."""
+    empty = run(tmp_path, log=[""])
+    assert empty.returncode == 1, empty.stdout
+    assert "No controller log line in 60 min" in empty.stdout and "No Modbus timeouts" not in empty.stdout
+    quiet = run(tmp_path)
+    assert "No Modbus timeouts on any address (last controller log line 600s ago)" in quiet.stdout
 
 
 def test_every_query_goes_through_the_error_surfacing_wrapper():

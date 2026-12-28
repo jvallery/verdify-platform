@@ -70,6 +70,7 @@ def test_the_usage_and_the_tunnel_say_that_a_tunnel_is_not_read_only(call):
     tunnel = call("prod", "--tunnel", "6000")
     assert tunnel.stdout.splitlines() == ["-n", "verdify-prod", "port-forward", "svc/verdify-db", "6000:5432"]
     assert "PGOPTIONS='-c default_transaction_read_only=on' psql -h localhost -p 6000" in tunnel.stderr
+    assert "Password: none" in tunnel.stderr and "secret" not in tunnel.stderr
 
 
 def test_a_documented_command_that_writes_names_write():

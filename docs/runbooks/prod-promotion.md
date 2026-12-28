@@ -49,8 +49,8 @@ image outside `build.yml` has no build path; add a `build.yml` profile before yo
    `laptop-operator.md` section 2 (Exclusive-lock windows) describes.
 3. Delete, by kind and exact name, the live objects that the pull requests in the release list as removed: the app
    syncs with prune off, so a removed manifest leaves its object behind.
-4. Restart what those pull requests name in their `Post-merge restart:` lines when the sync's pod-spec changes did not
-   already roll it.
+4. Restart the workloads that read a changed key of the ConfigMap `verdify-config`: its name has no hash, so the sync
+   does not roll them. A changed image digest or pod spec rolls its workload by itself.
 
 `main` is the canonical source branch and production the only environment.
 

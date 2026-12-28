@@ -131,14 +131,23 @@ fi
 # ── 2. MODBUS BUS HEALTH ───────────────────────────────────────────
 # Any Modbus timeout in the last 2 min that pattern-matches a *specific*
 # probe address indicates that slave is silent. The bus itself may still
-# be healthy if only one address is affected.
+# be healthy if only one address is affected. No timeout says something only
+# while the controller's log arrives. It writes a line every 15 min by itself
+# (heap_profile), and some get lost: the longest silence of a healthy controller
+# was 44 min in the 28 days to 2026-12-28. So an hour without a line fails, and
+# a shorter silence, as right after a flash, does not.
 section "Modbus bus (timeout distribution, last 2 min)"
+
+LOG_AGE=""
+if query LOG_AGE "Controller log" "SELECT round(extract(epoch FROM now() - max(ts))) AS log_age_s FROM esp32_logs WHERE ts > now() - interval '60 min'"; then
+    [[ -n "$LOG_AGE" ]] || fail "No controller log line in 60 min — Modbus bus health unknown"
+fi
 
 # ESPHome embeds its tag and source line in message; the separate tag column
 # can be NULL. Match the timeout itself, independent of vendor line numbers.
 if query MODBUS_ROWS "Modbus timeout query unavailable — bus health unknown" "SELECT substring(message from 'Stop waiting for response from ([0-9]+) ') AS addr, count(*) FROM esp32_logs WHERE ts > now() - interval '2 min' AND message ~ '[[]modbus:[0-9]+]: Stop waiting for response from [0-9]+ [0-9]+ms after last send' GROUP BY 1 ORDER BY 1"; then
     if [[ -z "$MODBUS_ROWS" ]]; then
-        pass "No Modbus timeouts on any address"
+        [[ -z "$LOG_AGE" ]] || pass "No Modbus timeouts on any address (last controller log line ${LOG_AGE}s ago)"
     else
         while IFS='|' read -r addr count; do
             addr=$(echo "$addr" | tr -d ' ')

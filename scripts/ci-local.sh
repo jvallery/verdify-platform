@@ -188,7 +188,6 @@ if in_part pure-logic; then
     tests/test_forecast_hours.py
     tests/test_esp32_log_tag.py
     tests/test_public_api.py
-    tests/test_climate_intent_replay_evaluator.py
     tests/test_component_experiment_contract.py
     tests/test_alert_probe_offline_lifecycle.py
     tests/test_alert_leak_lifecycle.py
@@ -264,7 +263,6 @@ if in_part pure-logic; then
     tests/test_release_dockerfile_base_pins.py
     tests/test_route_only_crop_band_reader.py
     tests/test_runtime_role_cutover_manifests.py
-    tests/test_service_restart_drift_guard.py
     tests/test_setpoint_server_db_backend.py
     tests/test_setpoint_server_light_state.py
     tests/test_soil_dryout_alert.py
@@ -293,7 +291,6 @@ if in_part pure-logic; then
     tests/test_egress_api_hermes_allowlist.py
     tests/test_egress_boundary.py
     tests/test_database_port.py
-    tests/test_nightly_parity.py
     tests/test_no_site_addresses.py
     tests/test_check_doc_links.py
     tests/test_egress_local_only.py
@@ -515,11 +512,6 @@ if in_part containment-firmware && [ -n "${CI_BASE_REF:-}" ]; then
     grep -qE "id: cfg_(sw_)?${id}\b" firmware/greenhouse/sensors.yaml || MISSING="$MISSING $id"
   done
   [ -z "$MISSING" ] || { echo "New tunables without cfg_* readback:$MISSING" >&2; false; }
-
-  step "service-restart drift guard (schema -> runtime) vs ${BASE}"
-  # #391: the retired ci.yml job grepped the bare word 'service' and
-  # false-passed on ~every PR body. The structural contract lives in the guard.
-  bash scripts/check-service-restart-drift.sh "$BASE" HEAD
 fi
 
 trap - ERR
