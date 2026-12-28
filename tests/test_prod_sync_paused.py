@@ -18,6 +18,7 @@ import signal
 import subprocess
 import sys
 import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -118,6 +119,35 @@ elif args[:4] == ["-n", "verdify-prod", "get", "deploy"]:
 else:
     save()
     sys.exit(f"unexpected kubectl {args}")
+"""
+
+# Local amtool stand-in. It shares the call log with kubectl so the ordering is observable.
+SILENCE_STUB = r"""
+import argparse, json, sys, time
+from datetime import datetime, timezone
+from pathlib import Path
+
+parser = argparse.ArgumentParser()
+parser.add_argument("action", choices=["silence"])
+parser.add_argument("verb", choices=["add"])
+parser.add_argument("--author", required=True)
+parser.add_argument("--comment", required=True)
+parser.add_argument("--end", required=True)
+parser.add_argument("matchers", nargs="+")
+args = parser.parse_args()
+path = Path(__file__).with_name("state.json")
+state = json.loads(path.read_text())
+state["calls"].append(["silence", "add"])
+state["silence"] = {
+    "createdBy": args.author, "comment": args.comment,
+    "startsAt": datetime.now(timezone.utc).isoformat(), "endsAt": args.end,
+    "matchers": [{"name": k, "value": v, "isRegex": False, "isEqual": True}
+                 for k, v in (m.split("=", 1) for m in args.matchers)],
+}
+path.write_text(json.dumps(state))
+if state.get("silence_fault") == "hang":
+    time.sleep(600)
+sys.exit(1 if state.get("silence_fault") == "fail" else 0)
 """
 
 
@@ -295,7 +325,7 @@ def test_a_stalled_sync_is_restored_at_the_wait_limit(stub, git_counts):
     assert_paused_then_restored(read(path), git_counts)
 
 
-def test_without_an_option_the_three_come_back_before_the_route_alert_rings():
+def test_the_default_pause_limit_is_two_minutes():
     proc = subprocess.run([sys.executable, str(SCRIPT), "--help"], capture_output=True, text=True, check=True)
     assert "(default 120)" in " ".join(proc.stdout.split())
 
@@ -309,6 +339,105 @@ def test_restore_happens_once_the_migrations_are_done_while_the_other_hooks_stil
     assert time.monotonic() - started < 60
     assert "migrate hook done" in proc.stderr
     assert_paused_then_restored(read(path), git_counts)
+
+
+def with_silence(path: Path, command: list[str], fault: str = "") -> list[str]:
+    program = path.with_name("amtool.py")
+    program.write_text(SILENCE_STUB, encoding="utf-8")
+    state = read(path)
+    state["silence_fault"] = fault
+    path.write_text(json.dumps(state), encoding="utf-8")
+    return [*command, "--silence-command", f"{sys.executable} {program}"]
+
+
+def muted(silence: dict, labels: dict[str, str], now: datetime) -> bool:
+    """Alertmanager's exact-match, absolute-time suppression semantics, with a controllable clock."""
+    return datetime.fromisoformat(silence["startsAt"]) <= now < datetime.fromisoformat(silence["endsAt"]) and all(
+        labels.get(m["name"]) == m["value"] for m in silence["matchers"]
+    )
+
+
+def test_silence_is_narrow_precedes_pause_and_outlasts_restore_without_renewal(stub, git_counts, checkout):
+    path, command = stub(FAILED, max_wait="120")
+    before = datetime.now(UTC)
+    proc = subprocess.run(with_silence(path, command), capture_output=True, text=True, check=False, timeout=40)
+    after = datetime.now(UTC)
+    assert proc.returncode == 0, proc.stderr
+    state = read(path)
+    assert_paused_then_restored(state, git_counts)
+    silence = state["silence"]
+    assert silence["createdBy"] == "test"
+    assert "owner=test" in silence["comment"] and f"release={checkout[1]}" in silence["comment"]
+    assert silence["matchers"] == [
+        {"name": "alertname", "value": "NetworkWatchdogProbeDown", "isRegex": False, "isEqual": True},
+        {"name": "check", "value": "probe-verdify-prod-api", "isRegex": False, "isEqual": True},
+    ]
+    end = datetime.fromisoformat(silence["endsAt"])
+    assert before + timedelta(seconds=190) <= end <= after + timedelta(seconds=190)
+    silence_index = state["calls"].index(["silence", "add"])
+    pause_index = next(i for i, call in enumerate(state["calls"]) if "--replicas=0" in call)
+    assert silence_index < pause_index
+    assert [call for call in state["calls"] if call[0] == "silence"] == [["silence", "add"]]
+    labels = {"alertname": "NetworkWatchdogProbeDown", "check": "probe-verdify-prod-api", "severity": "critical"}
+    assert muted(silence, labels, after)  # restore does not cut short the watchdog's recovery
+    assert not muted(silence, {**labels, "check": "another-api"}, after)
+    assert not muted(silence, {**labels, "alertname": "AnotherAlert"}, after)
+
+
+def test_an_overlong_pause_pages_after_the_fixed_silence_end(stub, git_counts):
+    # The API cannot be restored. The watchdog keeps sending the firing alert; expiry must expose it again.
+    path, command = stub(STALLED, max_wait="1", fail_get=["verdify-api"])
+    proc = subprocess.run(with_silence(path, command), capture_output=True, text=True, check=False, timeout=40)
+    assert proc.returncode == 1, proc.stderr
+    state = read(path)
+    assert state["replicas"]["verdify-api"] == 0
+    assert "NOT RESTORED: verdify-api" in proc.stderr
+    silence = state["silence"]
+    start, end = (datetime.fromisoformat(silence[key]) for key in ("startsAt", "endsAt"))
+    assert 60 < (end - start).total_seconds() <= 71
+    alert = {"alertname": "NetworkWatchdogProbeDown", "check": "probe-verdify-prod-api"}
+    # Two failed watchdog samples 30 s apart; still firing after the planned limit and recovery allowance.
+    assert muted(silence, alert, start + timedelta(seconds=30))
+    assert muted(silence, alert, end - timedelta(microseconds=1))
+    assert not muted(silence, alert, end)
+    assert not muted(silence, alert, end + timedelta(seconds=30))
+
+
+@pytest.mark.parametrize("fault", ["fail", "hang", "missing", "malformed"])
+def test_silence_failure_is_bounded_and_does_not_stop_release_or_restore(stub, git_counts, fault):
+    path, command = stub(FAILED)
+    command = with_silence(path, command, fault)
+    if fault == "missing":
+        command[-1] = str(path.with_name("no-such-command"))
+    elif fault == "malformed":
+        command[-1] = "'unterminated"
+    started = time.monotonic()
+    proc = subprocess.run(command, capture_output=True, text=True, check=False, timeout=40)
+    assert time.monotonic() - started < 25
+    assert proc.returncode == 0, proc.stderr
+    assert "WARNING: silence command failed" in proc.stderr
+    if fault == "hang":
+        assert "TimeoutExpired" in proc.stderr
+    state = read(path)
+    assert "submitted" in state
+    assert_paused_then_restored(state, git_counts)
+
+
+def test_no_silence_command_warns_and_still_restores(stub, git_counts):
+    path, command = stub(FAILED)
+    proc = subprocess.run(command, capture_output=True, text=True, check=False, timeout=40)
+    assert proc.returncode == 0, proc.stderr
+    assert "--silence-command is missing" in proc.stderr
+    assert_paused_then_restored(read(path), git_counts)
+
+
+@pytest.mark.parametrize("wait", ["nan", "inf", "-1", "0"])
+def test_nonpositive_or_unbounded_pause_limit_is_refused_before_calls(stub, wait):
+    path, command = stub(FAILED, max_wait=wait)
+    proc = subprocess.run(with_silence(path, command), capture_output=True, text=True, check=False, timeout=40)
+    assert proc.returncode == 2
+    assert "--max-wait must be finite and greater than zero" in proc.stderr
+    assert read(path)["calls"] == []
 
 
 def test_the_account_that_is_named_like_the_hook_does_not_end_the_wait(stub, git_counts):

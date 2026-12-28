@@ -167,7 +167,7 @@ serving. Do not pause otherwise: a paused API also fails any scheduled job that 
 **How the counts come back.** The sync is not what restores them. `scripts/prod-sync-paused.py` reads the three
 replica counts from the render, scales the three to 0, submits the full sync and restores each to its Git count as
 soon as the migrate hook has succeeded or the operation ends, and two minutes after the scale in any case: the API
-needs about 40 seconds more to answer again, and the alert for a dead route rings after three minutes. For a migration
+needs about 40 seconds more to answer again. For a migration
 that is known to take longer, give `--max-wait <seconds>`: a login check that meets its locks can make the hook fail,
 and then nothing has changed. The restore also runs when the script stops on an error, on Ctrl-C or on SIGTERM; it
 tries all three even when one fails, tries the failed ones again for three minutes, and exits non-zero naming any it
@@ -175,6 +175,16 @@ could not restore. The operation carries an id of the run, so a sync whose reply
 twice. A sync that fails or stops in any wave therefore leaves the three at their Git counts; the later waves only
 re-apply the same counts. `tests/test_prod_sync_paused.py` runs it against the production render for a failed sync, a
 stalled sync, Ctrl-C, SIGTERM and a failing Deployment.
+
+**Planned-pause alert silence.** Pass `--silence-command '<amtool command prefix>'` using the maintainer's
+private operating instructions. The script appends `silence add`, the operator as author, a comment naming the
+owner and release, and exactly `alertname=NetworkWatchdogProbeDown` and `check=probe-verdify-prod-api`.
+It sets the silence before scaling to zero, with an absolute end of `--max-wait` plus 40 seconds for API recovery
+and 30 seconds of margin (including the silence call). It neither renews the silence nor ends it at restore:
+the watchdog may still hold the alert then. A pause or recovery that exceeds that end can page again.
+The prefix is split into arguments without a shell; it must accept the appended amtool arguments.
+A missing command, failure or 10-second timeout is reported and the release continues. The restore never
+depends on Alertmanager. The silence covers only this watchdog check, not other release alerts.
 
 The procedure for a full sync whose hook takes such locks:
 
@@ -193,7 +203,7 @@ The procedure for a full sync whose hook takes such locks:
 3. Run from a checkout at the release commit, with the repository's `.venv` (`make setup`):
    ```bash
    .venv/bin/python scripts/prod-sync-paused.py --revision '<exact-main-sha>' --operator '<operator>' \
-     --kubectl 'kubectl --context <context>'
+     --kubectl 'kubectl --context <context>' --silence-command '<amtool command prefix>'
    ```
    It refuses before any change when the checkout is not at `--revision` or has changes under `deploy/k8s` (the
    counts must be the release's), when an operation is running on `verdify-prod-dark`, or when the render lacks one
