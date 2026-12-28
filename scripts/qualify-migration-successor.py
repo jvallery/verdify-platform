@@ -16,7 +16,7 @@ makes no claim, no volume and no snapshot, so nothing stays behind and nothing
 has to be deleted but the Job, whose pod takes the copy with it. The tool asks
 every machine how much of its disk is really free, takes the emptiest, and
 refuses if that one would be more than four fifths full with the copy, so that no other pod is
-evicted. It also refuses
+evicted. ``--avoid-machine NAME`` leaves a machine out, for example one with doubtful memory. It also refuses
 unless every NetworkPolicy that selects it lets nothing in and
 nothing out but DNS and the archive. The copy is production at that moment, with
 the same OIDs (a logical restore gives new OIDs and cannot measure the seals).
@@ -879,10 +879,15 @@ def require_isolated(policies: Sequence[dict], labels: dict[str, str]) -> list[s
     return names
 
 
-def roomy_machine(nodes: Sequence[dict], disk_of) -> str:
-    """The machine with the most free disk that takes the copy and stays at least a fifth empty."""
+def roomy_machine(nodes: Sequence[dict], disk_of, avoid: Sequence[str] = ()) -> str:
+    """The machine with the most free disk that takes the copy and stays at least a fifth empty, none of ``avoid``."""
+    unknown = set(avoid) - {node["metadata"]["name"] for node in nodes}
+    if unknown:  # a typing error must not send the copy to the machine that was meant
+        raise QualificationError("--avoid-machine names no machine of the cluster: " + ", ".join(sorted(unknown)))
     size, best = int(COPY_SPACE.removesuffix("Gi")) << 30, ("", 0)
     for node in nodes:
+        if node["metadata"]["name"] in avoid:
+            continue
         spec, conditions = node.get("spec") or {}, node["status"].get("conditions") or []
         closed = spec.get("unschedulable") or any(t["effect"] != "PreferNoSchedule" for t in spec.get("taints") or [])
         if closed or not any(c["type"] == "Ready" and c["status"] == "True" for c in conditions):
@@ -972,11 +977,13 @@ class DisposableCopy:
         sleep=time.sleep,
         clock=time.monotonic,
         image: str | None = None,
+        avoid: Sequence[str] = (),
     ):
         self.kubectl = list(kubectl)
         self.namespace = namespace
         self.bounds = bounds
         self.image = image
+        self.avoid = tuple(avoid)
         self.run_id = run_id or f"{dt.datetime.now(dt.UTC):%Y%m%d%H%M%S}-{uuid.uuid4().hex[:6]}"
         self.name = f"{COPY_NAME}-{self.run_id}"
         self.sleep, self.clock = sleep, clock
@@ -1010,7 +1017,7 @@ class DisposableCopy:
             text = _kubectl(self.kubectl, self.namespace, "get", "--raw", f"/api/v1/nodes/{name}/proxy/stats/summary")
             return json.loads(text)["node"]["fs"]
 
-        machine = roomy_machine(self._get("nodes")["items"], disk)
+        machine = roomy_machine(self._get("nodes")["items"], disk, self.avoid)
         return {"image": self.image or container["image"], "job": job, "machine": machine}
 
     def __enter__(self) -> list[str]:
@@ -1075,12 +1082,14 @@ def qualify_on_copy(
     first_command_bounds: tuple[str, str] = (FIRST_COMMAND_LOCK_TIMEOUT, FIRST_COMMAND_STATEMENT_TIMEOUT),
     copy_factory=None,
     copy_image: str | None = None,
+    avoid_machines: Sequence[str] = (),
     **options,
 ) -> dict:
     """``qualify`` on a disposable physical copy, after the one read-only production readback (#1739)."""
     if copy_image is not None and not COPY_IMAGE.fullmatch(copy_image):
         raise QualificationError(f"--copy-image names one build by its digest (NAME@sha256:DIGEST), not {copy_image!r}")
-    copy = (copy_factory or DisposableCopy)(kubectl, namespace, first_command_bounds, image=copy_image)
+    make = copy_factory or DisposableCopy
+    copy = make(kubectl, namespace, first_command_bounds, image=copy_image, avoid=avoid_machines)
     with copy as psql:
         on_copy = read_json(psql, copy_state_sql())
         production = read_json(production_psql, readback_sql())
@@ -1515,6 +1524,13 @@ def main(argv: list[str] | None = None) -> int:
         help="the database image of the copy, when the migration needs the next one (default: production's image)",
     )
     parser.add_argument(
+        "--avoid-machine",
+        metavar="NAME",
+        action="append",
+        default=[],
+        help="a machine that must not hold the copy: its hardware is in doubt or it is about to restart (repeatable)",
+    )
+    parser.add_argument(
         "--kubectl", default="kubectl", help="command prefix for the copy and the backup check Job (default: kubectl)"
     )
     parser.add_argument("--namespace", default="verdify-prod")
@@ -1527,9 +1543,14 @@ def main(argv: list[str] | None = None) -> int:
     try:
         run_on, for_the_copy = qualify, {}
         if args.target == "copy":
-            run_on, for_the_copy = qualify_on_copy, {"copy_image": args.copy_image}
+            run_on, for_the_copy = (
+                qualify_on_copy,
+                {"copy_image": args.copy_image, "avoid_machines": args.avoid_machine},
+            )
         elif args.copy_image is not None:
             raise QualificationError("--copy-image is for the copy: with --target production there is none")
+        elif args.avoid_machine:
+            raise QualificationError("--avoid-machine is for the copy: with --target production there is none")
         report = run_on(
             args.migration,
             args.fixture,
