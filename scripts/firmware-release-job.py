@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Prepare an exact-source firmware build or reviewed-artifact verification Job.
 
-No resource is created without --submit. Flashing additionally requires the
-ordinary attended firmware preflight and explicit authorization in the session.
+No resource is created without --submit. A build or flash Job is made only for a
+commit on main. ``flash`` also takes a signed release that the reviewed list on
+main (WAY_BACK_LIST) names as a way back; a build never does. ``flash --submit``
+runs scripts/firmware-deploy-preflight.sh right before it creates the Job and
+creates nothing when the preflight refuses. Without --submit the preflight does
+not run: that Job is for reading, or for saving the way back before a flash.
 
 Two steps of the signed release path are not Jobs. ``inspect`` prepares the
 read-only Pod behind the value-blind pre-flash checks. ``pin`` writes an accepted
@@ -14,9 +18,17 @@ writes that file. docs/runbooks/firmware-signed-artifacts.md has the procedure.
 import argparse
 import copy
 import json
+import os
 import re
 import subprocess
+import sys
+from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
+REPOSITORY = "https://github.com/jvallery/verdify-platform"
+MAIN = "refs/remotes/origin/main"
+# Signed releases from outside main that may be sent back. Read from main, so an unmerged entry counts for nothing.
+WAY_BACK_LIST = "deploy/k8s/components/firmware-builder/way-back-releases.json"
 PIN_PATH = "/srv/verdify/state/expected-firmware-version"
 PIN_TMP = "/srv/verdify/state/.expected-firmware-version.tmp"
 # The same read alert_monitor makes before it compares the pin.
@@ -24,6 +36,76 @@ LIVE_VERSION_SQL = (
     "SELECT firmware_version FROM diagnostics WHERE ts >= now() - interval '10 minutes' "
     "AND firmware_version IS NOT NULL ORDER BY ts DESC LIMIT 1"
 )
+
+
+def git(*args: str, timeout: int = 15) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["git", "-C", str(ROOT), *args],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+    )
+
+
+def refresh_main() -> str:
+    """Fetch main and say which main is used. Without GitHub it is the last one this clone fetched.
+
+    main only moves forward, so a commit on an older main is on main. Only a list entry removed since then could still
+    pass, and the WITHDRAWN marker stops such a release in the Job itself.
+    """
+    url = git("config", "--get", "remote.origin.url").stdout.strip()
+    if url.removesuffix("/").removesuffix(".git") != REPOSITORY:
+        raise ValueError(f"remote origin of {ROOT} is not {REPOSITORY}: main cannot be checked")
+    try:
+        fetched = git("fetch", "--quiet", "--no-tags", "origin", f"+refs/heads/main:{MAIN}", timeout=30).returncode == 0
+    except subprocess.TimeoutExpired:
+        fetched = False
+    if git("rev-parse", "--verify", "--quiet", f"{MAIN}^{{commit}}").returncode:
+        raise ValueError(
+            "this clone has no main and GitHub does not answer: use the saved way back (runbook, Rollback)"
+        )
+    return "main" if fetched else "the last main this clone fetched (GitHub does not answer)"
+
+
+def listed_way_back(revision: str, manifest: str) -> bool:
+    """Does the list on main name exactly this commit with exactly this signed manifest?"""
+    shown = git("show", f"{MAIN}:{WAY_BACK_LIST}")
+    if shown.returncode:
+        return False
+    return any(
+        entry["source_revision"] == revision and entry["manifest_sha256"] == manifest
+        for entry in json.loads(shown.stdout)["releases"]
+    )
+
+
+def require_reviewed_source(action: str, revision: str, expected: str) -> None:
+    """Refuse a build or flash of a commit outside main. Only a flash may use the way-back list."""
+    checked = refresh_main()
+    if git("merge-base", "--is-ancestor", revision, MAIN).returncode == 0:
+        print(f"source {revision} is on {checked}", file=sys.stderr)
+    elif action == "flash" and listed_way_back(revision, expected):
+        print(f"source {revision} is a listed way back on {checked}", file=sys.stderr)
+    else:
+        way_back = f" and {WAY_BACK_LIST} there does not name it with this manifest" if action == "flash" else ""
+        raise ValueError(f"{revision} is not on {checked}{way_back}")
+
+
+def require_preflight(kube: list[str]) -> None:
+    """Run the preflight on the production database of this cluster, whatever backend the caller's shell names.
+
+    Its override and rollback variables pass through unchanged.
+    """
+    env = {
+        name: value
+        for name, value in os.environ.items()
+        if name == "VERDIFY_DB_STATEMENT_TIMEOUT_MS"
+        or not name.startswith(("VERDIFY_DB_", "VERDIFY_PSQL_", "VERDIFY_KUBECTL", "DB_", "PG"))
+    }
+    env.update(VERDIFY_DB_BACKEND="kube", VERDIFY_KUBECTL=" ".join(kube))
+    result = subprocess.run(["bash", "scripts/firmware-deploy-preflight.sh"], cwd=ROOT, env=env)
+    if result.returncode:
+        raise ValueError(f"the flash preflight refused (exit {result.returncode}): no Job was created")
 
 
 def make_inspect_pod(template: dict, name: str) -> dict:
@@ -167,11 +249,21 @@ def main() -> None:
         job = make_inspect_pod(template, args.name)
     else:
         job = make_job(template, args.action, args.revision, args.expected, args.name, args.ota_key)
+        if args.action in ("build", "flash"):
+            require_reviewed_source(args.action, args.revision, args.expected)
     if args.submit:
+        if args.action == "flash":
+            require_preflight(kube)
         subprocess.run(kube + ["create", "-f", "-"], input=json.dumps(job), text=True, check=True)
     else:
+        if args.action == "flash":
+            print("the flash preflight did not run; only --submit runs it", file=sys.stderr)
         print(json.dumps(job, indent=2))
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except ValueError as exc:
+        print(f"firmware Job refused: {exc}", file=sys.stderr)
+        raise SystemExit(64) from None

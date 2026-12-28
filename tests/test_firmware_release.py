@@ -471,6 +471,24 @@ def test_flash_refuses_without_the_controllers_address(signed, monkeypatch):
     assert upload["filename"] == directory / "firmware.ota.bin"
 
 
+def test_a_failed_upload_is_refused_and_leaves_no_receipt(signed, tmp_path, monkeypatch, capsys):
+    directory, expected, public = signed
+    staged = tmp_path / "staged"
+    staged.mkdir()
+    release.stage(tmp_path, SHA, expected, staged)
+    calls = []
+    module = type("espota2", (), {"run_ota": staticmethod(lambda **kwargs: calls.append(kwargs) or (1, None))})
+    monkeypatch.setitem(sys.modules, "esphome", type("esphome", (), {"espota2": module}))
+    monkeypatch.setenv("OTA_PASSWORD", "s3cret-value")
+    monkeypatch.setenv("CONTROLLER_IP", NETWORK["CONTROLLER_IP"])
+    argv = ["firmware_release.py", "flash", "--root", str(tmp_path), "--staged", str(staged), "--revision", SHA]
+    monkeypatch.setattr(sys, "argv", [*argv, "--expected", expected, "--public-key", str(public)])
+    assert release.main() == 64
+    out = capsys.readouterr()
+    assert len(calls) == 1  # one attempt, no retry
+    assert out.out == "" and "OTA transport failed" in out.err
+
+
 def test_verify_job_has_no_ota_credential_and_is_selected_by_deny_egress():
     docs = list(yaml.safe_load_all((COMPONENT / "firmware-flasher.yaml").read_text()))
     template = next(d for d in docs if d["kind"] == "CronJob")

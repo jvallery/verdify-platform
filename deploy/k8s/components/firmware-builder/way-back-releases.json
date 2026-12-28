@@ -1,0 +1,10 @@
+{
+  "releases": [
+    {
+      "source_revision": "ddeb6d5a05c8364b37842b41e1cb3aafaa327307",
+      "manifest_sha256": "c946f17e2915cc81e791ae5a44bfb312bf9b5250861cca7cfdcfe7a3563cfcdf",
+      "firmware_version": "2026.11.25.2228.ddeb6d5a",
+      "reason": "Ran on the controller before 2026.12.23.0945.1b062c2f and is its way back. Its branch was never merged, so its commits are not on main."
+    }
+  ]
+}

@@ -30,6 +30,18 @@ a run of `ci` on `main` tests the two together: the nightly one, or one that you
 `validate-containment-firmware` ends with the form that ran: `mode=full` counts, `mode=quick` (two
 weeks of each season) does not.
 
+Only a commit on `main` can be built or flashed. The builder refuses any other commit after its clone, before it
+assembles `secrets.yaml` or compiles. `scripts/firmware-release-job.py` fetches `main` and refuses to make a `build` or `flash` Job
+for any other commit, printed or submitted. One exception exists, for `flash` only:
+`deploy/k8s/components/firmware-builder/way-back-releases.json` names signed releases from outside `main` that may
+be sent back, each by its full commit and the SHA256 of its signed manifest. The helper reads the list from `main`,
+so an entry counts once its pull request is merged. The list never allows a build, and a listed release still needs
+its signature, its bytes, no `WITHDRAWN` marker and the preflight.
+
+When GitHub does not answer, the helper uses the last `main` that this clone fetched and says so. `main` only moves
+forward, so what was on it still is; a newer commit stays refused until GitHub answers. A clone whose `origin` is
+another repository is refused.
+
 Prepare and inspect Jobs before submission:
 
 ```sh
@@ -69,7 +81,8 @@ settings for the boot loader (`FIRMWARE_PARTITION_TABLE` and `FIRMWARE_SDKCONFIG
 in its log).
 
 Select action `flash` only for a release whose build and verify Jobs passed.
-Complete the firmware preflight and keep the rollback artifact first. The flasher uploads the verified private binary without
+Keep the rollback artifact and save the way back first (steps 2 and 5). `flash --submit` runs the preflight itself and
+creates no Job when it refuses. The flasher uploads the verified private binary without
 recompiling; the operator then performs the existing database-backed version
 and sensor-health checks. A software signature is not device-side enforcement:
 signed-app verification/Secure Boot remains deferred under DR-48. The existing
@@ -256,16 +269,18 @@ k delete pod POD_NAME --wait=true; k get pod POD_NAME             # must be NotF
 
 ### 3. Preflight
 
-Run it unchanged, immediately before the wet gate:
+`flash --submit` runs it again right before it creates the Job, always on the production database, and refuses with
+it. Export its variables, so that both runs see them, and run it once by hand before the wet gate, where a refusal
+costs nothing:
 
 ```sh
-FIRMWARE_ROLLBACK_BIN="$RB_BIN" FIRMWARE_ROLLBACK_SHA256=SHA256_FROM_THE_MANIFEST \
-FIRMWARE_OTA_FREEZE_OVERRIDE_REASON='WHY THIS ROLLBACK RELEASE, NAMING ITS MANIFEST' \
+export FIRMWARE_ROLLBACK_BIN="$RB_BIN" FIRMWARE_ROLLBACK_SHA256=SHA256_FROM_THE_MANIFEST
+export FIRMWARE_OTA_FREEZE_OVERRIDE_REASON='WHY THIS ROLLBACK RELEASE, NAMING ITS MANIFEST'
 bash scripts/firmware-deploy-preflight.sh
 ```
 
 Required: exit 0, `Verified provisional rollback candidate (not accepted
-last-good)`, and one new `deploy_override` row in `alert_log`. Since #390 the
+last-good)`, and one new `deploy_override` row in `alert_log` for each run. Since #390 the
 preflight also denies a release while the device's irrigation program differs
 from the newest confirmed push, while a dwell-governed relay has cycled faster in
 the last hour than its live min-on plus min-off allows, while the law's
@@ -275,7 +290,7 @@ reported in the last 10 minutes. The reason
 variable only records why this rollback release is used; there is no bake or
 weekly gate for it to clear. Do not set
 `ALLOW_FIRMWARE_DEPLOY_GUARD_OVERRIDE` or `FIRMWARE_DEPLOY_OVERRIDE_REASON`, which
-weaken the alert and telemetry guards.
+weaken the alert and telemetry guards. Only a rollback may need them (Rollback, below).
 
 ### 4. Wet gate
 
@@ -312,6 +327,18 @@ unlikely to start as the upload begins. Do not gate on `water_flowing`, which la
 flow by up to about 2 minutes. Record `u0` as U0, and the full row in the receipt.
 
 ### 5. Flash
+
+Save the way back first. The file is the complete flash Job of the release that runs now. It holds no secret value,
+only the names of the Secrets. The helper checks its source when it writes it, and the file then needs neither
+GitHub nor the database:
+
+```sh
+python3 scripts/firmware-release-job.py flash --revision "$RB_REV" --expected "$RB_MANIFEST" --name WAY_BACK_JOB_NAME > PRIVATE_DIR/way-back.json
+k create --dry-run=server -f PRIVATE_DIR/way-back.json    # the server accepts it; nothing is created
+```
+
+`--submit` adds the source check and the preflight, some seconds, between the clean read of the wet gate and the
+upload. The margin of the wet gate covers them.
 
 ```sh
 python3 scripts/firmware-release-job.py flash --revision "$CAND_REV" --expected "$CAND_MANIFEST" --name JOB_NAME      # inspect only
@@ -430,6 +457,7 @@ Argo manages it.
    retries with the default key too.
 5. Once the device reports `$V`, it answers only to `ota_password_next`. A rollback
    from here uses `flash --revision "$RB_REV" --expected "$RB_MANIFEST" --ota-key ota_password_next`,
+   so save the way back of the flash step with that key too,
    and the pre-rotation image it installs answers to `ota_password` again.
 6. Promote, after the pin (step 8), in one commit to the KSOPS file:
    `ota_password` takes the `ota_password_next` value, `ota_password_previous`
@@ -478,7 +506,8 @@ writer, disables nothing and does not cover L11 fog.
 Telemetry silence inside those limits is not a trigger. No attempt runs while
 somebody works on the network. Confirm no flasher Job is active, read the wet gate
 (advisory here: down telemetry must not delay a needed rollback), then use the
-flasher Job, under a new name per attempt:
+flasher Job, under a new name per attempt. Keep the variables of step 3 exported:
+the release that goes back is its own rollback file.
 
 ```sh
 k get jobs -l app.kubernetes.io/component=firmware-flasher
@@ -488,6 +517,24 @@ bash scripts/sensor-health-sweep.sh --since '5 minutes' --expected-fw "$RV"
 bash scripts/k3s-smoke.sh device-monitor
 python3 scripts/firmware-release-job.py pin --firmware-version "$RV" --submit
 ```
+
+`flash --submit` runs the preflight here too. The fault that you roll back for can be what it refuses: an open
+critical alert, or stale telemetry. Then say why in writing, for this command only. The preflight records it in
+`alert_log`:
+
+```sh
+ALLOW_FIRMWARE_DEPLOY_GUARD_OVERRIDE=1 FIRMWARE_DEPLOY_OVERRIDE_REASON='WHICH TRIGGER, AND WHAT IT READ' \
+python3 scripts/firmware-release-job.py flash --revision "$RB_REV" --expected "$RB_MANIFEST" --name JOB_NAME --submit
+```
+
+**When the helper cannot run at all** (the database does not answer, no usable clone, the rollback file is lost), send the
+file that step 5 saved: `k create -f PRIVATE_DIR/way-back.json`. It skips the source check and the preflight, so it
+is for this case only and only for the release that ran before; its source was checked when it was saved. The Job
+itself still refuses a withdrawn release, a wrong signature and changed bytes. Its fixed name lets it be sent once.
+Write the reason down afterwards, because nothing recorded it.
+
+A release from outside `main` can go back only while `way-back-releases.json` on `main` names it. Add it by pull
+request before it is needed, never during a fault, and remove it when a newer release has taken its place.
 
 Read a failed attempt with `k logs job/JOB_NAME -c flash-reviewed-artifact`; the
 final "OTA transport failed" is generic and the lines before it give the cause.

@@ -294,7 +294,13 @@ if [[ "$rollback_bin" != "$last_good" ]]; then
         "provisional recovery binary $rollback_bin sha256=$actual_sha; not accepted last-good"
     pass "Verified provisional rollback candidate (not accepted last-good)"
 elif [[ -f "$last_good" ]]; then
-    pass "Last-good rollback artifact present at $last_good"
+    # firmware-rollback.sh refuses the same mismatch, which is too late once the new build runs.
+    expected_sha="${FIRMWARE_ROLLBACK_SHA256:-$(cat "${last_good%.ota.bin}.sha256" 2>/dev/null || true)}"
+    [[ "$expected_sha" =~ ^[0-9a-f]{64}$ ]] ||
+        fail "No recorded SHA-256 beside $last_good; promote it again or set FIRMWARE_ROLLBACK_SHA256"
+    [[ "$(sha256sum "$last_good" | awk '{print $1}')" == "$expected_sha" ]] ||
+        fail "Last-good rollback artifact SHA-256 mismatch at $last_good"
+    pass "Last-good rollback artifact present at $last_good, SHA-256 verified"
 else
     fail "No last-good rollback artifact at $last_good; supply a verified provisional rollback candidate"
 fi

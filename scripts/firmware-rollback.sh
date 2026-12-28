@@ -42,18 +42,20 @@ if [[ ! -f "$ROLLBACK_BIN" ]]; then
     exit 1
 fi
 
-if [[ -n "${FIRMWARE_ROLLBACK_SHA256:-}" ]]; then
-    if [[ ! "$FIRMWARE_ROLLBACK_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
-        echo "  ✗ Invalid expected rollback SHA-256."
-        exit 1
-    fi
-    actual_sha="$(sha256sum "$ROLLBACK_BIN" | awk '{print $1}')"
-    if [[ "$actual_sha" != "$FIRMWARE_ROLLBACK_SHA256" ]]; then
-        echo "  ✗ Rollback binary SHA-256 mismatch; refusing OTA."
-        exit 1
-    fi
-    echo "  ✓ Rollback binary SHA-256 verified."
+# The bytes are always compared: with FIRMWARE_ROLLBACK_SHA256, or with the hash that the promotion to last-good
+# recorded beside the binary.
+expected_sha="${FIRMWARE_ROLLBACK_SHA256:-$(cat "${ROLLBACK_BIN%.ota.bin}.sha256" 2>/dev/null)}"
+if [[ ! "$expected_sha" =~ ^[0-9a-f]{64}$ ]]; then
+    echo "  ✗ Missing or invalid expected rollback SHA-256; refusing OTA."
+    echo "    Export FIRMWARE_ROLLBACK_SHA256 (firmware.ota.bin in the release's manifest or SHA256SUMS)."
+    exit 1
 fi
+actual_sha="$(sha256sum "$ROLLBACK_BIN" | awk '{print $1}')"
+if [[ "$actual_sha" != "$expected_sha" ]]; then
+    echo "  ✗ Rollback binary SHA-256 mismatch; refusing OTA."
+    exit 1
+fi
+echo "  ✓ Rollback binary SHA-256 verified."
 
 # OTA password: env-provided OTA_PW wins (re-homed feed). Otherwise fall back to
 # parsing the legacy secrets.yaml. Runtime password — never committed/printed.
