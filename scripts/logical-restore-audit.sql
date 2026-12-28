@@ -58,6 +58,7 @@ BEGIN
       RAISE EXCEPTION 'runtime login has object creation privilege: %', login_name;
     END IF;
   END LOOP;
+  PERFORM set_config('verdify.checked_memberships', cardinality(role_pairs)::text, false);
 END;
 $audit$;
 
@@ -71,7 +72,7 @@ SELECT jsonb_build_object(
   'climate_rows', (SELECT count(*) FROM public.climate),
   'hypertables', (SELECT count(*) FROM timescaledb_information.hypertables),
   'unpopulated_matviews', (SELECT count(*) FROM pg_matviews WHERE NOT ispopulated),
-  'bounded_runtime_memberships', 6,
+  'bounded_runtime_memberships', current_setting('verdify.checked_memberships')::integer,
   'role_source', :'role_source',
   'physical_clone_c0_contract', 'not evaluated'
 );

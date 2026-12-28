@@ -35,7 +35,7 @@ def test_database_runs_on_data_tier_priority_sized_to_use(workloads):
     assert spec["tolerations"] == []
     postgres = next(c for c in spec["containers"] if c["name"] == "postgres")
     assert postgres["resources"] == {
-        "requests": {"cpu": "1500m", "memory": "3584Mi"},
+        "requests": {"cpu": "1500m", "memory": "5120Mi"},
         "limits": {"memory": "6Gi"},
     }
 
@@ -197,3 +197,9 @@ def test_lab_publisher_uploads_the_public_generation_with_its_own_key(workloads)
     assert mounts["public-transfer"] == "/transfer"
     volumes = {item["name"]: item for item in pod["volumes"]}
     assert volumes["public-transfer"]["emptyDir"] == {"sizeLimit": "2Gi"}
+
+
+def test_dump_runs_even_on_spring_clock_change(workloads):
+    spec = workloads["CronJob", "verdify-db-backup"]["spec"]
+    assert spec["schedule"] == "17 2 * * *"
+    assert spec["timeZone"] == "Etc/UTC"

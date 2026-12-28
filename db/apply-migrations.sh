@@ -254,18 +254,15 @@ seq_of() {
 }
 
 is_wrap_safe() {
-  # Exit 0 = safe to wrap in one transaction; 1 = self-committing.
-  if command -v python3 >/dev/null 2>&1 && [ -f "$CLASSIFIER" ]; then
-    python3 "$CLASSIFIER" --rollback-wrap "$1" >/dev/null 2>&1
-    return $?
-  fi
-  # Conservative fallback (no python3): a top-level COMMIT at line start marks
-  # the file self-committing. The image installs python3 so the exact
-  # classifier is the normal path.
-  if grep -Eqi '^[[:space:]]*COMMIT([[:space:]]+(WORK|TRANSACTION))?[[:space:]]*;' "$1"; then
-    return 1
-  fi
-  return 0
+  # An uncaught Python exception also exits 1. Only an explicit verdict
+  # for this file may select the unwrapped path.
+  status=0
+  verdict=$(python3 "$CLASSIFIER" --rollback-wrap "$1") || status=$?
+  case "$status:$verdict" in
+    "0:OK to wrap in BEGIN..ROLLBACK (non-self-transactional): ${1##*/}") return 0 ;;
+    "1:REFUSING to wrap ${1##*/} in an outer BEGIN..ROLLBACK: it is self-committing ("*) return 1 ;;
+    *) die "${1##*/}: safety classifier failed (exit $status)" ;;
+  esac
 }
 
 TMPDIR_RUN=$(mktemp -d)
@@ -335,7 +332,7 @@ ${CLOSE_SQL}
 EOF
 
   log "applying ${base} [${mode}] ..."
-  $PSQL $WRAP_FLAG -f "$script" || die "${base} FAILED — ledger NOT stamped; fix and re-run (files are idempotent by convention)."
+  $PSQL $WRAP_FLAG -v VERBOSITY=verbose -f "$script" || die "${base} FAILED (psql exit $?) — ledger NOT stamped; fix and re-run (files are idempotent by convention)."
 
   # Post-apply assertion: the ledger row exists with the exact repo sha.
   stamped=$(ledger_sha_of "$rel")

@@ -45,6 +45,7 @@ fi
 if [ -n "$apply" ]; then
   echo "APPLY $apply" >> "$LOG"
   echo "APPLY-ARGS $*" >> "$LOG"
+  case "$apply" in *.psql) [ -z "$STUB_FAILURE" ] || exit "$STUB_FAILURE" ;; esac
   echo "APPLY-OPTIONS ${PGOPTIONS:-}" >> "$LOG"
   case " $* " in *" --single-transaction "*) echo "APPLY-FLAG single-transaction" >> "$LOG" ;; esac
   if [ -n "${STUB_APPLY_COPY_DIR:-}" ]; then
@@ -649,3 +650,29 @@ def test_the_runner_refuses_while_a_client_pod_is_still_terminating(runner_env):
     assert res.returncode != 0
     assert "Deployment verdify-operator-api is not paused (spec 0, pods 0, ready 0, terminating 1)" in res.stderr
     assert _nothing_applied(runner_env)
+
+
+@pytest.mark.parametrize("failure", ["raise RuntimeError()", "raise SystemExit(2)", "pass"])
+def test_broken_classifier_never_applies_unwrapped(runner_env, failure):
+    classifier = runner_env["tmp"] / "broken.py"
+    classifier.write_text(failure)
+    result = _run(runner_env, STUB_LEDGER_COUNT=5, VERDIFY_SAFETY_CLASSIFIER=classifier)
+    assert result.returncode != 0
+    assert "safety classifier failed" in result.stderr
+    assert _nothing_applied(runner_env)
+
+
+def test_explicit_self_commit_runs_unwrapped(runner_env):
+    _only(runner_env, "100-self.sql", "BEGIN;\nSELECT 1;\nCOMMIT;\n")
+    result, _ = _apply(runner_env)
+    assert result.returncode == 0, result.stderr
+    assert "SELF-COMMITTING" in result.stdout
+    assert "APPLY-FLAG single-transaction" not in runner_env["log"].read_text()
+
+
+def test_apply_failure_names_file_and_psql_status(runner_env):
+    _only(runner_env, "100-broken.sql", "SELECT 1;\n")
+    result, _ = _apply(runner_env, STUB_FAILURE=3)
+    assert result.returncode != 0
+    assert "100-broken.sql FAILED (psql exit 3)" in result.stderr
+    assert "-v VERBOSITY=verbose" in runner_env["log"].read_text()

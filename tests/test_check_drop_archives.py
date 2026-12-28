@@ -137,3 +137,49 @@ def test_migrations_before_the_rule_are_not_checked(tmp_path):
 def test_the_repository_passes_and_records_316():
     assert cda.check(cda.MIGRATIONS, cda.RECORD) == []
     assert 316 in cda.recorded_numbers(cda.RECORD)
+
+
+def test_dropped_columns_require_each_qualified_name(tmp_path):
+    sql = """
+    ALTER TABLE IF EXISTS ONLY public.samples
+        DROP CONSTRAINT old_check, DROP COLUMN IF EXISTS "value" CASCADE, DROP quality;
+    """
+    migrations, record = fixture(tmp_path, sql)
+    result = run(migrations, record)
+    assert result.returncode == 1
+    assert "column samples.value, column samples.quality" in result.stderr
+    record.write_text(HEADER + f"| 400 | `public.samples.value`, `samples.quality` | archive/sample | {SHA} |\n")
+    assert run(migrations, record).returncode == 0
+
+
+def test_truncate_requires_every_table(tmp_path):
+    sql = "TRUNCATE TABLE ONLY public.samples, history.samples * RESTART IDENTITY;"
+    row = f"| 400 | `public.samples` | archive/sample | {SHA} |\n"
+    migrations, record = fixture(tmp_path, sql, row)
+    result = run(migrations, record)
+    assert result.returncode == 1
+    assert "table history.samples" in result.stderr
+
+
+def test_data_loss_checks_ignore_comments_privileges_and_scratch_tables():
+    sql = """
+    -- TRUNCATE samples;
+    /* ALTER TABLE samples DROP COLUMN value; */
+    GRANT TRUNCATE   ON samples TO writer;
+    CREATE TEMP TABLE scratch (value int);
+    ALTER TABLE scratch DROP COLUMN value;
+    TRUNCATE scratch;
+    DO $$ BEGIN EXECUTE 'TRUNCATE public.samples'; END $$;
+    """
+    assert cda.dropped_objects(sql) == []
+    assert cda.dropped_objects(sql, include_data_loss=True) == [("table", "samples")]
+
+
+def test_conditional_create_does_not_prove_table_is_new():
+    sql = """
+    CREATE TABLE IF NOT EXISTS entries (id int);
+    ALTER TABLE entries DROP COLUMN id;
+    TRUNCATE entries;
+    """
+    assert cda.dropped_objects(sql) == []
+    assert cda.dropped_objects(sql, include_data_loss=True) == [("column", "entries.id"), ("table", "entries")]

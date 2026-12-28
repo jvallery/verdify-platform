@@ -12,6 +12,7 @@ What counts as a drop:
 - ``DROP TABLE``, ``DROP VIEW``, ``DROP MATERIALIZED VIEW``, ``DROP FUNCTION`` and ``DROP ROLE`` anywhere in the
   file outside comments, including inside dollar-quoted bodies and string literals (316 runs its drops from
   ``$ddl$`` blocks).
+- TRUNCATE needs each table listed, and ALTER TABLE ... DROP COLUMN needs each column listed as ``table.column``.
 - Not an object the same file created before dropping it (a scratch object).
 - Not a view, materialized view or function the same file creates again: its definition is in Git and it holds
   no data. A table the file drops and creates again does count: its rows are gone.
@@ -32,6 +33,8 @@ MIGRATIONS = ROOT / "db" / "migrations"
 RECORD = ROOT / "docs" / "runbooks" / "drop-archives.md"
 # The first migration number after the rule landed; every later migration is checked.
 FIRST_CHECKED = 323
+# The sealed 345 and 346 predate column checks. Their records do not cover every removed column.
+FIRST_COLUMN_CHECKED = 347
 
 NAME = r'"?[A-Za-z_][\w$]*"?(?:\s*\.\s*"?[A-Za-z_][\w$]*"?)?'
 DROP = re.compile(
@@ -39,11 +42,21 @@ DROP = re.compile(
     r"(?P<names>.*?)(?=;|\$[A-Za-z_]*\$|'|\bCASCADE\b|\bRESTRICT\b|\Z)",
     re.IGNORECASE | re.DOTALL,
 )
+ALTER_TABLE = re.compile(
+    rf"\bALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?({NAME})\s*\*?\s*([^;]*)",
+    re.IGNORECASE,
+)
+DROP_COLUMN = re.compile(
+    r'\bDROP\s+(?:COLUMN\s+)?(?:IF\s+EXISTS\s+)?("?[A-Za-z_][\w$]*"?)',
+    re.IGNORECASE,
+)
+TRUNCATE = re.compile(r"\bTRUNCATE(?!\s+(?:ON\b|TO\b|FROM\b))\s+(?:TABLE\s+)?", re.IGNORECASE)
+TRUNCATE_TARGET = re.compile(rf"\s*(?:ONLY\s+)?({NAME})\s*\*?\s*(,?)", re.IGNORECASE)
 CREATES = (
     (
         "table",
         re.compile(
-            rf"\bCREATE\s+(?:(?:GLOBAL|LOCAL)\s+)?(?:(?:TEMP|TEMPORARY|UNLOGGED)\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?({NAME})",
+            rf"\bCREATE\s+(?:(?:GLOBAL|LOCAL)\s+)?(?:(?:TEMP|TEMPORARY|UNLOGGED)\s+)?TABLE\s+(?!IF\s+NOT\s+EXISTS\s+)({NAME})",
             re.IGNORECASE,
         ),
     ),
@@ -130,7 +143,7 @@ def normalize(name: str) -> str:
     return name.removeprefix("public.")
 
 
-def dropped_objects(sql: str) -> list[tuple[str, str]]:
+def dropped_objects(sql: str, *, include_data_loss: bool = False) -> list[tuple[str, str]]:
     """The (kind, name) pairs a migration drops for good."""
     text = strip_comments(sql)
     created: dict[tuple[str, str], list[int]] = {}
@@ -148,6 +161,28 @@ def dropped_objects(sql: str) -> list[tuple[str, str]]:
             if kind in REDEFINABLE and positions:
                 continue  # redefined in the same file
             dropped.append(key)
+    # Schema consumers need only retired objects. Truncation leaves the
+    # table in place and a column is not a standalone schema object.
+    if not include_data_loss:
+        return dropped
+    for match in ALTER_TABLE.finditer(text):
+        table = normalize(match.group(1))
+        if any(pos < match.start() for pos in created.get(("table", table), [])):
+            continue
+        for action in split_names(match.group(2)):
+            if re.match(r"DROP\s+CONSTRAINT\b", action, re.IGNORECASE):
+                continue
+            if column := DROP_COLUMN.match(action):
+                dropped.append(("column", f"{table}.{normalize(column.group(1))}"))
+    for match in TRUNCATE.finditer(text):
+        start = match.end()
+        while target := TRUNCATE_TARGET.match(text, start):
+            key = ("table", normalize(target.group(1)))
+            if not any(pos < match.start() for pos in created.get(key, [])):
+                dropped.append(key)
+            if not target.group(2):
+                break
+            start = target.end()
     return dropped
 
 
@@ -178,7 +213,9 @@ def check(migrations: Path, record: Path, first: int = FIRST_CHECKED) -> list[st
         if not match or int(match.group(1)) < first:
             continue
         number = int(match.group(1))
-        dropped = dropped_objects(path.read_text())
+        dropped = dropped_objects(path.read_text(), include_data_loss=True)
+        if number < FIRST_COLUMN_CHECKED:
+            dropped = [key for key in dropped if key[0] != "column"]
         if not dropped:
             continue
         if number not in rows:
