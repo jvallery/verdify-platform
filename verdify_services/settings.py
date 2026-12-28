@@ -1308,30 +1308,8 @@ RETURNING id, param, value, manual, source, actor, reason, created_at
 """
 
 # Every desired_state write and release takes this per-setting transaction lock first, so two writers of one
-# setting never decide on the same newest row (the planner study's guarded writes rely on it, #1360).
+# setting never decide on the same newest row.
 _PARAM_LOCK_SQL = "SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('desired_state:' || $1 || ':' || $2))"
-# A guarded write's "no row yet" expectation.
-NO_ROW = 0
-
-
-class Superseded(Exception):
-    """A guarded write (``expected_id``) found a newer ``desired_state`` row than the one its caller read; nothing
-    was written."""
-
-    def __init__(self, param: str, expected: int, newest: Mapping[str, Any] | None) -> None:
-        self.param, self.expected, self.newest = param, expected, newest
-        holder = "no row" if newest is None else f"row {newest['id']} by {newest['source']}:{newest['actor']}"
-        super().__init__(f"{param}: expected newest row {expected}, found {holder}")
-
-
-async def _lock_and_guard(tx: asyncpg.Connection, param: str, expected_id: int | None) -> None:
-    """Take ``param``'s write lock; with ``expected_id`` (``NO_ROW`` for none), refuse unless the newest row is it."""
-    await tx.execute(_PARAM_LOCK_SQL, GREENHOUSE_ID, param)
-    if expected_id is None:
-        return
-    newest = await tx.fetchrow(_DESIRED_SQL, GREENHOUSE_ID, [param])
-    if (newest["id"] if newest is not None else NO_ROW) != expected_id:
-        raise Superseded(param, expected_id, newest)
 
 
 # The only crop_band_anchors columns a write sets (the runtime logins' column grants); the column is a fixed
@@ -1414,11 +1392,10 @@ async def write_in_transaction(
     value: object,
     flag: bool,
     reason: str | None,
-    expected_id: int | None = None,
 ) -> tuple[_Checked, Mapping[str, Any], list[int], DesiredSetting]:
     """Inside a ``recorded_write``: take the setting's lock, validate, insert the ``desired_state`` row and update
-    its band rows. With ``expected_id``, raise ``Superseded`` unless the newest row is still that one."""
-    await _lock_and_guard(tx, param, expected_id)
+    its band rows."""
+    await tx.execute(_PARAM_LOCK_SQL, GREENHOUSE_ID, param)
     checked = await _validate(tx, actor, param, value)
     row = await tx.fetchrow(
         _INSERT_DESIRED_SQL, GREENHOUSE_ID, param, checked.value, flag, actor.source, actor.name, reason
@@ -1439,12 +1416,8 @@ async def write(
     reason: str | None,
     request_id: Any,
     extra_detail: Mapping[str, Any] | None = None,
-    expected_id: int | None = None,
 ) -> WriteResult[DesiredSetting]:
     """API-10 and MCP ``set_setting``: validate (§5.3), then one ``recorded_write`` transaction.
-
-    ``expected_id`` (the planner study's runner): write only while the setting's newest row is that id
-    (``NO_ROW`` for none), else raise ``Superseded``; the check runs under the setting's write lock.
 
     It inserts the ``desired_state`` row with ``manual`` exactly as passed (no default here) and the snapped
     value. A crop-band value write (``band_<series>_<anchor>``, ``zone_vpd_target_<zone>_<anchor>``) updates
@@ -1466,9 +1439,7 @@ async def write(
             from verdify_services import band_profile
 
             await tx.execute(band_profile.HOUSE_BAND_LOCK_SQL)
-        checked, row, anchor_rows, stored = await write_in_transaction(
-            tx, actor, param, value, flag, reason, expected_id
-        )
+        checked, row, anchor_rows, stored = await write_in_transaction(tx, actor, param, value, flag, reason)
         if param in HOUSE_PARAMS and anchor_rows:
             # The band editor's checks hold for one anchor too (climate refactor plan 4.1). Imported here because
             # band_profile imports this module.
@@ -1509,10 +1480,8 @@ async def release(
     reason: str | None,
     request_id: Any,
     extra_detail: Mapping[str, Any] | None = None,
-    expected_id: int | None = None,
 ) -> WriteResult[DesiredSetting]:
-    """API-11 and MCP ``set_setting(release=True)``: back to the band or the default. ``expected_id`` as for
-    ``write``.
+    """API-11 and MCP ``set_setting(release=True)``: back to the band or the default.
 
     Runs §5.3 steps 1 and 3 (so Iris cannot release a value a person holds manual), then appends
     ``value NULL, manual false`` in one ``recorded_write`` transaction with a ``setting.release`` activity row
@@ -1523,7 +1492,7 @@ async def release(
 
     async def perform(tx: asyncpg.Connection) -> tuple[DesiredSetting, dict[str, Any]]:
         _check_caller(actor, param)
-        await _lock_and_guard(tx, param, expected_id)
+        await tx.execute(_PARAM_LOCK_SQL, GREENHOUSE_ID, param)
         spec, facts, _target, _ids = await _check_writable(tx, param)
         _check_manual(actor, spec, facts)
         manual_before = bool(facts.desired is not None and facts.desired["manual"])

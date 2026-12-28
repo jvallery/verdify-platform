@@ -186,10 +186,7 @@ tools (#1171), so both return the same rows. Each runs in one read-only snapshot
 - `setting_history(conn, param, from_, to) -> SettingHistory` (API-12): `settings.history` (desired rows from the
   one in force at `from_`, readback change points; 404 `not_found` for an unknown setting). Every list is bounded by
   the window, and readbacks by their 90-day retention: the window is not clamped, because Graphs asks for up to 400
-  days. The MCP `settings` history (`setting_history_with_plan()`) adds `plan_history()`: every `iris` and
-  `preemptive` `setpoint_plan` row of the setting in the window, one per `ts` (the newest `created_at`). `effective`
-  is false under the desired row in force at that time (`resolve_effective()`), and for a full Iris plan's row once
-  another, newer full plan was written at or before it (`plan_journal`).
+  days. The MCP `settings` history is the same read.
 - `activity_page(conn, *, source, actor, action, target, from_, to, limit=50, cursor) -> ActivityPage`
   (API-17): `activity.list` with each `setting.write` and `setting.release` row's `state` and `confirmed_at`
   from `settings.desired_states` for its `detail.desired_id`.

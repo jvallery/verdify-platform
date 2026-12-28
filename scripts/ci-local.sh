@@ -244,7 +244,6 @@ if in_part pure-logic; then
     tests/test_mcp_irrigation_write_tools.py
     tests/test_mcp_settings_tools.py
     tests/test_mcp_transport_runtime.py
-    tests/test_outcome_kpi_dryout_projection.py
     tests/test_scorecard_realized_dryout.py
     tests/test_mqtt_fanout.py
     tests/test_no_hosted_runner_workflows.py
@@ -378,7 +377,6 @@ if in_part rest; then
     tests/test_migration_rollback_safety.py \
     tests/test_native_route_grafana.py \
     tests/test_occupancy_mqtt.py \
-    tests/test_outcome_kpi_cycle_reconciliation.py \
     tests/test_physical_crop_band_evidence.py \
     tests/test_qualify_migration_successor_prelock.py \
     tests/test_runtime_write_facades.py \

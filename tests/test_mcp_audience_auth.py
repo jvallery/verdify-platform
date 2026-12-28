@@ -66,8 +66,6 @@ AGENT_TOOLS = frozenset(
         "history",
         "get_setpoints",
         "scorecard",
-        "topology",
-        "position_current",
         "alerts",
         "settings",
         "activity",
@@ -88,23 +86,23 @@ AGENT_TOOLS = frozenset(
     }
     | PLANTING_TOOLS
 )
-# Agents never get the planner or crop writers, nor the admin-only tools.
+# Agents never get the reviewer's tool or the admin-only one. The others are tools that existed once: a new one under an
+# old name does not reach an agent unnoticed.
 AGENT_NEVER_TOOLS = frozenset(
     {
+        "review_write",
+        "review_run",
         "set_plan",
         "set_tunable",
         "acknowledge_trigger",
         "plan_evaluate",
+        "plan_run",
         "crops",
         "observations",
-        "crop_history",
-        "crop_lifecycle",
-        "plan_run",
         "query",
-        "outcome_kpi",
     }
 )
-ADMIN_ONLY_TOOLS = frozenset({"review_run", "query", "outcome_kpi"})
+ADMIN_ONLY_TOOLS = frozenset({"review_run"})
 
 _MISSING_MODULE = object()
 _MCP_STUB_MODULES = ("mcp", "mcp.server", "mcp.server.fastmcp")
@@ -367,14 +365,14 @@ class TestAuthModes:
     def test_log_mode_records_denial_but_does_not_block(self, mcp_server, monkeypatch, caplog):
         _configure(monkeypatch, mode="log", iris="tok-iris")
         with caplog.at_level(logging.WARNING, logger="verdify.mcp.auth"):
-            mcp_server.authorize_tool_call("query", "tok-iris")  # denied for iris
+            mcp_server.authorize_tool_call("review_run", "tok-iris")  # denied for iris
         records = [json.loads(r.message) for r in caplog.records]
         assert len(records) == 1
         assert records[0] == {
             "event": "mcp_tool_authz_denial",
             "mode": "log",
             "enforced": False,
-            "tool": "query",
+            "tool": "review_run",
             "audience": "iris",
             "reason": "tool_not_in_audience",
         }
@@ -388,7 +386,7 @@ class TestAuthModes:
     def test_denial_log_never_contains_the_token(self, mcp_server, monkeypatch, caplog):
         _configure(monkeypatch, mode="log", iris="tok-secret-value")
         with caplog.at_level(logging.WARNING, logger="verdify.mcp.auth"):
-            mcp_server.authorize_tool_call("query", "tok-secret-value")
+            mcp_server.authorize_tool_call("review_run", "tok-secret-value")
             mcp_server.authorize_tool_call("climate", "presented-secret")
         assert caplog.records
         for record in caplog.records:
@@ -427,7 +425,7 @@ class TestEnforceFailClosed:
 
     def test_admin_and_iris_duplicate_never_resolves_as_admin(self, mcp_server, monkeypatch):
         _configure(monkeypatch, mode="enforce", iris="shared", admin="shared")
-        for tool in ("climate", "query"):
+        for tool in ("climate", "review_run"):
             with pytest.raises(mcp_server.ToolAccessDenied, match="fail-closed"):
                 mcp_server.authorize_tool_call(tool, "shared")
 
@@ -470,7 +468,7 @@ class TestAudienceMatrix:
         registered = {tool.name for tool in mcp_server.mcp._registered_tools}
         assert mcp_server.AGENT_AUDIENCE == "agent" and "agent" in mcp_server.KNOWN_AUDIENCES
         assert mcp_server.audience_allowlist("agent") == AGENT_TOOLS & registered
-        assert AGENT_NEVER_TOOLS & registered, "expected the planner writers to be registered"
+        assert AGENT_NEVER_TOOLS & registered, "expected the reviewer's tools to be registered"
         assert not mcp_server.audience_allowlist("agent") & AGENT_NEVER_TOOLS
 
     def test_agent_matrix_needs_a_named_key(self, mcp_server, monkeypatch, tmp_path):
@@ -562,7 +560,7 @@ class TestCallToolWiring:
 
         monkeypatch.setattr(mcp_server, "audience_token_registry", boom)
         monkeypatch.setattr(mcp_server, "agent_key_registry", boom)
-        assert _run(mcp_server.mcp.call_tool("query", {})) is _CALL_TOOL_SENTINEL
+        assert _run(mcp_server.mcp.call_tool("review_run", {})) is _CALL_TOOL_SENTINEL
 
     def test_enforce_dispatch_denies_without_request_context(self, mcp_server, monkeypatch):
         _configure(monkeypatch, mode="enforce", admin="tok-admin")
@@ -573,13 +571,13 @@ class TestCallToolWiring:
     def test_enforce_dispatch_allows_authorized_bearer(self, mcp_server, monkeypatch):
         _configure(monkeypatch, mode="enforce", admin="tok-admin")
         monkeypatch.setattr(mcp_server, "_request_bearer_token", lambda _server: "tok-admin")
-        assert _run(mcp_server.mcp.call_tool("query", {})) is _CALL_TOOL_SENTINEL
+        assert _run(mcp_server.mcp.call_tool("review_run", {})) is _CALL_TOOL_SENTINEL
 
     def test_enforce_dispatch_denies_out_of_audience_bearer(self, mcp_server, monkeypatch):
         _configure(monkeypatch, mode="enforce", iris="tok-iris")
         monkeypatch.setattr(mcp_server, "_request_bearer_token", lambda _server: "tok-iris")
         with pytest.raises(mcp_server.ToolAccessDenied):
-            _run(mcp_server.mcp.call_tool("query", {}))
+            _run(mcp_server.mcp.call_tool("review_run", {}))
 
     def test_bearer_extraction_parses_authorization_header(self, mcp_server):
         def server_with_header(value):
@@ -602,7 +600,7 @@ class TestListToolsAudienceFiltering:
     @pytest.mark.parametrize("mode", ["log", "enforce"])
     @pytest.mark.parametrize(
         ("audience", "token", "expected_count"),
-        [("iris", "tok-iris", 8), ("admin", "tok-admin", 42)],
+        [("iris", "tok-iris", 8), ("admin", "tok-admin", 34)],
     )
     def test_protocol_inventory_matches_exact_audience_allowlist(
         self, mcp_server, monkeypatch, mode, audience, token, expected_count
@@ -660,7 +658,7 @@ class TestTransportAuthentication:
         assert [request["method"] for request in downstream.requests] == [method]
         mcp_server.authorize_tool_call("climate", "tok-iris")
         with pytest.raises(mcp_server.ToolAccessDenied):
-            mcp_server.authorize_tool_call("query", "tok-iris")
+            mcp_server.authorize_tool_call("review_run", "tok-iris")
 
     def test_unknown_credentials_fail_closed_without_secret_echo(self, mcp_server, monkeypatch, caplog):
         _configure(monkeypatch, mode="enforce", iris="tok-secret-value")

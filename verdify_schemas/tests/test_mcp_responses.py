@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -14,9 +13,6 @@ from verdify_schemas.mcp_responses import (
     EquipmentStateRow,
     ForecastSummaryRow,
     HistoryRow,
-    OutcomeKpiActionRow,
-    OutcomeKpiCoverage,
-    OutcomeKpiResponse,
     PlanRunResponse,
     PlanStatusJournal,
     PlanStatusResponse,
@@ -25,7 +21,6 @@ from verdify_schemas.mcp_responses import (
     SetpointSummary,
     ToolError,
 )
-from verdify_schemas.telemetry import DliEvidence
 
 
 class TestClimateSnapshot:
@@ -205,133 +200,6 @@ class TestOutcomeCompositeContract:
         s = ScorecardResponse.from_metric_rows(rows)
         assert s.outcome_score_composite is None
         assert s.outcome_time_in_band is None
-
-
-class TestOutcomeKpi:
-    def test_roundtrip_with_pending_metric_coverage(self):
-        r = OutcomeKpiResponse(
-            date=date(2026, 6, 23),
-            greenhouse_id="vallery",
-            semantics="ADR-0004 outcome view",
-            coverage=OutcomeKpiCoverage(moisture_estimator="available", vpd_policy_sequences="available"),
-            served_corridor={"both_pct": 91.2, "temp_pct": 84.0},
-            vpd_misses_h={"high_stress_h": 2.4, "low_stress_h": 0.0},
-            actuator_cycles={"fan1": 14, "fog": 3},
-            actuator_runtime={"fan1_min": 185.5, "fog_min": 8.0},
-            water_use_gal={"total": 12.2, "mister": 3.4},
-            dli=DliEvidence(
-                value_mol_m2_day=None,
-                availability="unavailable",
-                unavailable_reason="interior_light_sensor_broken",
-                provenance="legacy_invalid_exterior_proxy_plus_fixture_estimate",
-                validity_revision="dli-validity-v1",
-                valid_from="2024-01-01T00:00:00Z",
-                valid_to=None,
-            ),
-            dif={"day_night_temp_delta_f": None},
-            dew_margin={"min_f": 6.2, "risk_h": 0.0},
-            energy_cost={"total_usd": 4.85},
-            action_scorecard=[
-                OutcomeKpiActionRow(
-                    climate_action="VENT_DRY",
-                    decisions=7,
-                    avg_abs_temp_error_before_f=1.2,
-                    avg_abs_vpd_error_before_kpa=0.13,
-                    avg_temp_abs_error_delta_15m_f=-0.4,
-                    avg_vpd_abs_error_delta_15m_kpa=-0.02,
-                    avg_wet_relay_duty_pct=0.0,
-                    avg_vent_fan_duty_pct=88.0,
-                    mister_water_delta_gal=0.0,
-                    wet_blocked_decisions=2,
-                    fog_blocked_decisions=1,
-                )
-            ],
-            moisture_estimator={
-                "sample_count": 7,
-                "coverage": "available",
-                "by_action_reason": [
-                    {
-                        "action": "vent_dehum",
-                        "reason": "vent_plus_heat_hold",
-                        "decisions": 7,
-                        "avg_vent_vpd_gain_kpa": 0.12,
-                        "avg_heat_vpd_gain_kpa": 0.2,
-                        # #327/#410: held-temp co-run fields + selected gain
-                        # + outdoor age (NULL-tolerant for pre-#410 emitters).
-                        "avg_vent_held_vpd_gain_kpa": 0.16,
-                        "avg_expected_vpd_gain_kpa": 0.16,
-                        "hold_required_decisions": 7,
-                        "outdoor_fresh_decisions": 7,
-                        "avg_outdoor_age_s": None,
-                        "vent_overcool_decisions": 0,
-                        "heat_assist_corun_decisions": 7,
-                        "heat_assist_active_decisions": 3,
-                        "avg_heat_assist_timer_s": 180.0,
-                    }
-                ],
-            },
-            vpd_policy={
-                "total_episodes": 42,
-                "wetting_episodes": 6,
-                "vent_dehum_episodes": 4,
-                "heat_dehum_episodes": 2,
-                "wet_to_dehum_episodes_30m": 3,
-                "dehum_to_wet_episodes_30m": 1,
-                "transition_window_min": 30,
-                # #327: episode counters by estimator reason; pre-#385 rows
-                # bucket as estimator_absent.
-                "episodes_by_mx_reason": [
-                    {
-                        "mx_reason": "vent_plus_heat_hold",
-                        "episodes": 4,
-                        "samples": 120,
-                        "vent_dehum_episodes": 4,
-                        "heat_dehum_episodes": 0,
-                        "wetting_episodes": 0,
-                    },
-                    {
-                        "mx_reason": "estimator_absent",
-                        "episodes": 38,
-                        "samples": 900,
-                        "vent_dehum_episodes": 0,
-                        "heat_dehum_episodes": 2,
-                        "wetting_episodes": 6,
-                    },
-                ],
-            },
-            source_tables=["daily_summary", "fn_climate_action_daily_scorecard", "climate_action_log"],
-        )
-
-        dumped = r.model_dump()
-        assert dumped["coverage"]["served_corridor"] == "available"
-        assert "pinched_corridor" not in dumped["coverage"] and "pinched_corridor" not in dumped
-        assert dumped["coverage"]["dif"] == "available"
-        assert dumped["coverage"]["solar_phase_buckets"] == "available"
-        assert dumped["coverage"]["moisture_estimator"] == "available"
-        assert dumped["coverage"]["vpd_policy_sequences"] == "available"
-        assert dumped["coverage"]["dli"] == "unavailable"
-        assert dumped["dli"]["value_mol_m2_day"] is None
-        assert dumped["dli"]["unavailable_reason"] == "interior_light_sensor_broken"
-        assert dumped["served_corridor"]["both_pct"] == 91.2
-        assert dumped["action_scorecard"][0]["decisions"] == 7
-        assert dumped["moisture_estimator"]["sample_count"] == 7
-        assert dumped["moisture_estimator"]["by_action_reason"][0]["action"] == "vent_dehum"
-        assert dumped["moisture_estimator"]["by_action_reason"][0]["hold_required_decisions"] == 7
-        assert dumped["moisture_estimator"]["by_action_reason"][0]["avg_vent_held_vpd_gain_kpa"] == 0.16
-        assert dumped["vpd_policy"]["wet_to_dehum_episodes_30m"] == 3
-        assert dumped["vpd_policy"]["episodes_by_mx_reason"][0]["mx_reason"] == "vent_plus_heat_hold"
-        assert dumped["vpd_policy"]["episodes_by_mx_reason"][1]["mx_reason"] == "estimator_absent"
-        assert '"date":"2026-06-23"' in r.model_dump_json()
-
-    def test_action_row_rejects_extra_fields(self):
-        with pytest.raises(ValidationError):
-            OutcomeKpiActionRow.model_validate(
-                {
-                    "climate_action": "VENT_DRY",
-                    "decisions": 1,
-                    "unknown_metric": 42,
-                }
-            )
 
 
 class TestEquipmentStateRow:

@@ -470,7 +470,7 @@ controller reported itself (source `esp32`) is never the push a reason's `since`
 | Audience | Tools |
 |---|---|
 | `iris` | The seven reads of its daily review and `review_write` (#2199) |
-| `agent` | The reads `climate`, `forecast`, `equipment_state`, `history`, `get_setpoints`, `scorecard`, `topology`, `position_current`, `get_greenhouse_snapshot`, `band_profile`, `band_profile_preview`, `settings`, `activity` and `soil_targets`; `alerts`, `set_setting`, `soil_target_set`, the eight irrigation tools and the planting tools (#1328); never `review_write`, `review_run`, `query` or the older `crops` and `observations` |
+| `agent` | The reads `climate`, `forecast`, `equipment_state`, `history`, `get_setpoints`, `scorecard`, `get_greenhouse_snapshot`, `band_profile`, `band_profile_preview`, `settings`, `activity` and `soil_targets`; `alerts`, `set_setting`, `soil_target_set`, the eight irrigation tools and the planting tools (#1328); never `review_write` or `review_run` |
 | `admin` | Every tool; its writes are attributed `agent:admin` |
 | `observer` | No tool: it only checks that MCP answers |
 

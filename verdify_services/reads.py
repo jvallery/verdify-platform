@@ -22,9 +22,7 @@ use it too); ``collapse()``, which merges repeated state rows into runs;
 ``alerts.open_count``, the one count API-14 and every other surface show (Round 2b C).
 
 Release C (dashboard v2 API spec section 7) stopped serving the plan-era reads: API-07, ``Now.mode``, ``Now.iris``,
-``Equipment.mode_reason`` and the plan values of API-09 and API-12. One consumer outside the operator API still reads
-part of them, so the minimal piece it needs stays here, unserved: the MCP ``settings`` tool reads
-``setting_history_with_plan()``, API-12's history with the past plan values (``plan_history()``). The greenhouse
+``Equipment.mode_reason`` and the plan values of API-09 and API-12. The greenhouse
 snapshot job read the climate mode and the next planner runs until release C part 2 gave it the law's facts.
 
 Unknown is never off, null is never 0, and gaps stay gaps. Nothing here writes,
@@ -34,7 +32,6 @@ and the leak is an alert only (Q-05).
 from __future__ import annotations
 
 import math
-from bisect import bisect_right
 from collections import defaultdict
 from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
@@ -54,7 +51,6 @@ from verdify_schemas.irrigation import purpose_of
 from verdify_schemas.setting_help import band_in_force_help, band_in_force_sources
 from verdify_schemas.setting_values import readback_matches, readback_tolerance, resolve_effective
 from verdify_schemas.telemetry import ClimateLawState
-from verdify_schemas.tunable_registry import desired_write_rule
 from verdify_schemas.tunable_registry import get as registry_get
 from verdify_services import activity, alerts, brief, settings
 from verdify_services.actor import ActorRef as ActorRef  # re-exported: the OpenAPI Actor of DesiredSetting
@@ -146,7 +142,6 @@ BAND_ROLES = HOUSE_SERIES
 BAND_IN_FORCE_WINDOW = timedelta(hours=1)
 BAND_IN_FORCE_REASON = "derived by the dispatcher from the crop band anchors"
 NO_BAND_ROW = "No band row in the last hour"
-PLAN_SOURCES = ("iris", "preemptive")  # the MCP settings history's plan values (plan_history())
 SETTING_WRITE_ACTIONS = frozenset({"setting.write", "setting.release"})
 
 
@@ -637,22 +632,6 @@ def outdoor_source(value: str | None, observed_at: datetime | None, rep: Reporti
     return value  # type: ignore[return-value]
 
 
-def waypoint_effective(param: str, desired: Any | None, plan_row: Any, *, superseded: bool = False) -> bool:
-    """Whether a plan value applies at its time (architecture §5.2), the ``effective`` of every ``PlanWaypoint``.
-
-    ``desired`` is the setting's desired row in force then (a mapping or a ``DesiredSetting``) and ``plan_row``
-    the plan row (``value``, ``created_at``). False when ``superseded`` (a newer full Iris plan was written by
-    then) or when ``resolve_effective()`` picks the desired row: a manual row, or a non-manual row written after
-    the plan. A desired row of a setting that is not writable now never counts: the dispatcher skips it.
-    """
-    if superseded:
-        return False
-    if desired is not None and not desired_write_rule(param)[0]:
-        desired = None
-    resolved = resolve_effective(desired, plan_row)
-    return resolved is None or resolved.applied_from == "plan"
-
-
 @dataclass(frozen=True)
 class ReadbackFacts:
     """Readbacks of one value since a time: the newest, the last that matches it, and the first after that one."""
@@ -662,22 +641,6 @@ class ReadbackFacts:
     last_match_at: datetime | None
     clamped: bool
     first_differ_at: datetime | None = None
-
-
-def superseded_at(plan_row: Mapping[str, Any], full_plans: Sequence[tuple[datetime, str]]) -> bool:
-    """Whether a full Iris plan's row (not ``iris-oneshot-*``) no longer applied at its own time.
-
-    ``full_plans`` is the (``created_at``, ``plan_id``) of every full plan, ascending: a newer one written at or
-    before the row's ``ts`` replaced the row's plan. The row's own plan never counts: before set_plan wrote both in
-    one transaction (the last such plan is from 2026-04), a plan's journal row can be up to 54 s newer than its
-    waypoints. One-shots and forecast-rule rows are never superseded this way.
-    """
-    plan_id = plan_row["plan_id"]
-    if plan_row["source"] != "iris" or str(plan_id).startswith("iris-oneshot-"):
-        return False
-    index = bisect_right(full_plans, plan_row["created_at"], key=lambda plan: plan[0])
-    # plan_id is unique in plan_journal, so the first newer plan that is not the row's own is one of these two.
-    return any(written <= plan_row["ts"] and other != plan_id for written, other in full_plans[index : index + 2])
 
 
 def band_label(zone: str, role: str) -> str:
@@ -1040,21 +1003,6 @@ SELECT c.param, newest.value AS newest_value, newest.ts AS newest_at,
   ) AS f
 """
 
-# The MCP settings history's plan values: every row of the setting in the window, past and superseded
-# plans included (set_plan deactivates the older ones), one per ts (the newest write).
-_PLAN_HISTORY_SQL = """
-SELECT DISTINCT ON (sp.ts) sp.ts, sp.value, sp.source, sp.plan_id, sp.created_at
-  FROM setpoint_plan AS sp
- WHERE sp.parameter = $1 AND sp.ts >= $2 AND sp.ts < $3 AND sp.source = ANY($4::text[])
- ORDER BY sp.ts, sp.created_at DESC
-"""
-
-# When each full Iris plan was written (plan_journal holds the full plans only).
-_FULL_PLANS_SQL = """
-SELECT created_at, plan_id FROM plan_journal
- WHERE plan_id NOT LIKE 'iris-oneshot-%' AND created_at > $1 AND created_at <= $2
- ORDER BY created_at
-"""
 
 # API-09's Band in force rows: each zone and role's newest band row in the window.
 _BAND_IN_FORCE_SQL = """
@@ -1159,47 +1107,6 @@ async def _readback_facts(
         )
         for row in rows
     }
-
-
-async def plan_history(
-    conn: asyncpg.Connection,
-    param: str,
-    from_: datetime,
-    to: datetime,
-    desired: Sequence[DesiredSetting],
-) -> list[PlanWaypoint]:
-    """The MCP settings history's plan values (``setting_history_with_plan()``): every ``setpoint_plan`` row of
-    ``param`` with ``from_ <= ts < to``, past and superseded plans and future waypoints included, one per ``ts`` (the
-    newest ``created_at``), oldest first.
-
-    ``desired`` is the setting's desired rows from the one in force at ``from_`` (``settings.history`` gives
-    them). ``effective`` is ``waypoint_effective()`` against the desired row in force at the waypoint, and false
-    for a full Iris plan's row once a newer full plan was written at or before it (``superseded_at()``). Only
-    ``iris`` and ``preemptive`` (forecast rule) rows are plan values.
-    """
-    rows = await conn.fetch(_PLAN_HISTORY_SQL, param, from_, to, list(PLAN_SOURCES))
-    if not rows:
-        return []
-    written_after = min(row["created_at"] for row in rows)
-    newest_at = max(row["ts"] for row in rows)
-    full_plans = [
-        (row["created_at"], row["plan_id"]) for row in await conn.fetch(_FULL_PLANS_SQL, written_after, newest_at)
-    ]
-    ordered = sorted(desired, key=lambda row: (row.created_at, row.id))
-    written = [row.created_at for row in ordered]
-    out: list[PlanWaypoint] = []
-    for row in rows:
-        index = bisect_right(written, row["ts"])
-        in_force = ordered[index - 1] if index else None
-        out.append(
-            PlanWaypoint(
-                at=row["ts"],
-                value=_finite(row["value"]),
-                source=row["source"],
-                effective=waypoint_effective(param, in_force, row, superseded=superseded_at(row, full_plans)),
-            )
-        )
-    return out
 
 
 def _reading(value: object, observed_at: datetime | None, missing: str) -> Reading:
@@ -1653,33 +1560,6 @@ async def setting_history(conn: asyncpg.Connection, param: str, from_: datetime,
     """
     async with _snapshot(conn):
         return await settings.history(conn, param, from_, to)
-
-
-class PlanWaypoint(_Model):
-    """A past plan value of a setting (``setpoint_plan``), with whether it applied at its time."""
-
-    at: AwareDatetime
-    value: float | None
-    source: Literal["iris", "preemptive"]
-    effective: bool
-
-
-class PlanSettingHistory(SettingHistory):
-    """The MCP ``settings(param, since, until)`` answer: API-12's history and the setting's past plan values, which
-    API-12 served until release C retired them from the operator API."""
-
-    plan: list[PlanWaypoint]
-
-
-async def setting_history_with_plan(
-    conn: asyncpg.Connection, param: str, from_: datetime, to: datetime
-) -> PlanSettingHistory:
-    """The MCP ``settings`` history: ``setting_history()`` and ``plan_history()`` over the same window, in one
-    snapshot, as API-12 answered before release C."""
-    async with _snapshot(conn):
-        history = await settings.history(conn, param, from_, to)
-        plan_values = await plan_history(conn, param, history.from_, history.to, history.desired)
-    return PlanSettingHistory.model_validate({**history.model_dump(), "plan": plan_values})
 
 
 # ── API-17 ──────────────────────────────────────────────────────────────────

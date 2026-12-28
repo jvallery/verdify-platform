@@ -983,16 +983,12 @@ class TestResourceAccountingContractSources:
         daily = (REPO_ROOT / "ingestor/tasks/daily.py").read_text()
         ha = (REPO_ROOT / "ingestor/tasks/ha.py").read_text()
         ingestor = (REPO_ROOT / "ingestor/ingestor.py").read_text()
-        mcp = (REPO_ROOT / "mcp/server.py").read_text()
         assert "FROM equipment_assets" not in daily
         assert "MAX(water_total_gal) - MIN(water_total_gal)" not in daily
         assert "water_gal = max(" not in daily
         assert "resource_coefficients" in daily
         assert "rc.valid_from" in daily and "rc.valid_to" in daily
         assert "v_water_attribution_daily" in daily
-        assert "resource_evidence" in mcp
-        assert "modeled_available_for_scoring" in mcp
-        assert "measured_available_for_scoring" in mcp
         assert "async def water_meter_materialize" in ha
         assert "fn_runtime_materialize_water_meter_events('vallery', now())" in ha
         assert '("water_meter_materialize", 60, water_meter_materialize)' in ingestor

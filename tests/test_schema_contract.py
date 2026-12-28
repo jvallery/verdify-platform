@@ -83,7 +83,7 @@ def grants(role):
             ("ingestor/**/*.py",),
             {"climate", "alert_silence", "alert_log"},
         ),
-        ("verdify_mcp_runtime", ("mcp/**/*.py",), {"daily_summary"}),
+        ("verdify_mcp_runtime", ("mcp/**/*.py",), {"climate"}),
         ("verdify_api_runtime", ("api/main.py",), {"climate"}),
     ],
 )

@@ -28,10 +28,10 @@ validates at its boundary; drift is caught by CI.
 | `tunables.py` | Canonical set of dispatcher-emitted parameters + `TunableParameter` validator | the ingestor dispatcher and band anchors, schema tests |
 | `plan.py` | `Plan`, `PlanTransition`, `PlanHypothesisStructured`, `PlanJournalRow` | `audit-climate-intent-contract.py`, schema tests |
 | `setpoint.py` | `SetpointChange`, `SetpointPlanRow`, `SetpointSnapshot`, `SetpointClamp` | ingestor confirmation loop, dispatcher audit |
-| `telemetry.py` | `ClimateRow`, `Diagnostics`, `EquipmentStateEvent`, `EnergySample`, `SystemStateRow`, `OverrideEvent` | ingestor write paths, MCP `query` tool consumers |
+| `telemetry.py` | `ClimateRow`, `Diagnostics`, `EquipmentStateEvent`, `EnergySample`, `SystemStateRow`, `OverrideEvent` | ingestor write paths |
 | `alerts.py` | `AlertLogRow`, `AlertEnvelope`, `AlertAction` | `alert_monitor` task, MCP `alerts` tool |
 | `activity.py` | `ActivityLogRow` (`activity_log`), `DesiredStateRow` (`desired_state`), `ACTOR_SOURCE_PATTERN` (the R4 sources) and `ACTIVITY_ACTION_PATTERN` (the architecture §9 actions), migration 280 | `verdify_services.activity` (operator API and MCP writes), the ingestor's forecast-rule activity rows |
-| `crops.py` | `Crop`, `CropCreate`, `CropUpdate`, `CropEvent`, `Observation`, `ObservationCreate`, `EventCreate` + action envelopes | MCP `crops` / `observations` tools |
+| `crops.py` | The planting writes: `PlantingCreate`, `PlantingMove`, `PlantingHarvest`, `PlantingEnd`, `PlantingPatch`, `PlantingNote`, `PlantingCheck` | `verdify_services.crops` (operator API and MCP planting tools) |
 | `daily.py` | `DailySummaryRow` (61 fields) | the ingestor's daily row |
 | `external.py` | `OpenMeteoHourly`, `OpenMeteoForecastResponse`, `HAEntityState` | `forecast-sync.py`, Shelly/Tempest/HA sync tasks |
 | `irrigation.py` | The irrigation program record `VIP1` (`ProgramRecord`, `RecordLine`, `RecordSlot`, `pack_program`, `unpack_program`, `program_sha256`, `program_hash16`, `program_chunks`), the `irr_program_id`, `irr_state` and `irr_events` grammars (`parse_irr_*` and `format_irr_*`, `seq_newer`), `IrrigationCause`, `RunOutcome`, `REASON_WORDS` and the fixed codes (`DEVICE_IDX`, `MISTER_MASK_BIT`, `START_KIND`, `SCHEDULABLE_IDX`). Golden vectors: `tests/fixtures/irrigation_program_vectors.json`, written only by `scripts/gen-irrigation-program-vectors.py`. The schedule model (VD-37): `LineSpec`, `ScheduleSpec`, `Start`, `SiteValues` (`site_values`), the run-now `RunArgs` per line kind, `BOUNDS_BY_KIND` (`bounds_by_kind`), the submit checks `validate_schedule`, `validate_line` and `validate_run` (each a `Refusal` or `None`), `compile_program` (`CompiledProgram`) and `agenda` (`Agenda`) | the ingestor push and ledger (#1157), API and MCP irrigation reads and writes (#1155, #1156), firmware decoder native tests (#1159) |
@@ -53,7 +53,7 @@ validates at its boundary; drift is caught by CI.
    schema level.
 4. **`extra="ignore"` on DB-row models; `extra="forbid"` on input envelopes.**
    DB-row schemas tolerate new columns (additive migrations are the common
-   case). Input envelopes (CropCreate, etc.) reject unknown
+   case). Input envelopes (PlantingCreate, etc.) reject unknown
    fields — if an agent sends a typo'd key we want to hear about it.
 
 ## Adding a new schema
@@ -75,14 +75,14 @@ validates at its boundary; drift is caught by CI.
 ### Validate input at the MCP boundary
 
 ```python
-from verdify_schemas import ObservationCreate
+from verdify_schemas.crops import PlantingNote
 from pydantic import ValidationError
 
 try:
-    observation = ObservationCreate.model_validate(raw)
+    note = PlantingNote.model_validate(raw)
 except ValidationError as e:
-    return json.dumps({"error": "Observation validation failed", "details": json.loads(e.json())})
-# observation is now typed; an unknown field or a value out of range was refused.
+    return json.dumps({"error": "PlantingNote validation failed", "details": json.loads(e.json())})
+# note is now typed; an unknown field or a value out of range was refused.
 ```
 
 ### Validate rows at ingestor write boundary

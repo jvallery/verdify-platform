@@ -21,10 +21,9 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-from .topology import GreenhouseId
-
 _SLUG_PATTERN = r"^[a-z][a-z0-9_]*$"
 
+GreenhouseId = Annotated[str, Field(pattern=_SLUG_PATTERN, min_length=1, max_length=64)]
 CropCatalogId = Annotated[str, Field(pattern=_SLUG_PATTERN, min_length=1, max_length=64)]
 """Crop-catalog slug: lowercase snake_case (e.g., "tomatoes", "canna_lilies")."""
 

@@ -27,7 +27,6 @@ import pytest
 from verdify_schemas.activity import ActivityLogRow, DesiredStateRow
 from verdify_schemas.alerts import AlertLogRow
 from verdify_schemas.crop_profiles import CropTargetProfile
-from verdify_schemas.crops import Crop, CropEvent, Observation
 from verdify_schemas.daily import DailySummaryRow
 from verdify_schemas.greenhouse_brief import GreenhouseBriefRow
 from verdify_schemas.irrigation import IrrigationCommandRow, IrrigationLedgerRow, IrrigationPushRow
@@ -159,9 +158,6 @@ DB_BACKED = [
     (DailySummaryRow, "daily_summary"),
     (AlertLogRow, "alert_log"),
     (GreenhouseBriefRow, "greenhouse_brief"),
-    (Crop, "crops"),
-    (CropEvent, "crop_events"),
-    (Observation, "observations"),
     # Sprint 22 Phase 2 — operations + forecast ops + system infra + media
     (Treatment, "treatments"),
     (Harvest, "harvests"),
