@@ -873,7 +873,7 @@ REGISTRY: dict[str, TunableDef] = {
         kind="numeric",
         min=60.0,
         max=3600.0,
-        default=900.0,
+        default=3600.0,
         fw_clamp_lo=None,
         fw_clamp_hi=None,
         esp_object_id=None,
@@ -918,41 +918,6 @@ REGISTRY: dict[str, TunableDef] = {
             "Readback-only outdoor dew point derived from Tempest temperature/RH; consumed by "
             "the summer-vent drier-air comparator."
         ),
-    ),
-    # ─────────────────────────────────────────────────────────────────────
-    # Retired fixed-clock feed-window compatibility readbacks. Commissioned
-    # wall feed uses the solar scheduler; post-assembly normalization below
-    # fixes these fields at zero and classifies them retired.
-    # ─────────────────────────────────────────────────────────────────────
-    "feed_start_hour": TunableDef(
-        name="feed_start_hour",
-        kind="numeric",
-        min=0.0,
-        max=23.0,
-        default=6.0,
-        fw_clamp_lo=None,
-        fw_clamp_hi=None,
-        esp_object_id=None,
-        cfg_readback_object_id="cfg_feed_start_hour",
-        push_owner="firmware_internal",
-        planner_pushable=False,
-        tier=2,
-        notes="Retired fixed-clock feed-window compatibility readback; fixed zero.",
-    ),
-    "feed_end_hour": TunableDef(
-        name="feed_end_hour",
-        kind="numeric",
-        min=0.0,
-        max=23.0,
-        default=9.0,
-        fw_clamp_lo=None,
-        fw_clamp_hi=None,
-        esp_object_id=None,
-        cfg_readback_object_id="cfg_feed_end_hour",
-        push_owner="firmware_internal",
-        planner_pushable=False,
-        tier=2,
-        notes="Retired fixed-clock feed-window compatibility readback; fixed zero.",
     ),
     # ─────────────────────────────────────────────────────────────────────
     # Irrigation site values (VD-37, #1152; irrigation §4.1, architecture §5.3).
@@ -2165,34 +2130,6 @@ assert not set(_FW2_STAGED_DEFS) & set(REGISTRY), "firmware-v2 staged names coll
 
 REGISTRY.update(_FW2_STAGED_DEFS)
 
-# The fixed-clock feed window is a retired compatibility readback (the dawn and
-# midday center-watering rows left the registry in #1734 C-8; the legacy
-# irrig_wall_* and irrig_center_* schedule rows left with their cfg_* readbacks
-# in VD-47).
-# Normalize them here after the staged firmware-v2 rows are assembled so every
-# derived consumer sees the same fail-closed, non-writable contract.
-_INERT_IRRIGATION_COMPAT_TUNABLES: frozenset[str] = frozenset(
-    {
-        "feed_start_hour",
-        "feed_end_hour",
-    }
-)
-
-for _name in _INERT_IRRIGATION_COMPAT_TUNABLES:
-    _spec = REGISTRY[_name]
-    REGISTRY[_name] = _spec.model_copy(
-        update={
-            "min": 0.0,
-            "default": 0.0,
-            "fw_clamp_lo": None,
-            "fw_clamp_hi": None,
-            "esp_object_id": None,
-            "push_owner": "firmware_internal",
-            "planner_pushable": False,
-            "notes": ("Retired irrigation compatibility readback; ignored by firmware and fixed at zero."),
-        }
-    )
-
 # ── Step, label and unit from the firmware entities (VD-29) ──────────────────
 # One value grid, display name and unit per setting, from its entity in
 # firmware/greenhouse/tunables.yaml, matched by esp_object_id exactly as the
@@ -2379,7 +2316,6 @@ RETIRED_TUNABLES_REG: frozenset[str] = frozenset(
         # VD-46 (#1161): the rank arbiter picks the mister zone whenever more than
         # one zone is a VPD member, so the switch decides nothing.
         "sw_arbiter_zone_enabled",
-        *_INERT_IRRIGATION_COMPAT_TUNABLES,
         *NO_EFFECT_RETIRED_REG,
     }
 )
