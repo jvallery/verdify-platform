@@ -322,6 +322,9 @@ time:
                                          id(sntp_acquired), id(sntp_last_sync_ms))) return;
             id(sntp_heartbeat_misses) = 0;
             id(sntp_failed) = false;
+            const auto now = id(sntp_time).now();
+            irr_esp_time_synced(uint32_t(now.timestamp),
+                verdify_irr::irr_utc_offset_min(now.hour, now.minute, now.second, uint32_t(now.timestamp)));
     on_time:
       # 30-minute heartbeat — A3: track consecutive misses for controller time.
       - seconds: 0

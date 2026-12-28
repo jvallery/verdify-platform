@@ -525,7 +525,7 @@ struct IrrClaims {
   uint16_t fert_slot;     // slot_id, 0 = run-now
   uint16_t fert_day;      // local day of its occurrence
   uint16_t fert_flush_s;  // the flush that follows an interruption
-  uint16_t reserved;
+  uint16_t recovery_cutoff;  // formerly reserved (0): suppress schedule days <= this after clock repair
   uint16_t today[kMaxSlots];
   uint16_t prev[kMaxSlots];
   uint32_t crc32;
@@ -586,6 +586,7 @@ inline void irr_claims_roll(IrrClaims& c, uint16_t day) {
 // claim whose slot_id is not in `live` (the current program's slot ids, optional)
 // is dropped first: such a slot cannot be due again.
 inline bool irr_claims_add(IrrClaims& c, uint16_t slot_id, uint16_t occ_day, const IrrProgram* live = nullptr) {
+  if (c.recovery_cutoff != 0) return false;
   irr_claims_roll(c, occ_day);
   uint16_t* list = nullptr;
   uint8_t* n = nullptr;
@@ -822,6 +823,7 @@ inline bool irr_reached(uint32_t now_ms, uint32_t t_ms) { return int32_t(now_ms 
 struct IrrInputs {
   uint32_t now_ms;                // monotonic millis (wrap-safe)
   IrrClock clock;                 // America/Denver from NTP; !valid: nothing starts on schedule
+  uint16_t synced_local_day;      // day of the latest completed network sync this boot; 0 = none
   bool sensor_fault;              // controller mode SENSOR_FAULT: no engine mist at all (invariant 26)
   bool sensor_degraded;           // VPD sensing degraded (SF1) past its 300 s grace: degraded_only slots may run
   bool safety_cool;               // controller mode SAFETY_COOL: survival fog preempts drips
@@ -905,6 +907,9 @@ struct IrrOutputs {
   bool state_changed;    // publish irr_state (before applying relay_mask)
   uint16_t next_seq;     // the ring's next sequence number
   bool events_changed;   // publish irr_events
+  uint8_t claim_recovery;  // 0 none, 1 suppressed interval, 2 future claims dropped
+  uint16_t claim_future_day;
+  uint16_t claim_cutoff;
   bool program_nvs;      // irr_program_id src=nvs (false: src=rom, h=0000000000000000)
   uint8_t program_hash8[8];
 };
@@ -2189,6 +2194,7 @@ inline void scan_and_start(IrrEngine& e, uint32_t now_ms) {
       const IrrSlot& s = e.prog.slots[k];
       IrrOccurrence occ{};
       if (!irr_due(s, c, occ)) continue;
+      if (e.claims.recovery_cutoff != 0 && occ.occ_day <= e.claims.recovery_cutoff) continue;
       if (irr_claimed(e.claims, s.slot_id, occ.occ_day)) continue;
       if (e.run.kind != IrrRunKind::kNone && e.run.slot_id == s.slot_id && e.run.occ_day == occ.occ_day) continue;
       if (find_pending(e, s.slot_id, occ.occ_day) >= 0) continue;
@@ -2212,7 +2218,8 @@ inline void scan_and_start(IrrEngine& e, uint32_t now_ms) {
   for (IrrPending& p : e.pending) {
     if (!p.used) continue;
     const IrrSlot* s = slot_by_id(e, p.slot_id);
-    if (s == nullptr || irr_claimed(e.claims, p.slot_id, p.occ_day) ||
+    if (s == nullptr || (e.claims.recovery_cutoff != 0 && p.occ_day <= e.claims.recovery_cutoff) ||
+        irr_claimed(e.claims, p.slot_id, p.occ_day) ||
         irr_reached(now_ms, p.deadline_ms + kSettleGiveUpMs)) {
       p = IrrPending{};
       continue;
@@ -2285,6 +2292,83 @@ inline void scan_and_start(IrrEngine& e, uint32_t now_ms) {
 
 // ── Engine tick (every 5 s on the device; rate-agnostic) ─────────────────────
 
+// A forward jump may already have erased the corrected day's watering history.
+// Fence that uncertain day durably, keeping the future day so older firmware also
+// fails closed if downgraded. The first confirmed day after the original cutoff
+// can resume; repeated syncs and reboots never move that cutoff. This trades the
+// rest of one local day's scheduled watering for protection against replay. Only schedule
+// processing waits: active runs, Stop and the fertilizer journal keep their rules.
+inline bool irr_recover_claim_clock(IrrEngine& e, uint8_t& event, uint16_t& future_day, uint16_t& cutoff) {
+  const IrrClock& clock = e.in.clock;
+  // Without a clock, even settling an expired/disabled pending slot could roll
+  // NVS to its unverified future day. Active runs advance independently above.
+  if (!clock.valid) return false;
+  const bool confirmed = e.in.synced_local_day == clock.local_day;
+  // A blocked occurrence may have queued under a wrong clock without ever
+  // reaching NVS. It must neither start early nor overwrite surviving history.
+  for (IrrPending& p : e.pending) {
+    if (!p.used || p.planned_epoch <= clock.epoch) continue;
+    if (!confirmed) return false;
+    p = IrrPending{};
+  }
+  const bool future = uint32_t(e.claims.local_day) > uint32_t(clock.local_day) + 1u;
+  const bool fenced = e.claims.recovery_cutoff != 0;
+  if (!future && !fenced) return true;
+  if (!confirmed) return false;
+  future_day = e.claims.local_day;
+  cutoff = e.claims.recovery_cutoff;
+  if (!future) {
+    // Older firmware can retain the reserved word while advancing an ordinary
+    // journal. Once its history covers this day, keep every claim: a stale marker
+    // is not evidence that the valid claim lists should be reset.
+    if (!detail::commit(e, [](IrrClaims& c) { c.recovery_cutoff = 0; return true; })) return false;
+    event = 2;
+    return true;
+  }
+  if (!fenced) {
+    if (!detail::commit(e, [&](IrrClaims& c) {
+          c.recovery_cutoff = clock.local_day;
+          return true;
+        })) return false;
+    event = 1;
+  }
+  cutoff = e.claims.recovery_cutoff;
+  // Future pending entries must never re-poison the journal, even after repair.
+  for (IrrPending& p : e.pending) p = IrrPending{};
+  if (clock.local_day <= cutoff) return false;
+  // Keep claims available to a soft-reset resume until its active run has ended.
+  if (e.run.kind != IrrRunKind::kNone) return false;
+  if (!detail::commit(e, [&](IrrClaims& c) {
+        c.local_day = uint16_t(cutoff + 1u);
+        c.today_count = 0;
+        c.prev_count = 0;
+        std::memset(c.today, 0, sizeof(c.today));
+        std::memset(c.prev, 0, sizeof(c.prev));
+        // Old firmware ignores the cutoff: fence yesterday's late slots in its
+        // ordinary claim list too. The fertilizer journal is deliberately intact.
+        for (uint8_t i = 0; i < e.prog.slot_count; ++i) c.prev[c.prev_count++] = e.prog.slots[i].slot_id;
+        c.recovery_cutoff = 0;  // the ordinary prev[] fence now survives even a downgrade/re-upgrade
+        return true;
+      })) return false;
+  event = 2;
+  return true;
+}
+
+// WARN logs use the existing esp32_logs ingestion path (ESP32LogRow), not a
+// synthetic irrigation outcome. Days are local days since the Unix epoch.
+inline size_t irr_format_claim_recovery(uint8_t event, uint16_t future_day, uint16_t cutoff,
+                                        char* buf, size_t cap) {
+  if (buf == nullptr || cap == 0) return 0;
+  const int n = std::snprintf(buf, cap, "claims_clock %s future_day=%u suppressed_through=%u resume_from=%u",
+                            event == 1 ? "suppressed" : "recovered", unsigned(future_day), unsigned(cutoff),
+                            unsigned(cutoff) + 1u);
+  if (n < 0 || size_t(n) >= cap) {
+    buf[0] = '\0';
+    return 0;
+  }
+  return size_t(n);
+}
+
 // One engine step. Runtime accrues from the relay states sampled here, so a VPD
 // pulse that turns on and off between ticks is counted to the tick.
 inline void irr_tick(IrrEngine& e, const IrrInputs& in, IrrOutputs& out) {
@@ -2320,9 +2404,14 @@ inline void irr_tick(IrrEngine& e, const IrrInputs& in, IrrOutputs& out) {
   }
   detail::vpd_housekeeping(e, in.now_ms);
   detail::advance_run(e, in.now_ms, dt);
-  detail::scan_and_start(e, in.now_ms);
+  uint8_t recovery = 0;
+  uint16_t future_day = 0, cutoff = 0;
+  if (irr_recover_claim_clock(e, recovery, future_day, cutoff)) detail::scan_and_start(e, in.now_ms);
   detail::rtc_mirror_run(e);
   detail::build_outputs(e, in.now_ms, out);
+  out.claim_recovery = recovery;
+  out.claim_future_day = future_day;
+  out.claim_cutoff = cutoff;
 }
 
 // ── Run-now and stop (irr_command, #1160) ────────────────────────────────────

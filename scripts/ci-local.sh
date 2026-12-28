@@ -323,6 +323,7 @@ if in_part pure-logic; then
     tests/test_gha_build_inputs.py
     tests/test_gha_buildcheck_recipe.py
     tests/test_image_imports.py
+    tests/test_irrigation_claim_recovery_telemetry.py
     tests/test_irrigation_schedule_conflicts.py
     tests/test_product_metrics.py
     tests/test_backup_artifact_metrics.py
