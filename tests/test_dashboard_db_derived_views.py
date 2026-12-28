@@ -324,3 +324,30 @@ def test_chart_history_expires_without_hiding_missing_feedback(on_band):
         ) == [("ok",)]
 
     on_band(test)
+
+
+def test_disease_hours_count_flagged_minutes_once_per_hour(on_band):
+    async def test(db):
+        # A full hour of risk, then alternating flagged and clear minutes.
+        # Repeat the first flagged minute and leave the next hour empty.
+        await db.add("""
+            WITH samples AS (
+                SELECT minute, 0 AS seconds FROM generate_series(0, 119) AS minute
+                UNION ALL SELECT 60, 30
+                UNION ALL SELECT 180, 0
+            )
+            INSERT INTO climate (ts, temp_avg, rh_avg, vpd_avg)
+            SELECT date_trunc('hour', now()) - interval '4 hours'
+                   + make_interval(mins => minute, secs => seconds), 70,
+                   CASE WHEN minute < 60 OR minute % 2 = 0 THEN 90 ELSE 70 END,
+                   CASE WHEN minute < 60 THEN 0.3 ELSE 0.7 END
+            FROM samples
+        """)
+        hours = await db.read(
+            GRAFANA,
+            "SELECT botrytis_consecutive_hours::float, condensation_consecutive_hours::float "
+            "FROM verdify_grafana_runtime.v_disease_risk ORDER BY hour",
+        )
+        assert hours == [(1, 1), (0.5, 0), (pytest.approx(0.02), 0)]
+
+    on_band(test)

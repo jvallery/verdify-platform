@@ -1,4 +1,4 @@
--- Campaign schema: db/migrations/353-bounded-chart-views.sql 3a58b4ef6e69545c4c354d0bc39b39aa6e43b5af0e494516131733b9c3f23699
+-- Campaign schema: db/migrations/354-disease-risk-hours.sql f4c4396ece2d64d3791ff75d7cb71e22a1fe585cdbf138b10c01388b888f0d7f
 --
 -- PostgreSQL database dump
 --
@@ -12644,31 +12644,25 @@ ALTER VIEW public.v_dif OWNER TO verdify;
 --
 
 CREATE VIEW public.v_disease_risk AS
- WITH recent AS (
+ WITH flags AS (
          SELECT climate.ts,
-            climate.rh_avg,
-            climate.temp_avg,
-            climate.vpd_avg
+                CASE
+                    WHEN ((climate.rh_avg > (85)::double precision) AND ((climate.temp_avg >= (60)::double precision) AND (climate.temp_avg <= (80)::double precision))) THEN 1
+                    ELSE 0
+                END AS botrytis,
+                CASE
+                    WHEN (climate.vpd_avg < (0.4)::double precision) THEN 1
+                    ELSE 0
+                END AS condensation
            FROM public.climate
-          WHERE ((climate.ts >= (now() - '24:00:00'::interval)) AND (climate.rh_avg IS NOT NULL) AND (climate.temp_avg IS NOT NULL))
-        ), botrytis_windows AS (
-         SELECT recent.ts,
-                CASE
-                    WHEN ((recent.rh_avg > (85)::double precision) AND ((recent.temp_avg >= (60)::double precision) AND (recent.temp_avg <= (80)::double precision))) THEN 1
-                    ELSE 0
-                END AS botrytis_flag,
-                CASE
-                    WHEN (recent.vpd_avg < (0.4)::double precision) THEN 1
-                    ELSE 0
-                END AS condensation_flag
-           FROM recent
+          WHERE (((climate.ts >= (now() - '24:00:00'::interval)) AND (climate.ts <= now())) AND (climate.rh_avg IS NOT NULL) AND (climate.temp_avg IS NOT NULL))
         )
  SELECT date_trunc('hour'::text, ts) AS hour,
-    round((avg(botrytis_flag) * (100)::numeric), 1) AS botrytis_risk_pct,
-    round((avg(condensation_flag) * (100)::numeric), 1) AS condensation_risk_pct,
-    round((((sum(botrytis_flag))::numeric * 2.0) / 60.0), 2) AS botrytis_consecutive_hours,
-    round((((sum(condensation_flag))::numeric * 2.0) / 60.0), 2) AS condensation_consecutive_hours
-   FROM botrytis_windows
+    round((avg(botrytis) * (100)::numeric), 1) AS botrytis_risk_pct,
+    round((avg(condensation) * (100)::numeric), 1) AS condensation_risk_pct,
+    round(((count(DISTINCT date_trunc('minute'::text, ts)) FILTER (WHERE (botrytis = 1)))::numeric / 60.0), 2) AS botrytis_consecutive_hours,
+    round(((count(DISTINCT date_trunc('minute'::text, ts)) FILTER (WHERE (condensation = 1)))::numeric / 60.0), 2) AS condensation_consecutive_hours
+   FROM flags
   GROUP BY (date_trunc('hour'::text, ts))
   ORDER BY (date_trunc('hour'::text, ts));
 
