@@ -200,13 +200,13 @@ def test_missing_or_unknown_prerequisite_cannot_reach_any_password_command(confi
 def test_the_check_reads_the_state_after_the_newest_migration_and_no_other():
     files = {p.name: p for p in (ROOT / "db/migrations").glob("[0-9][0-9][0-9]-*.sql")}
     newest = max(files)
-    assert module.LEDGER[-1][1] == newest, "register the newest migration in LEDGER"
+    assert module.LEDGER[-1][1] == newest, "register the newest migration in scripts/migration-register.json"
     assert [row[0] for row in module.LEDGER] == sorted({row[0] for row in module.LEDGER})
     sql = module.sealed_sql()
     for seq, name, sha in module.LEDGER:
         assert name.startswith(f"{seq}-") and hashlib.sha256(files[name].read_bytes()).hexdigest() == sha, name
         assert sql.count(module.ledger_row_sql(seq, name, sha)) == 1, name
-    assert {name for name in files if name >= "270"} <= {row[1] for row in module.LEDGER}
+    assert {name for name in files if name >= "268"} <= {row[1] for row in module.LEDGER}
     assert re.findall(
         r"\(SELECT max\(seq\) FROM public.schema_migrations WHERE source='db/migrations'\)=(\d+)", sql
     ) == [newest[:3]]
@@ -259,17 +259,8 @@ def test_the_seals_are_those_that_the_migration_runner_expects(monkeypatch):
     delivery = importlib.util.module_from_spec(spec)
     monkeypatch.setitem(sys.modules, spec.name, delivery)  # dataclasses resolve their module while the file executes
     spec.loader.exec_module(delivery)
-    newest, name, sha = module.LEDGER[-1]
-    assert (name, sha) == (
-        getattr(delivery, f"SUCCESSOR_{newest}"),
-        getattr(delivery, f"SUCCESSOR_{newest}_SHA256"),
-    )
-    digests = getattr(delivery, f"SUCCESSOR_{newest}_DIGESTS")
-    assert module.SEALS == {
-        "api": digests["verdify_api_runtime_login"],
-        "ingestor": digests["verdify_ingestor_runtime_login"],
-        "mcp": getattr(delivery, f"SUCCESSOR_{newest}_MCP_DIGEST"),
-    }
+    assert module.SEALS == delivery.seals_after(delivery.SHA256)
+    assert {name: sha for _, name, sha in module.LEDGER}.items() <= delivery.SHA256.items()
 
 
 def test_only_the_named_logins_may_call_the_two_evidence_readers():

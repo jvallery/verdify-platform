@@ -1,0 +1,654 @@
+[
+  {
+    "file": "249-observed-minute-runtime-write-grant.sql",
+    "sha256": "9f1ad8a9c9b721bbfdce8696a59c260a510f90eff34b4a202f99c60e0d9855ab",
+    "seals": {
+      "api": "8b895d1a4dcf403098fcfa8dc9645ed330e7b43ae8b08128456692cd0a89105a",
+      "ingestor": "2556baed8f07bb9d9537b963e7749610004b32814e71666a8d12ae2177908cd2"
+    }
+  },
+  {
+    "file": "254-post-253-ordinary-login-attestation.sql",
+    "sha256": "d4f5a0d5366caf4ed74835aa5a768ed8261cd5683afe09a0c1c14b4f07ef1cd8",
+    "seals": {
+      "api": "9b5e6841cebc95cff6020f1a899e65c1f504d927844f66f7045ecfb1eef23451",
+      "ingestor": "52c1d03192df977396e4e61075616ee18ecb66c6b771005261c510980e97adc3"
+    }
+  },
+  {
+    "file": "255-fixed-panel-crop-assignment-lineage.sql",
+    "sha256": "c9276c02fa7641f37bad82b1d7fb829aba81c143d16d514606c5b6f6b8facd7b",
+    "seals": {
+      "api": "a52e94f2b6fdecf792cfa819a33f6cd4a950d1076fec1895e9870a63b362cf62",
+      "ingestor": "5bdcd842aa593e15f7d33f4f335dfac0278adc62a0ea929b2590880adbf24c8d"
+    }
+  },
+  {
+    "file": "256-experiment-v2-end-study-recovery-completion.sql",
+    "sha256": "b35ed01468ef505dc46b035b6b3c15ee57ba96d6600183ffd98b9975d4fffe0f",
+    "seals": {
+      "api": "7c8b0d3f8dcfa8552068ca8373e0f394aafb3c27aab1fda72c7eebd3083c904a",
+      "ingestor": "7783f5d743751224ae157fe063941c76e00167a0208cd233150a9b68b06633fa"
+    }
+  },
+  {
+    "file": "257-route-only-crop-band-publication.sql",
+    "sha256": "48dc31ad941bc55a353e9a3514692f20e64e11806faca6d83a19aa771b0e1ac4",
+    "seals": {
+      "api": "444063bd61ccb69f02888ede5f2c2338d7882b954af7141e267cdb53b4ed9c7e",
+      "ingestor": "86660529322d02ce6e735d329f6c5e320eeb53f9a8b2890a9a285eaf852f88f5"
+    }
+  },
+  {
+    "file": "258-mcp-runtime-inert-roles.sql",
+    "sha256": "5558c4be0d3624ccd5821d2e0231b4625feaa64a6657e5fe53ca67b79d55e78e"
+  },
+  {
+    "file": "259-mcp-ordinary-runtime-boundary.sql",
+    "sha256": "5eb45e7264eb28d05aa30acab76bd571d7a5e7466f51b9a877fcea0beab13054",
+    "seals": {
+      "api": "edb663118ffc9c5fc2a6e00a9525433fdec92faebf071943c5e5feed4bbc5524",
+      "ingestor": "9349738c72983658a23f17ba1435c2fc42e2392ac58c35c34365a93c96345915",
+      "mcp": "c8b68f940995824e9dfbe6334f7c66ac38952fa2efd9423682dc2b9cd4542ba8"
+    }
+  },
+  {
+    "file": "260-restore-climate-action-daily-scorecard.sql",
+    "sha256": "3f1b1d0c7c055db75f008ab171ec505665ec2df14e918c2845dfbce3ff98cb80",
+    "seals": {
+      "mcp": "c61838a50ec877274a1d6a90a4a0b0f7e6d7c879e3f08a6421cefac56aa21fb5"
+    }
+  },
+  {
+    "file": "261-outcome-kpi-ordinary-acl.sql",
+    "sha256": "159d67ec9e34ec386a9e8bda5d57fbaf76243c5ce1f11dd276927c9834d86896",
+    "seals": {
+      "api": "d259673dee68b8eefc6e4b164f82412c78587ea5043715e410ea199db4a553c2",
+      "ingestor": "2fe7dfba3f23e1c1b053b8f5d245319072546d93f40f6643902f1bdf4c7e2a97",
+      "mcp": "116b10bdf81496423026f3c467a9c10aa6b2767867cb428e03271c71a34393fe"
+    }
+  },
+  {
+    "file": "262-fixed-panel-native-callback-ledger.sql",
+    "sha256": "6b9ebfb1ee429fac2a31c07253014ccfbc1832e08307f7f0e0aad867fc46020e",
+    "seals": {
+      "api": "fcedb02292df921dcc0f106e41ee53338065a16c6b8ed8e58780c544bd03551b",
+      "ingestor": "1ee6b4aa40eb9e56c7ab90ebb18cc6c2cb094a0e5d67092c8c406f72fc321fbc",
+      "mcp": "c34f6091839412a8578c1061a0bddae987fe65d8cf8cf5551fddca63924cfff3"
+    }
+  },
+  {
+    "file": "263-mcp-timescale-chunk-boundary-digest.sql",
+    "sha256": "9f5fa53cde76224b06865095bfd9a531aadae058f6ca13e50e74ecd95ad5770b",
+    "seals": {
+      "mcp": "81836c70a76578da82b77899da5d1cafee4597ea819e35ee68a3fd6cf669fa45"
+    }
+  },
+  {
+    "file": "264-facility-safe-closure-startup-handoff.sql",
+    "sha256": "406f284c941e599d142c336ce0a9afec1efd46d108d06c2f8069d0a08d7b1dc3"
+  },
+  {
+    "file": "265-idempotent-climate-source-events.sql",
+    "sha256": "f7bded636fd1d98ef37a192ecf4fdd085585ac3a0ceadb388d1330edea067ae2",
+    "seals": {
+      "api": "0f166e52d683519ed94cd72d1b074c3e0aed85aa404299220fe85d4bf8235b38",
+      "ingestor": "582eed065ddcd463d8542af6f0184b7e90780ce0f28c42360a0e494fb396489d"
+    }
+  },
+  {
+    "file": "266-climate-integral-json-insertion.sql",
+    "sha256": "742a99ba133dee5cbcba5bd2d7f80b5902da51ec0455b992170c89b9f4bf7526",
+    "seals": {
+      "api": "5bb375800baf2e61d29da1e1327b49c090da4a3e53656b1fbf5cf839bfff5e43",
+      "ingestor": "17287481525f6e831d9d2a55cedfc27af3c9c320f8f196ae9a0d976feb5ed19a"
+    }
+  },
+  {
+    "file": "267-idempotent-observational-source-events.sql",
+    "sha256": "39be9b39cf782b8cf815078d50f8fa8cd838f017584e91e5dbcb50669b8a8735",
+    "seals": {
+      "api": "fe79f986d58ba6deec513312441b5ba5d579168d3e7e28d5721bb5771150af81",
+      "ingestor": "15e4eff5d86ff58bf3fc98075dfc4613b5fd2a418bf3be9251fd7e6b1634a96e"
+    }
+  },
+  {
+    "file": "268-six-runtime-workload-role-boundaries.sql",
+    "sha256": "aed9c4e562ff0420e315d14211224d1fff6469b9e0d2a541aedbc0bc562447e0"
+  },
+  {
+    "file": "269-lab-crop-zone-topology-projections.sql",
+    "sha256": "2540c20810b07fa42e73200d120d3b753b9b36860b029a49b8db1b4a7283475d"
+  },
+  {
+    "file": "270-facility-safe-ops-projection.sql",
+    "sha256": "672d1afa92e37f243d5893fbd57cd2b84e86ea19c1c79d3975c04dfd39663532",
+    "seals": {
+      "api": "ad619765f93959500d7ed438f90000ceaf614b2f744553d4a4e269a7b15103d3",
+      "ingestor": "8bf588e5381e236f68aabc6672f61d982321a444f418973089d6a10a5a1efcf6"
+    }
+  },
+  {
+    "file": "271-legacy-band-trace-deprecation.sql",
+    "sha256": "8ddc650184a178b59102c46a6cf1c6b706578ce08d6680294a425694397f7642"
+  },
+  {
+    "file": "272-current-climate-scorecard-snapshot.sql",
+    "sha256": "ca2e6cd2ae157aa6ebdda58964fc3eb52cbdde70d7c69f158fa0eef6294d19aa",
+    "seals": {
+      "api": "751699a763970db4179a7f001f697620e649efb09302b911d25650743850badc",
+      "ingestor": "a25d6b81b70be3b7b61a9a2e3725451adb59ecb409850f209867180cc7dc892f",
+      "mcp": "fb8c7119f87cd66451805470c018566759962949e653554cc4c0c1a063e4787a"
+    }
+  },
+  {
+    "file": "273-native-route-measurement-reader.sql",
+    "sha256": "a0e4fe7bea3d27ea0d4218c5d423707e19b821e2684d5884c1280b03f78df76a",
+    "seals": {
+      "api": "aef9e39647d84c313d76795f15b382eb5ebccb5828eecac83e73cbb97002e10e",
+      "ingestor": "98e59209b41ba7a445150fde66be889bdc98689c43c80aa8bc5d0c3f7a677ef7",
+      "mcp": "79e5bd322c1b9c60104c26b82b3d302d89fda26366031f7871f697f3c97ccf4b"
+    }
+  },
+  {
+    "file": "274-qualified-physical-crop-band-publication.sql",
+    "sha256": "0b939df1a79e3ce71835e59aedb5d1898805cd43cae72b79fa905f77067a8e4f",
+    "seals": {
+      "api": "67bb961f69e72f8d59f8d38dce96201682b1fb8fb40d423071c987b075cf994e",
+      "ingestor": "126f95dc75242a126579331fadf711f0c1e8e408d20ec7cd94e3d1e27a0dcf75",
+      "mcp": "7083e4d43044e7f2b0150b58fa3cc8cc45c599a68b1f3cafaf9242e0f0f79e68"
+    }
+  },
+  {
+    "file": "275-lighting-minutes-policy-bounded-jit.sql",
+    "sha256": "f4f8da110236461680f41770bad766a7e28b1a6db1982ecc632e93930a375dc4",
+    "seals": {
+      "api": "5091627a4dfd40c679ed4e2c0729cde507f705ab9c45c1e2eb82b42d29634bba",
+      "ingestor": "8690d5fc25a742cdd4abbbb940b0f000f708ef567e5ff301fbfd3d27f449a743"
+    }
+  },
+  {
+    "file": "276-ordinary-maintenance-runtime-boundaries.sql",
+    "sha256": "7509d3f84e64c92ef0539be15c3a64c4fb60f9f84bb2e053b4246d9ae4331764"
+  },
+  {
+    "file": "277-realized-solar-night-readback-timeline.sql",
+    "sha256": "a8a0bc063bd655d2e96dd3d424768169edb4ea714c7a1b51dca2b41cc39b29a1",
+    "seals": {
+      "mcp": "1cd20508c9196bf9758d7df40ae699e6b83aefccb91a4c5242492f7993f6eb02"
+    }
+  },
+  {
+    "file": "278-grafana-public-saved-query-bounds.sql",
+    "sha256": "3ba5b19da2695d6656cfd5174dac0028eba917738f5498b83af0914ec5d86312"
+  },
+  {
+    "file": "279-authentic-meter-source-clock-consumers.sql",
+    "sha256": "e610493bc9c8b9ec376b520e0c304f7bbd9f4d73d6d98e765e54408758eb3114",
+    "seals": {
+      "api": "9904555fb62c32503b99cd3cd447c4412afd0451782d7216cf7a21557339357e",
+      "ingestor": "0e03e19dd7ceaf65c54e14d8fa38dacffa8472e2173d0d7f41a6a03ea758d8f7"
+    }
+  },
+  {
+    "file": "280-desired-state-activity-log.sql",
+    "sha256": "44531a0c3a9ddd48f64ce639f9f9f1c2d0f948960ba65a68943d5947881b8bfe",
+    "seals": {
+      "api": "af3647c841270c17097fd00c5d27d8dd6b46413a15838f08fd5b6cbbcda343d7",
+      "ingestor": "4697e11eb2e66a73f727304df3419d3dd4635199bc346ba5e62cfe2f2a194103",
+      "mcp": "685212a93b79c980c422db5baacb8f61309af392a9a7a8e9a46baf8e55fde291"
+    }
+  },
+  {
+    "file": "281-irrigation-minutes-by-zone.sql",
+    "sha256": "45a6d18db74d6ae5f3744049b77a91f9fc243a099483949eb369a6a0e8d2f3f8",
+    "seals": {
+      "api": "aa226e5fb29a9aa0548c597ef718236d0d83737cb23c322920977a9655958dc7",
+      "ingestor": "2449cf2fc05464a4deedb5f78de6da6d3208c870dd9f841133d3c8fe5f0513db",
+      "mcp": "9cb30130e47e95af13af14f2fc08c89e2422e89e14bd3b448e4448849ab194b3"
+    }
+  },
+  {
+    "file": "282-dashboard-runtime-login.sql",
+    "sha256": "b58f0df3b66f79dc968aee502d41b4860e269285c5369dc0a06273c44908377a"
+  },
+  {
+    "file": "283-irrigation-tables.sql",
+    "sha256": "0b07a5042edc29cb90da4c800da6514e47517240d765c0da0217b68cc7fe92c2",
+    "seals": {
+      "api": "030df35ca3b0bc8b94de5f394f96c2292674b2df58aea2d46990c53ad3bd1ad7",
+      "ingestor": "c03d427cbbf327c8843496c744d718e1fca70c1e6d98963022ac87e308954096",
+      "mcp": "6cab4f0f09eef201254ba2ea858f514c9476f0a58954ed09762320cce919893e"
+    }
+  },
+  {
+    "file": "284-dashboard-runtime-grants.sql",
+    "sha256": "559d8260ec7138a3bec502f7b29f50587f6a752cc5144fa31e15b406c4ddcaf4",
+    "seals": {
+      "api": "03d2a7ce5efd2eecee965672175585bad43194b5fea85d99739efe70e01a81a8",
+      "ingestor": "c571ff1bdc212ca84815718406aaa6b7242ba9f86a2727d3855168dcd4ed81ad"
+    }
+  },
+  {
+    "file": "285-daily-scorecard-view.sql",
+    "sha256": "89db770e96f030d2836fe033dce035e8c244d7b08a52c7f6ac378f5526c9ca77"
+  },
+  {
+    "file": "286-lighting-policy-ignores-manual.sql",
+    "sha256": "6bacb419d3aa6d1d16f05c5a1d451f78001db1cedf3315539853f69bf3144eee",
+    "seals": {
+      "api": "6b43af2ab8da8871469a379b1c322ade82481a92a7d32300381ea5e60fd2dd8c",
+      "ingestor": "6b0c82221c3d826a83b8c7a5cd674c23d4bc39ee9c9912a9aaa5bae0d90dbdcc"
+    }
+  },
+  {
+    "file": "287-retire-high-wind-rule.sql",
+    "sha256": "c95444af3859465b89b6d3659de6aad2b91a00ade552ecfdca3072beec516933"
+  },
+  {
+    "file": "288-retire-irrigation-registry-rows.sql",
+    "sha256": "124d2b86136db77eb453fb854485cb2248a994e55dd12711c2b833b9c54245f2"
+  },
+  {
+    "file": "289-alert-silences.sql",
+    "sha256": "e9173348a9476a69b6ca7285cdfd1e14820ac00af373fa37f6b0e32104314475",
+    "seals": {
+      "api": "a752a89a07b5b90ecbe6ccaf44358492aa8da6c562d608c8880d24d77088af7e",
+      "ingestor": "b17c9da67fe6456c1fd470ac5dc82dfdd20320b3d808c482162b11952bd57011"
+    }
+  },
+  {
+    "file": "290-band-compliance.sql",
+    "sha256": "557d8d03a61a284e05e1b9bc26db7e3748898531ea7b80f0a6b4e458c922e6be"
+  },
+  {
+    "file": "291-energy-daily-load-magnitude.sql",
+    "sha256": "afd21ce741451d2530f78e94fb82bf1f7a3159476350cd6eb527a1543ae664ae",
+    "seals": {
+      "api": "b4b8499b426ef1c7abb2c6c996dee098d9aec968ddc3292d210cca70c2e77b76",
+      "ingestor": "2dcc7c99cd7cb2e80745ee1f2f05af9f5fa3dcdf0f6bbdd34e9cf1b870692806"
+    }
+  },
+  {
+    "file": "293-crop-plantings.sql",
+    "sha256": "fe591976baeb81eb7676b6ff3198a9f370ba6bb7db8f69218c1d5f47ddbd48b7",
+    "seals": {
+      "api": "f0a0d02a96692609b37d8429085163f4ce2668431a1840f7b1635856d846a547",
+      "ingestor": "533b81f25b05bb544d4ecffe62d4c16c51644acff1190bbde2a85dc49130687e",
+      "mcp": "2f5f7ccadf8006a351353c4fce8aec9a59f634b605adf2bcda5e6e61dbe254b9"
+    }
+  },
+  {
+    "file": "294-cortex-planner-shadow-storage.sql",
+    "sha256": "99e1feb22a465bafb7adf5852fec5def47357a5b9cd6bd15314c93c02697bb5d"
+  },
+  {
+    "file": "296-knowledge-embeddings-cortex.sql",
+    "sha256": "aec163e31534e28d7ffd2e5b4bc0402819c8096c70d1d5ab28a804dec795d40d",
+    "seals": {
+      "mcp": "984604e2c5e99ec801a752792373b53b1e817e5667b10ae35798da5c88eb0ef9"
+    }
+  },
+  {
+    "file": "301-greenhouse-brief.sql",
+    "sha256": "24945842499e5d907d2c49ef4cbf4e57ada2f29b297c9744edd055421f7d0e1d",
+    "seals": {
+      "mcp": "af3f7ef2493b94b11e9e7c3f5ead6bf61c8542e477d26da117f3930b0530d873"
+    }
+  },
+  {
+    "file": "302-planner-section-reads.sql",
+    "sha256": "a18aeb0588b5f4e56b7a78ce3dea7c592873b9fae54f0701c45f6d9bbbd8f3bf"
+  },
+  {
+    "file": "303-soil-targets-configurable.sql",
+    "sha256": "fa983725905c01373290a490cd557fda86841a3c84cdee0f965513f924a3af97",
+    "seals": {
+      "api": "42091d8bc52adfff17ef589ca7d71ac3a97fe37af4460b551a938f313635bb8c",
+      "ingestor": "c7ad6a83e598b8f6da9ebd0086c008b13cfa2812647516ecdf8a7d1b32331940",
+      "mcp": "2c6a1cbe628ea66fafe30784189f6c9ba7c33983792a46cd7383d7dae67dc245"
+    }
+  },
+  {
+    "file": "304-water-day-local-end.sql",
+    "sha256": "1d89d1807dcbb19905ad147f8c0596d6066df48733dd5103739e28529003d901"
+  },
+  {
+    "file": "305-band-nightly-dryout.sql",
+    "sha256": "4e2db419f15541080310ca99782f38f298b17d8318b845a997b88672799b971e"
+  },
+  {
+    "file": "306-vpd-envelope-sql-mirror.sql",
+    "sha256": "6d87f428b317cac9b4179f191d8342d897c29bd2b3046d6e61bb41e11bc41094"
+  },
+  {
+    "file": "307-climate-ppfd-column.sql",
+    "sha256": "8f6b6c9baaa5652d89bf6a48b3cd503df1c14d360181e0f1bfdbe0e53349d544",
+    "seals": {
+      "api": "021da321ca9bfa77f5f5724a3e3d8f2e7463b4a1435e47f8b3aa81e4fb8f22ac",
+      "ingestor": "95ba4bed31a9598ddbd1f2d269d1345d205496f3dcfc784b55d9905ab3128a1e"
+    }
+  },
+  {
+    "file": "308-dli-canopy-ppfd.sql",
+    "sha256": "564c6df281c836a19a4632caf6ed001832bbd1d5da5749b8a5d607a1bb4a752d",
+    "seals": {
+      "api": "abe5012d9c2c9a4d02049b7ab585ff883e3e855d8065fadb18f59ade662307e0",
+      "ingestor": "0d7c46acb4cd65df380602c94ff0efc9acf2dea64768c4b7dea12ed7cdf3ef2f",
+      "mcp": "5d3e5448a5f35ba198ef830fef8946df92ecbbca921e7b20a84d30ba7cbb7d49"
+    }
+  },
+  {
+    "file": "309-one-band-retirement.sql",
+    "sha256": "65c356059893386dd49aa2531555875f287272e33f48aba46c6d082cfd25b0d1",
+    "seals": {
+      "api": "f4fa14a4bb8a9430922a717194b328e8104b8a7c34be2f25f9c556372e43667e",
+      "ingestor": "41ad8abfea5bbfb587b882e69e08af3832dd33b9b1a1d536b3b48a95aadff443",
+      "mcp": "16ece5c6457f67f7865da99a3534452d9d8c2b9f0bb35e58ff664030a489ad22"
+    }
+  },
+  {
+    "file": "310-daily-record.sql",
+    "sha256": "2f0aa50d6ff2401cc08e734214ca73fdac0ea279a495b1846f2b37fdabe3acd1"
+  },
+  {
+    "file": "311-one-compliance-definition.sql",
+    "sha256": "b53904cde320fc4a2543017c4d5733bc31528fd4a4c57e8c68e940b394c935f7"
+  },
+  {
+    "file": "312-operator-metrics-reads.sql",
+    "sha256": "66e6bfe12302b2d2756514a2c9903f05e728b1326d6c21aee07362baeca7afa2"
+  },
+  {
+    "file": "313-planner-review.sql",
+    "sha256": "933d856e07503d36115b744eea09b4208e688ad2bbec06f48692e2a850d58e0b",
+    "seals": {
+      "api": "4a39a38fcb5cebc8aa5385b8569db3969fece16210e5c505188624c1b84f6820",
+      "ingestor": "ca2eea00fdfbbef0ddc34a8d29471d5ffc98c299e17b0772f9ee583fdb5e831f",
+      "mcp": "5b31cf1e74b78963e266cfd22dc3867a7972dbb53eff209f3c121781fb90f8dc"
+    }
+  },
+  {
+    "file": "314-controller-health-and-gap-ledger.sql",
+    "sha256": "568e0f739d735693c019c7e0bd673820ca5a1eff318e57cc23e6d409c5be680f",
+    "seals": {
+      "api": "e46edc0830022a67995caf59825649963e27557256b4e0e23e6fb423eee2f373",
+      "ingestor": "86372bad7c5108b4e461579c10d46f4977a82ea26ea218dd07361680adfd365c"
+    }
+  },
+  {
+    "file": "315-replayed-gaps-counter-check-and-health.sql",
+    "sha256": "a5cadbc8645f7ee3fde65c41e8709b6dba6295dce1fa4f3406237f081dd49fff",
+    "seals": {
+      "api": "7022e3a448569e051a81a19ff621bade902fab0b393c2e45756f7bb9449702dc",
+      "ingestor": "3ead905daede269bd598b38c86c0477d33e1b51c425a2efc7d5c16c042a745f2",
+      "mcp": "ae8180a5fc5dc400fc0f9c49fc6f069c89af033a9b9425ef52a14bf85b202256"
+    }
+  },
+  {
+    "file": "316-experiment-v2-and-shadow-drops.sql",
+    "sha256": "8439a0e4d9c6cc2809a4a6f61b1a217e2e6ffba1320cad2f55c9582baf56924c",
+    "seals": {
+      "api": "46285cc61b12abcb6e08a3898941a837f0c9c8701761408d8af901e30a291d76",
+      "ingestor": "74023040d4e1cec522dc7cc0b51348c0898e7006da193b4a3b96613eac49ad4f",
+      "mcp": "d78c9a7e114bdece47f0a9f6768e3c3d869a1598dcfce38b1a668ef631551929"
+    }
+  },
+  {
+    "file": "317-served-band-readers-and-relay-record.sql",
+    "sha256": "83aed4a2c57f9a70225b70ecaa44bdc89ca9f8fe5e4bfac9b41da70c1880eed4",
+    "seals": {
+      "api": "956b9db1d8755c0c008dc16c5b4c287af021f19e63d9481ec42af14aca28d87d",
+      "ingestor": "d388eb9b34e866b8f33e25040cf0e0ae7a829f97cff7e13ae158a6b0613bca5d",
+      "mcp": "aa26302d0e3a0931a5f91ce9f23c660a5a240cb59de1a4d5605f38638b534718"
+    }
+  },
+  {
+    "file": "318-retire-plan-cycle-lessons.sql",
+    "sha256": "58910b66c5f9bcc2b771d7b3ae43e084e122e990095bd083f60647860f9368b3"
+  },
+  {
+    "file": "319-band-divergence-mode-ignores-partial-rows.sql",
+    "sha256": "6ea156b44640b7ceb3255126584a57676e1fd7139f35358a3f17e8412d3e9f77",
+    "seals": {
+      "api": "b227cdf249d50b28bd110be2e994aa58ef27b546dc508b56b912093d790e70fd",
+      "ingestor": "12d74c04e3f189f324dba042cfe0948bd794be63f64b84dc12e0dcdc8a51828c"
+    }
+  },
+  {
+    "file": "320-dashboard-projections.sql",
+    "sha256": "71deafa19652c44c110e8f7370db4cb5bbfa359853301dd69a680bb26cbcbfc1"
+  },
+  {
+    "file": "321-ingestor-gap-and-compliance-reads-water-reset-delta.sql",
+    "sha256": "614190ef3f32c728d8ca667e854d0559c36573ab204c9ef03851d57395787a5c",
+    "seals": {
+      "api": "6c25f8edeca86917bc4b0c8bb7aa960d6d6a280bfaf2e32b574701439d52f40c",
+      "ingestor": "b37744a7416c1a79835f5876fd3357b1e18c1f3ca91b721005c740c1b6debf42"
+    }
+  },
+  {
+    "file": "322-sen0604-wall-soil-telemetry.sql",
+    "sha256": "01763312b7a46a538698adcccd3667970a4d581e0fa7ade54023290589c94a97",
+    "seals": {
+      "api": "100231c37c0caf37be0bfde62454b223e17df91fbf0e8b0279f3c2e28ab23f0e",
+      "ingestor": "5f507e44e0172534703829a626b47b7fff7576c0fbbc39d58516b986b8556a79"
+    }
+  },
+  {
+    "file": "323-timescaledb-2-29-2.sql",
+    "sha256": "37b54b7544b9527c677b226cd29ccd79fc1cd90be4afbb4099577cd9de6b227f",
+    "seals": {
+      "mcp": "be0b0a0924d3a583d0910db48702217d8f20ffd46fcb2b4637dace84e2515bf8"
+    }
+  },
+  {
+    "file": "324-frozen-climate-rows-not-graded.sql",
+    "sha256": "3349f9fe67b74e06581ba8b1f7625f9bd64ba264cdfb7daac1974a749b4da690"
+  },
+  {
+    "file": "325-bloom-sparse-index-readers.sql",
+    "sha256": "9123bca8353738e9f17516cded4dab19cea4550484a5e4f2806dee6cd2b2d7dd",
+    "seals": {
+      "mcp": "6ef24bdd4f8bf54b096c8d2604baab676398aabbdceb543903d7ea1bef5b4b1c"
+    }
+  },
+  {
+    "file": "326-per-probe-band-compliance.sql",
+    "sha256": "8221f5ffbbbfc444e49f37a16c293e93648b2cd775a3141c48ea10436cf631ce"
+  },
+  {
+    "file": "327-compressed-chunk-readers-and-forecast-facade.sql",
+    "sha256": "a9b88c0f3cf2c2fef1eada713d54abf6304ca3c43c83b26d6d487c1edf3796f7"
+  },
+  {
+    "file": "328-retired-runtime-logins-lose-their-credentials.sql",
+    "sha256": "393ac4cf92a9c566c5b4624ad3a427e2d8e9f046b5ccc0839724e7735a962e01"
+  },
+  {
+    "file": "329-grafana-water-attribution-facade.sql",
+    "sha256": "11982ccd5d1a096f321d151fbcd4273aee1c2a842be45328b70c6da9324e52d1"
+  },
+  {
+    "file": "330-keep-climate-and-energy-readings.sql",
+    "sha256": "9b9c83954b493a9d6cdb6837c8ae99ca957dce8ab141315085723157d9e299db"
+  },
+  {
+    "file": "331-lab-site-views.sql",
+    "sha256": "5edb3a86d1b62ffe60f9c5f8691256f8303dfb89866cc225100d10f4d5d34033"
+  },
+  {
+    "file": "334-review-reads-weekly-checks.sql",
+    "sha256": "6ba2be8c9c1ad37364ca0bd31359497ec2ee1a75f2a6378f8ae7f2685f99af6f",
+    "seals": {
+      "api": "60809f5f27b710d9c27ac006cbf0c8e5644c91cb281c2de0e70d979e6c040e5e",
+      "ingestor": "5d131401145ba8ea0fb0eef02b21290c0f09646656df9ba26a73ee2e4bdba93c"
+    }
+  },
+  {
+    "file": "335-water-and-power-counted-right.sql",
+    "sha256": "22f5fde1a21ffea1765afcad19c1f3fd67826f6d2a2bc26d0905fabdeea10d6d",
+    "seals": {
+      "api": "7b7964bb180472a11a5bd5a053d416ead89993ac63d6483739a35ae87df82c9d",
+      "ingestor": "333d0d3d36c6df132b57f0aa87f660a6d70ef552f42de4eaa48eab77691faf74"
+    }
+  },
+  {
+    "file": "336-retired-parts.sql",
+    "sha256": "2fdaa7a2ded1d85ef28b1fa71d3da7efc3d2e60d89ae6a27f5c04885291100c4",
+    "seals": {
+      "api": "a949149ec3ba951586f0d8ab63ff4dcb7b302d264304b0a99dc85d4d15fb63d8",
+      "ingestor": "5858089540bd2ca2723e93ccc820e47e5fe84c3e2ae2147c36631e417c5bc7fb",
+      "mcp": "56515c541a85e36ad4f7c2c2fbec9e19c97cf42ec2262c905db6c9319e7ee56b"
+    }
+  },
+  {
+    "file": "337-database-logins.sql",
+    "sha256": "129a888bb45f4b524999f3e52069a00e2bfdff03b269f6094152188ed5411bd2"
+  },
+  {
+    "file": "338-api-login-loses-unused-rights.sql",
+    "sha256": "3065cea12d713fdc1fa96a94a75357a8216ba80d04480f7ef7156270b65c993b",
+    "seals": {
+      "api": "a4cf2c7721c544a6d1287e5e91e759c86aa229a1850db0475302c0c657368477",
+      "ingestor": "8938ac1accf4d2d85f58621383f009c8fa63524f9daa406a0f3b1e2e91686950"
+    }
+  },
+  {
+    "file": "339-fast-reads.sql",
+    "sha256": "4e30cfff3fa9d19940ff9237f2575ed55332a4db77d7693a5154a8cb35f8a56f",
+    "seals": {
+      "api": "6ddf3076f9456c589146182f9ae8330ed5919f6e9f07afc77af2660a2e238224",
+      "ingestor": "003a4929580edfa816abd945c1d1ed4c122c9b63cbdeb2679eadf24b40dc4bba"
+    }
+  },
+  {
+    "file": "340-true-charts.sql",
+    "sha256": "600e1ced1eab7c49ad4c3d963eca81f2aa43f27f189e385581e6b29549c5863d"
+  },
+  {
+    "file": "341-objects-without-a-reader.sql",
+    "sha256": "208b2f2df4d2ff7b01c2dcda123da0b55a78520a290989729c85558d234fb034",
+    "seals": {
+      "api": "c6ad369043e9ee987699bb310fff6ecad8bcb001d57d4a638b6c15e3a7233559",
+      "ingestor": "2bbf769b8f88ae1f2f301f9935eff5c1274195334b9d6c3b04e128893f9ec7af",
+      "mcp": "4eeff30a5cb4effa304b8723dad5ff0c8cf4a459d4dcc55e73c2b16ce00445c6"
+    }
+  },
+  {
+    "file": "342-short-ledgers.sql",
+    "sha256": "9bcaa06e24fca7a6117fda9c91ee637a79e913ef56b1ceaf05356aa269f7b5e3"
+  },
+  {
+    "file": "343-timescaledb-2-29-3.sql",
+    "sha256": "9dd9225297da83ec7faf86b9c8233e8b99075958c6f0f9c0a73fff9201922610",
+    "seals": {
+      "mcp": "dffb7895716cf0f71b5fd6aba38558e6534299ecb83e0e5a9f30e1f1bb5f4d07"
+    }
+  },
+  {
+    "file": "344-stored-run-times.sql",
+    "sha256": "f91f59d67e9dab22425a63fc3cad34c73a41672b9ed40374746cd83f7502147b",
+    "seals": {
+      "api": "50a157c7f0155b13f58ddf7ed01db89905f964ea432c330b74db8c491ceede28",
+      "ingestor": "1bf791ca5b88a3040943f6c4391492d592bad2d3075c2e5ed259bfd136b7e326"
+    }
+  },
+  {
+    "file": "345-controller-address-leaves-the-table.sql",
+    "sha256": "a1c5db9c46f476c5e327b1ab3b9543d52adef0204d78875bdea56a5c0aeae9cc",
+    "seals": {
+      "api": "6dcd6e15bf55213b0ef235a35d0e5befda4a3dea655755b6e7b94bdf06fbd94e",
+      "ingestor": "ea815a289022cd1afeb35734d034b5d676ade53822989f6cc2cc844c2323de6b"
+    }
+  },
+  {
+    "file": "346-tables-without-a-writer.sql",
+    "sha256": "d0d8fb2800cbdbeab3c10d256edd1ad8441dbe335ce56913ec5ceccdafecbfc2",
+    "seals": {
+      "api": "4682d3c28f6e3125da991d65587c18f84b307cb01697840232d92ac1355ee3d9",
+      "ingestor": "f8e958246de3524f072c2dcc0983af15d37f60aa356aa04bdf1a9670bbfbd7e2",
+      "mcp": "215c095495670ae7cdd17e95ad49c8ecc8a0e821f416073f92aa9882fe57a70f"
+    }
+  },
+  {
+    "file": "347-backup-logins.sql",
+    "sha256": "27d9a9e372038f9f067ae82bb46fe9e095d0b02a92e70ffac56567343828f3c5"
+  },
+  {
+    "file": "348-equipment-runtime-reads-its-days.sql",
+    "sha256": "ef1659a8cae3d658243eea86056f11370ed61b8bdd8856bf20c8a2bd2d72f10b",
+    "seals": {
+      "api": "e835063ad389cfc341b425551b750edd73cdc316721362029164421f49030536",
+      "ingestor": "8b59df4bf583085c7e957ed8ba7f7b9cee9a6c2f200455454ba2b5acd8725db3",
+      "mcp": "bda175c2ddd2c533b004566c4cec4686458090a341701ba1431997779d45b080"
+    }
+  },
+  {
+    "file": "349-unused-logins-leave.sql",
+    "sha256": "3a1c3b948fa2b116b9aae39a03a92a5000fbe0e6361c8b0df60c161c08757d25",
+    "seals": {
+      "api": "12f3e666382beb976844849f07a504915479ac7c5ab5bfb9d3a08ab69ea522c2",
+      "ingestor": "a9fdf8ad79406705a8caec23d6f8e2a2eae49f2cb3aa4aaab58fb58938e0d20b"
+    }
+  },
+  {
+    "file": "350-chart-data-projections.sql",
+    "sha256": "82e34fce326298c8e77c0035800f417b2adcb7673e2567ca6e49c389f96b115e"
+  },
+  {
+    "file": "351-chart-function-grants.sql",
+    "sha256": "819314be5da218f5851affb9663358af9e417dce65c479fc5e434f02e0a9a000",
+    "seals": {
+      "api": "88bcdc7576d983eac531029deea2cddfedfc84795ceb3f583c798b20eba6bb4b",
+      "ingestor": "90d5b484a9f2ff8e9eb852ecaf9ec0693db225773ae38676216b8db0240e1796",
+      "mcp": "31aff60922f4c69ce32b4bad5fae39873c0e52f4a0ed114210a9bed80759179b"
+    }
+  },
+  {
+    "file": "352-chart-state-projections.sql",
+    "sha256": "c9a15f9a841f9bfdd19b7c786c38e29360364453436ff5392f0610efdc93484c"
+  },
+  {
+    "file": "353-bounded-chart-views.sql",
+    "sha256": "3a58b4ef6e69545c4c354d0bc39b39aa6e43b5af0e494516131733b9c3f23699",
+    "seals": {
+      "api": "8550c7edb5f502b58d24e0426cea12f49a2acffd66b72d2b5d59223c39399c9e",
+      "ingestor": "8e8b5dccc3ce99da8a36f3dd5fd351c2b5b57d1d74ca5c940f25faeac805a254"
+    }
+  },
+  {
+    "file": "354-disease-risk-hours.sql",
+    "sha256": "f4c4396ece2d64d3791ff75d7cb71e22a1fe585cdbf138b10c01388b888f0d7f"
+  },
+  {
+    "file": "355-equipment-health-freshness.sql",
+    "sha256": "1cf40501125278290099e22401606a9ae17dad6a74cf5491a8b0e124ae21afab",
+    "seals": {
+      "api": "59bc31c6383ac1ab5c2010aca3c9fda3ff77c800065ace299777aa7d44a44daf",
+      "ingestor": "6eeabfc13f934473e93a0a6eb7c1dbd92f8323f05feceebf0b1ce64fdb9a19aa"
+    }
+  },
+  {
+    "file": "356-coarser-site-constants.sql",
+    "sha256": "ae373847e1db5770d02928f9810ec496d45f373df2be6c623a56a891a8c832d4",
+    "seals": {
+      "api": "8a2f3f4ab83c324d4be35cf6e60befa42dada07b9f6777f43a6f6ba26cc6e875",
+      "ingestor": "879dc120fffdc4824752b234f1a3405c18cbc31bd57ddb3827a835010778a7b7",
+      "mcp": "8598f66bb307097177d220d603015078e798cbe28e43fa6a93f95c5a83383d72"
+    }
+  },
+  {
+    "file": "357-mcp-band-read-only.sql",
+    "sha256": "9f8d92827496209183782757ef4f88a10be5e6e5dad69fb3b52a90e97d1343b2",
+    "seals": {
+      "api": "cd30aebfce6e0fb8ce5dddb9928898ee37a265977300b55a5a74fffcedc9b187",
+      "ingestor": "05ded38977545f521e24c53d359a34be2f6711ffd0f2691750ce9c0bf2acc007",
+      "mcp": "be5bacbf64cf8d7f6d544c776692df55b9ff63cb7f482f259e3d24ae54c1a877"
+    }
+  },
+  {
+    "file": "358-partial-days-and-empty-scores.sql",
+    "sha256": "2e8b968e939e3cba50db4d7306023daf1267273c98019c45f51ecea42c91bcb9"
+  }
+]

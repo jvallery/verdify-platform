@@ -691,10 +691,9 @@ are off and a trailing slash is not redirected, so any other path is 404 `not_fo
 
 **Answer:** additive migrations, one per PR, numbered at merge time (279 is the last at `0950a3bdb`) and merged
 strictly in order, each measured against its merged predecessor (an interleaved merge forces re-measurement and
-renumbering). Each registers at every site 279 does in `scripts/c0-migration-delivery.py`: the `SUCCESSOR_NNN`
-constants (file, SHA-256, measured api, ingestor and MCP digests), both `reviewed_post_254()` tuples, the post-249
-boundary row and the `expected_mcp` chain. It also adds its row to `LEDGER` and its digests to `SEALS` in
-`scripts/bootstrap-six-runtime-roles.py`, which both role hooks read. It carries its rolled-back native qualification
+renumbering). Each is one entry in
+`scripts/migration-register.json` (file, SHA-256 and the seals that it moves), which the delivery runner and both role
+hooks read. It carries its rolled-back native qualification
 record, and `tests/test_migration_inventory.py` checks it with all the others. Each asserts every runtime receipt equals its digest (276's preflight), applies its grants,
 then recomputes in the same transaction each receipt they change: `fn_runtime_ordinary_boundary_digest` hashes
 every grantee on every relation the api and ingestor logins read, so any grant on a shared relation re-seals both,
