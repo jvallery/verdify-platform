@@ -2748,7 +2748,7 @@ inline size_t irr_format_state(const IrrStateFields& s, const IrrStateExtras& x,
 }
 
 // How the device applies one engine call (F5). The bits of the relays about to open go into
-// irr_grant_mask before any turn_on; the relays the engine let go (and, for a stop, every open
+// irr_grant_mask before any turn_on; the relays the engine let go (and, for a stop, every
 // wet relay in its scope) turn off first, L03 last, so two drips never overlap; then the
 // engine's relays turn on, L03 first; the bits clear only once their relays are off.
 struct IrrApply {
@@ -2764,7 +2764,8 @@ inline IrrApply irr_apply_plan(uint16_t grant, uint16_t held, uint16_t on, const
   IrrApply a{};
   const uint16_t want = uint16_t(out.relay_mask & kGrantableMask);
   a.grant_before = uint16_t((grant | out.grant_mask) & kGrantableMask);
-  a.turn_off = uint16_t(((held & ~want) | stop_scope) & on & kGrantableMask);
+  // A stop writes OFF to its whole scope, whatever the relays read: one that reads OFF may still be open after a lost OFF.
+  a.turn_off = uint16_t(((held & ~want & on) | stop_scope) & kGrantableMask);
   a.turn_on = uint16_t(want & ~on);
   a.grant_after = uint16_t(out.grant_mask & kGrantableMask);
   return a;

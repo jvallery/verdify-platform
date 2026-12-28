@@ -284,8 +284,26 @@ No valid indoor temperature and no outdoor reading: every climate relay is alrea
 control. The sensor-bus restart comes after 10 minutes of it the first time, then at most every 60 minutes while it
 lasts; the flag that chooses the window is kept across the restart and clears after 60 minutes of continuous
 readings. A due restart waits while a wet relay is open or an irrigation run is active. Restarts go through
-`App.safe_reboot()`, which saves the relay counters and the open gap log quarter. Outside this state, one restart
+`App.safe_reboot()`, which saves the relay counters and the open gap log quarter. Outside this state and that of section 7.4, one restart
 rule applies: no probe answer on the sensor bus for 3,600 s, at most once an hour, independent of the clock.
+
+### 7.4 A lost relay command, a silent relay chip (`relay_chip_step()`)
+
+The sixteen relays hang on two I2C port expanders: 0x21 (eight irrigation lines) and 0x25 (the climate relays, the
+fertilized wall drip and the fertilizer master valve). The driver drops a write that fails and the switch reports the
+new state anyway. So after every decision of a pass the control loop sends a chip its commanded outputs again when the
+last write failed, and every 10 seconds in any case. The rewrite changes no state: it moves a relay only where the chip
+missed a command. A relay that missed one follows late, so its real time on or off can be shorter than the minimum by
+that delay.
+
+A chip that failed its setup at boot is set up again as soon as it answers; the driver kept the commanded outputs and
+writes them then. A chip that fails for 30 seconds without a break is down. "Relay Chips" (`gh_relay_chips`) names it,
+with the control passes since boot that found each chip failed, on a change and every 5 minutes.
+
+One dead chip causes no restart: it would not help, and it would interrupt the heat. When both are down the bus may
+hang, and no relay can be switched anyway. Then the controller restarts after 10 minutes the first time, then at most
+every 60 minutes; the flag that chooses the window is kept across the restart and clears after 60 minutes without both
+chips down.
 
 ## 8. Manual runs
 
@@ -424,7 +442,7 @@ During the boot grace the label is `IDLE`. A manual fan run with the vent closed
 | `make test-climate-law` (`firmware/test/test_climate_law.cpp`) | The law equals the reference implementation (`docs/reviews/control-review-2026-11-15/sim/band_edge_controller.h`, with `warm_to_dry` on) on one vector set; the rules, the band check, the relay layer, the lead fan, the mister request, the glue, the manual runs and the interlocks |
 | `make climate-law-sim` (`firmware/test/climate_law_sim.py --full`, CI only) | The firmware's law and relay layer reproduce the reference's per-minute relay trajectory over the whole weather year; a pull request that changes neither the firmware nor another input of the simulation runs two weeks of each season (`--quick`) |
 | `make climate-law-replay` (`firmware/test/test_climate_law_replay.cpp`) | The law over the recorded corpus: the furnace and the vent never together, no fan without the vent, the furnace's boot wait, the 100 F and 40 F rules on injected traces, a NaN trace requests nothing, no latch changes faster than its relay allows |
-| `make test-running-alone` | Input selection, the clock trust and corridor, the no-indoor table, the boot grace, the counters, the sensor-bus and doubly blind restarts |
+| `make test-running-alone` | Input selection, the clock trust and corridor, the no-indoor table, the boot grace, the counters, the sensor-bus and doubly blind restarts, the relay chips (a lost command, a silent chip, its restart) |
 | `make test-gap-log` (`firmware/test/test_gap_log.cpp`) | The gap log's format, ring, clockless stamping, arming and stopping, the recorder test, replay, in both record formats |
 | `make test-irrigation-program`, `make test-greenhouse-logic`, `make test-zone-vpd` | The irrigation engine, lighting, the fog holds, the manual run helpers, the band curve goldens, the zone VPD fallback |
 | `verdify_schemas/tests/test_climate_law_constants.py` | The generated constants are fresh and no law source holds a literal |

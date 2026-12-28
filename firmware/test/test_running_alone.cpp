@@ -519,6 +519,179 @@ TEST(doubly_blind_restarts_after_10_minutes_then_every_60) {
     PASS();
 }
 
+// The relay chips. A port expander and its switches as the pinned driver has them: one write sends all eight outputs;
+// a write that fails is dropped with the warning flag set, and the switch reports the new state; a chip that failed
+// its setup gets no write; a switch callback runs only on a change of state.
+struct FakeChip {
+    uint8_t outputs = 0;   // what the relays really do
+    uint8_t commanded = 0;  // the driver's mask, also what the switches report
+    bool setup_failed = false, warning = false;
+    int drop = 0;          // writes the bus will lose
+    int edges = 0, callbacks = 0, writes = 0;
+    void set(int bit, bool on) {
+        const uint8_t before = commanded;
+        commanded = uint8_t(on ? commanded | (1 << bit) : commanded & ~(1 << bit));
+        if (commanded != before) callbacks++;
+        if (setup_failed) return;
+        write();
+    }
+    void write() {
+        writes++;
+        warning = drop > 0;
+        if (drop > 0) { drop--; return; }
+        edges += __builtin_popcount(outputs ^ commanded);
+        outputs = commanded;
+    }
+    bool on(int bit) const { return commanded & (1 << bit); }
+    // controls.yaml's send_again(): a chip given up at its setup is set up again once it answers a read.
+    void send_again() {
+        if (!setup_failed) return set(3, on(3));
+        if (drop > 0) { drop--; return; }
+        setup_failed = false;
+        write();
+    }
+};
+
+// One control pass in controls.yaml's order: read the flag, switch what is wanted on a change, then the rewrite.
+static bool relay_pass(FakeChip& chip, RelayChip& c, uint32_t now_ms, uint8_t wanted) {
+    const bool failed = chip.setup_failed || chip.warning;
+    for (int bit = 0; bit < 8; bit++) {
+        if (chip.on(bit) != bool(wanted & (1 << bit))) chip.set(bit, wanted & (1 << bit));
+    }
+    if (!relay_chip_step(c, now_ms, failed)) return false;
+    chip.send_again();
+    return true;
+}
+
+TEST(relay_chip_a_lost_command_is_sent_again_in_the_next_pass) {
+    FakeChip chip;
+    RelayChip c;
+    relay_pass(chip, c, 1000u, 0x00);
+    relay_pass(chip, c, 2000u, 0x80);
+    ASSERT_EQ(chip.outputs, 0x80);
+    chip.drop = 1;  // the OFF of a heater is lost: the switch reads OFF, the relay stays closed
+    relay_pass(chip, c, 3000u, 0x00);
+    ASSERT_EQ(chip.commanded, 0x00);
+    ASSERT_EQ(chip.outputs, 0x80);
+    const int callbacks = chip.callbacks;
+    ASSERT_TRUE(relay_pass(chip, c, 4000u, 0x00));
+    ASSERT_EQ(chip.outputs, 0x00);
+    ASSERT_EQ(chip.callbacks, callbacks);  // the rewrite runs no callback
+    ASSERT_EQ(c.failed_passes, 1u);
+    ASSERT_FALSE(relay_pass(chip, c, 5000u, 0x00));
+    ASSERT_FALSE(c.down);
+    // A chip that lost its supply for a moment reports nothing: the periodic rewrite puts its outputs back.
+    relay_pass(chip, c, 6000u, 0x18);
+    chip.outputs = 0;
+    for (uint32_t t = 7000u; t < 14000u; t += 1000u) ASSERT_FALSE(relay_pass(chip, c, t, 0x18));
+    ASSERT_TRUE(relay_pass(chip, c, 14000u, 0x18));
+    ASSERT_EQ(chip.outputs, 0x18);
+    PASS();
+}
+
+TEST(relay_chip_a_rewrite_never_switches_against_the_command) {
+    // The rewrite sends what this pass commands, not what was lost: an ON that is no longer wanted never reaches the relay.
+    FakeChip chip;
+    RelayChip c;
+    relay_pass(chip, c, 1000u, 0x00);
+    chip.drop = 1;
+    relay_pass(chip, c, 2000u, 0x40);
+    relay_pass(chip, c, 3000u, 0x00);
+    ASSERT_EQ(chip.edges, 0);
+    // With nothing lost the relays move exactly as commanded, whatever the rewrites; with losses, never to an output
+    // that was not commanded, and they are right in the pass after the bus is back.
+    for (const bool lossy : {false, true}) {
+        FakeChip bus;
+        RelayChip r;
+        uint32_t seed = 7u, now = UINT32_MAX - 200000u;  // across the millis() wrap
+        uint8_t wanted = 0, last = 0;
+        int commanded_edges = 0;
+        for (int pass = 0; pass < 20000; pass++, now += 1000u) {
+            seed = seed * 1103515245u + 12345u;
+            if ((seed >> 16) % 7 == 0) wanted ^= uint8_t(1u << ((seed >> 20) % 8));
+            if (lossy && (seed >> 24) % 11 == 0) bus.drop = 1 + int((seed >> 28) % 3);
+            commanded_edges += __builtin_popcount(wanted ^ last);
+            const uint8_t before = bus.outputs;
+            const bool was_clean = bus.drop == 0;
+            relay_pass(bus, r, now, wanted);
+            ASSERT_EQ((bus.outputs ^ before) & (bus.outputs ^ wanted) & ~(wanted ^ last), 0);  // no move away from the command
+            if (was_clean) ASSERT_EQ(bus.outputs, wanted);
+            last = wanted;
+        }
+        if (!lossy) {
+            ASSERT_EQ(bus.edges, commanded_edges);
+            ASSERT_EQ(r.failed_passes, 0u);
+            ASSERT_TRUE(bus.writes > 20000 / 11);
+        } else {
+            ASSERT_TRUE(r.failed_passes > 100u);
+        }
+    }
+    PASS();
+}
+
+TEST(relay_chip_failed_at_setup_gets_the_commanded_outputs_when_it_answers) {
+    FakeChip chip;
+    RelayChip c;
+    chip.outputs = 0x80;  // the furnace was on before the restart, and the chip missed its setup
+    chip.setup_failed = true;
+    chip.drop = 20;       // and is silent for 20 passes more
+    for (uint32_t t = 1; t <= 20; t++) relay_pass(chip, c, t * 1000u, 0x04);
+    ASSERT_EQ(chip.outputs, 0x80);
+    ASSERT_FALSE(c.down);  // not yet 30 s
+    relay_pass(chip, c, 21000u, 0x04);
+    ASSERT_EQ(chip.outputs, 0x04);  // in the first pass that it answers, with no restart
+    relay_pass(chip, c, 22000u, 0x04);
+    ASSERT_FALSE(c.failing);
+    PASS();
+}
+
+TEST(relay_chip_down_is_reported_and_clears) {
+    RelayChip chips[kRelayChips];
+    char json[kRelayChipsJsonSize];
+    relay_chips_json(chips, json);
+    ASSERT_EQ(std::string(json), std::string("{\"v\":1,\"down\":[],\"failed_passes\":[0,0]}"));
+    // 29 s of failures and a good write between start the count again.
+    for (uint32_t t = 0; t < 30000u; t += 1000u) ASSERT_TRUE(relay_chip_step(chips[1], 5000u + t, true));
+    relay_chip_step(chips[1], 35000u, false);
+    // Down after 30 s without a break, tried every pass, and up again with the first write it takes.
+    for (uint32_t t = 0; t <= 30000u; t += 1000u) {
+        ASSERT_EQ(relay_chips_down_mask(chips), 0);
+        ASSERT_TRUE(relay_chip_step(chips[1], 36000u + t, true));
+    }
+    ASSERT_EQ(relay_chips_down_mask(chips), 2);
+    relay_chips_json(chips, json);
+    ASSERT_EQ(std::string(json), std::string("{\"v\":1,\"down\":[\"0x25\"],\"failed_passes\":[0,61]}"));
+    relay_chip_step(chips[1], 67000u, false);
+    ASSERT_EQ(relay_chips_down_mask(chips), 0);
+    chips[0].down = chips[1].down = true;
+    chips[0].failed_passes = chips[1].failed_passes = UINT32_MAX;
+    relay_chip_step(chips[0], 68000u, true);
+    relay_chips_json(chips, json);
+    ASSERT_EQ(std::string(json), std::string("{\"v\":1,\"down\":[\"0x21\",\"0x25\"],\"failed_passes\":[4294967295,4294967295]}"));
+    PASS();
+}
+
+TEST(relay_chip_restart_only_for_both_and_never_a_loop) {
+    ASSERT_FALSE(relay_bus_down(-1) || relay_bus_down(0) || relay_bus_down(1) || relay_bus_down(2));
+    ASSERT_TRUE(relay_bus_down(3));
+    // A bus that never answers again, over 12 hours: the state is lost at each restart, only the flag is kept.
+    bool restarted = false;
+    std::vector<uint32_t> at_min;
+    uint32_t boot_min = 0;
+    DoublyBlindRestart s;
+    for (uint32_t m = 1; m <= 720; m++) {
+        if (doubly_blind_restart_step(s, restarted, true, relay_bus_down(3), (m - boot_min) * 60000u)) {
+            at_min.push_back(m);
+            boot_min = m;
+            s = DoublyBlindRestart{};
+        }
+    }
+    ASSERT_EQ(at_min.front(), 12u);  // more than 10 minutes after the first tick
+    for (size_t i = 1; i < at_min.size(); i++) ASSERT_TRUE(at_min[i] - at_min[i - 1] > 60u);
+    ASSERT_TRUE(at_min.size() <= 12u);
+    PASS();
+}
+
 TEST(humidity_reading_range) {
     ASSERT_NEAR(humidity_reading_pct(55.0f), 55.0f, 1e-6f);
     ASSERT_NEAR(humidity_reading_pct(0.0f), 0.0f, 1e-6f);
