@@ -88,7 +88,8 @@ http:
       - verdify-strip-client-headers
       - verdify-api-rate-limit
       - verdify-api-inflight
-      rule: Host(`api.verdify.ai`)
+      rule: Host(`api.verdify.ai`) && (Path(`/`) || Path(`/health`) || Path(`/api/v1/public/contact`)
+        || PathPrefix(`/render/d-solo/`))
       service: verdify-t2-api-1
     verdify-t2-api-tunnel-0:
       entryPoints:
@@ -107,7 +108,8 @@ http:
       - verdify-strip-identity-headers
       - verdify-api-rate-limit-tunnel
       - verdify-api-inflight
-      rule: Host(`api.verdify.ai`)
+      rule: Host(`api.verdify.ai`) && (Path(`/`) || Path(`/health`) || Path(`/api/v1/public/contact`)
+        || PathPrefix(`/render/d-solo/`))
       service: verdify-t2-api-tunnel-1
     verdify-t2-graphs-0:
       entryPoints:

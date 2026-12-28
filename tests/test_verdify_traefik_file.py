@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import importlib.util
+import re
 from pathlib import Path
 
 import pytest
@@ -43,6 +44,52 @@ def test_generated_projection_and_all_routes_are_current(documents):
     assert "PathPrefix(`/mcp`)" in actual["http"]["routers"]["verdify-t2-mcp-0"]["rule"]
     stripped = actual["http"]["middlewares"]["verdify-strip-identity-headers"]["headers"]["customRequestHeaders"]
     assert stripped and all(value == "" for value in stripped.values())
+
+
+@pytest.mark.parametrize("entrypoint", ["verdify-web", "verdify-tunnel"])
+@pytest.mark.parametrize(
+    "path,expected",
+    [
+        ("/health", True),
+        ("/api/v1/public/contact", True),
+        ("/api/v1/public/cameras/greenhouse_1/latest.jpg", True),
+        ("/api/v1/public/cameras/greenhouse_2/latest.jpg", True),
+        ("/render/d-solo/site-climate/climate", True),
+        ("/", True),
+        ("/openapi.json", False),
+        ("/health/detailed", False),
+        ("/health/", False),
+        ("/api/public/dashboards/" + "0123456789abcdef" * 2, False),
+        ("/api/v1/public/contact/submissions", False),
+        ("/api/v1/settings", False),
+        ("/docs", False),
+        ("/admin", False),
+    ],
+)
+def test_api_route_paths(documents, entrypoint, path, expected):
+    """Exercise both rendered listeners, including paths adjacent to exact matches."""
+    matchers = {
+        "Host": lambda value: value == "api.verdify.ai",
+        "Path": lambda value: value == path,
+        "PathPrefix": path.startswith,
+    }
+
+    def matches(rule):
+        # This route subset is a conjunction of single matchers or parenthesized
+        # disjunctions. Refuse unsupported syntax rather than ignoring it.
+        def atom(text):
+            match = re.fullmatch(r"(Host|Path|PathPrefix)\(`([^`]+)`\)", text)
+            assert match, text
+            return matchers[match[1]](match[2])
+
+        return all(
+            any(atom(term) for term in clause[1:-1].split(" || ")) if clause.startswith("(") else atom(clause)
+            for clause in rule.split(" && ")
+        )
+
+    routers = MODULE.compile_routes(documents)["http"]["routers"]
+    api_routers = [router for name, router in routers.items() if name.startswith("verdify-t2-api-")]
+    assert any(matches(router["rule"]) for router in api_routers if entrypoint in router["entryPoints"]) is expected
 
 
 @pytest.mark.parametrize(

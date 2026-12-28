@@ -43,7 +43,7 @@ TRUSTED_API_SPEC = {
         },
         {
             "kind": "Rule",
-            "match": "Host(`api.verdify.ai`)",
+            "match": "Host(`api.verdify.ai`) && (Path(`/`) || Path(`/health`) || Path(`/api/v1/public/contact`) || PathPrefix(`/render/d-solo/`))",
             "middlewares": [
                 {"name": "verdify-strip-identity-headers"},
                 {"name": "verdify-api-rate-limit-tunnel"},
