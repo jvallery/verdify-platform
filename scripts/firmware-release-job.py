@@ -117,6 +117,8 @@ def make_job(
                 env["valueFrom"]["secretKeyRef"]["key"] = ota_key
     if action != "build":
         uploader = next(c for c in pod["containers"] if c["name"] == "flash-reviewed-artifact")
+        if {"name": "artifacts", "mountPath": "/artifacts", "readOnly": True} not in uploader["volumeMounts"]:
+            raise ValueError("flasher lacks live withdrawal check mount: sync release tooling before making Jobs")
         uploader["args"] = [action]
         if action == "verify":
             spec["template"]["metadata"]["labels"]["app.kubernetes.io/component"] = "firmware-artifact-verifier"

@@ -192,6 +192,11 @@ spec:
               readOnly: true
             - name: tmp
               mountPath: /tmp
+            # Re-read withdrawal status on the live volume immediately before upload.
+            # Artifact bytes still come only from the verified private copy.
+            - name: artifacts
+              mountPath: /artifacts
+              readOnly: true
             name: flash-reviewed-artifact
             args:
             - verify

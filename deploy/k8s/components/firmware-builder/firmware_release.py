@@ -27,6 +27,7 @@ OLD_FILES = ("firmware.ota.bin", "firmware.bin", "firmware.elf", "firmware.map")
 FILES = (*OLD_FILES, "firmware.factory.bin")
 SCHEMA = "verdify.firmware-release/v1"
 MAX_MANIFEST = 65536
+WITHDRAWAL_MARKER = "WITHDRAWN"
 # D19 (2026-11-06): the repo moved from VerdifyConsultancy to jvallery. New manifests name the
 # new URL; manifests built and reviewed before the transfer still verify.
 SOURCE_REPOSITORY = "https://github.com/jvallery/verdify-platform"
@@ -90,6 +91,20 @@ def release_directory(root: Path, revision: str) -> Path:
     directory = root / revision
     if directory.is_symlink() or directory.resolve(strict=True).parent != regular_root:
         raise ValueError("release directory escapes artifact root")
+    return directory
+
+
+def available_release(root: Path, revision: str) -> Path:
+    """Require readable release storage and no withdrawal entry, regardless of its contents.
+
+    Enumerating the directory distinguishes an absent marker from inaccessible
+    storage. A broken symlink, directory or unreadable marker still withdraws it.
+    No marker contents are read or printed.
+    """
+    directory = release_directory(root, revision)
+    with os.scandir(directory) as entries:
+        if any(entry.name == WITHDRAWAL_MARKER for entry in entries):
+            raise ValueError(f"release {revision} is withdrawn ({WITHDRAWAL_MARKER})")
     return directory
 
 
@@ -284,10 +299,11 @@ def read_manifest(directory: Path, revision: str, expected: str) -> dict:
 
 
 def stage(root: Path, revision: str, expected: str, destination: Path) -> None:
-    source = release_directory(root, revision)
+    source = available_release(root, revision)
     files = read_manifest(source, revision, expected)["files"]
     # Copy into the Pod's private emptyDir. The verifier and uploader never use
-    # mutable PVC paths after this point, including the signature bundle.
+    # mutable PVC artifact paths after this point, including the signature bundle.
+    # Withdrawal status is deliberately re-read from the PVC before upload.
     if any(destination.iterdir()):
         raise ValueError("staging directory must be empty")
     for name in (*files, "release.json", "release.sigstore.json"):
@@ -328,9 +344,10 @@ def verify_signature(directory: Path, public_key: Path) -> None:
         raise ValueError("firmware signature mismatch") from exc
 
 
-def finish(directory: Path, revision: str, expected: str, public_key: Path, flash: bool) -> None:
+def finish(directory: Path, revision: str, expected: str, public_key: Path, flash: bool, root: Path) -> None:
     manifest = read_manifest(directory, revision, expected)
     verify_signature(directory, public_key)
+    available_release(root, revision)
     if flash:
         # cosign verification is a preceding mandatory initContainer. Device
         # transport is imported only after private-copy byte validation.
@@ -369,7 +386,16 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "action",
-        choices=("secrets-yaml", "check-credentials", "credential-parity", "manifest", "stage", "verify", "flash"),
+        choices=(
+            "secrets-yaml",
+            "check-credentials",
+            "credential-parity",
+            "manifest",
+            "stage",
+            "verify",
+            "flash",
+            "check-release",
+        ),
     )
     parser.add_argument("--root", type=Path, default=Path("/artifacts"))
     parser.add_argument("--staged", type=Path, default=Path("/verified"))
@@ -409,8 +435,11 @@ def main() -> int:
             )
         elif args.action == "stage":
             stage(args.root, args.revision, args.expected, args.staged)
+        elif args.action == "check-release":
+            available_release(args.root, args.revision)
+            print(json.dumps({"source_revision": args.revision, "withdrawn": False, "device_contact": False}))
         else:
-            finish(args.staged, args.revision, args.expected, args.public_key, args.action == "flash")
+            finish(args.staged, args.revision, args.expected, args.public_key, args.action == "flash", args.root)
     except (ValueError, OSError, KeyError, TypeError, RuntimeError) as exc:
         print(f"firmware release refused: {exc}", file=sys.stderr)
         return 64
