@@ -26,6 +26,7 @@ from esp32_push import (
     preserved_terminal_status,
     push_to_esp32_detailed,
 )
+from task_health import note_failure
 
 # The readback comparators moved to verdify_schemas (VD-29). Callers still load
 # both names from tasks.dispatcher, and ingestor.py takes readback_abs_tolerance
@@ -449,6 +450,7 @@ async def _fetch_desired_state(conn: asyncpg.Connection) -> dict[str, object]:
             GREENHOUSE_ID,
         )
     except (asyncpg.UndefinedTableError, asyncpg.InsufficientPrivilegeError) as error:
+        note_failure()
         _log_desired_skip_once("*", f"v_desired_state_current unreadable ({type(error).__name__})", warning=True)
         return {}
     return {str(row["param"]): row for row in rows or []}

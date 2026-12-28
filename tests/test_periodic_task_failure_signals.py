@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ingestor"))
 
 import shared
 from task_health import TaskRun, current_run
-from tasks import alerts, forecast, ha, heartbeat, hydro, irrigation
+from tasks import alerts, dispatcher, forecast, ha, heartbeat, hydro, irrigation
 from tasks.coverage_alerts import LAW_STATE_SQL, REBOOT_SQL
 from test_live_path_alerts import NOW, TEMP_SQL, Conn, monitor_pass
 
@@ -61,6 +61,36 @@ def test_failed_daily_review_still_checks_mcp(monkeypatch, run_status):
 
     assert run_status.failed
     probe.assert_awaited_once_with(pool)
+
+
+def test_mcp_alert_persistence_failure_marks_pass(monkeypatch, run_status):
+    monkeypatch.setattr(heartbeat, "_mcp_alert_maybe_open", True)
+    monkeypatch.setattr(heartbeat.urllib.request, "urlopen", Mock(return_value=object()))
+    monkeypatch.setattr(heartbeat, "_resolve_mcp_unreachable_alert", AsyncMock(side_effect=OSError("unavailable")))
+    asyncio.run(heartbeat._mcp_health_check(pool_for(object())))
+    assert run_status.failed
+    assert heartbeat._mcp_alert_maybe_open
+
+
+def test_ha_alert_persistence_failure_preserves_readings(monkeypatch, run_status):
+    monkeypatch.setattr(ha, "_ha_alert_maybe_open", True)
+    monkeypatch.setattr(ha, "_ha_refused", None)
+    monkeypatch.setattr(ha, "_load_token", lambda *_: "test-value")
+    states = {"sensor.test": {"state": "on"}}
+    monkeypatch.setattr(ha, "_fetch_ha_batch", lambda *_: states)
+    monkeypatch.setattr(ha, "_resolve_ha_refused_alert", AsyncMock(side_effect=OSError("unavailable")))
+    assert asyncio.run(ha._read_home_assistant(pool_for(object()), [])) == states
+    assert run_status.failed
+    assert ha._ha_alert_maybe_open
+
+
+@pytest.mark.parametrize(
+    "error", [dispatcher.asyncpg.UndefinedTableError, dispatcher.asyncpg.InsufficientPrivilegeError]
+)
+def test_unreadable_desired_state_marks_failure_without_changing_fallback(run_status, error):
+    conn = SimpleNamespace(fetch=AsyncMock(side_effect=error("unavailable")))
+    assert asyncio.run(dispatcher._fetch_desired_state(conn)) == {}
+    assert run_status.failed
 
 
 @pytest.mark.parametrize("shadow", [False, True])

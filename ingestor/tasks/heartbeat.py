@@ -803,4 +803,5 @@ async def _mcp_health_check(pool: asyncpg.Pool) -> None:
                 await _open_mcp_unreachable_alert(conn, mcp_url, _mcp_unreachable_streak)
             _mcp_alert_maybe_open = True
     except Exception as e:
+        note_failure()
         log.warning("mcp_unreachable alert_log write failed: %s", e)

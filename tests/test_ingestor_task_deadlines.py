@@ -70,7 +70,10 @@ async def silent_postgres():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("name", INGESTOR_TASKS)
-async def test_silent_connection_and_cancel_end_every_task(name, monkeypatch, caplog):
+@pytest.mark.parametrize("task_budget,command_budget", [(0.02, 0.05), (60, 0.02)])
+async def test_silent_connection_and_cancel_end_every_task(
+    name, monkeypatch, caplog, own_time, task_budget, command_budget
+):
     monkeypatch.setattr(shared, "task_last_success", {name: 123.0})
     monkeypatch.setattr(shared, "setpoint_dispatch_lock", asyncio.Lock())
     async with silent_postgres() as (port, cancelled):
@@ -82,7 +85,7 @@ async def test_silent_connection_and_cancel_end_every_task(name, monkeypatch, ca
             ssl=False,
             min_size=1,
             max_size=1,
-            **{**database.POOL_OPTIONS, "command_timeout": 0.05},
+            **{**database.POOL_OPTIONS, "command_timeout": command_budget},
         )
         try:
 
@@ -92,13 +95,15 @@ async def test_silent_connection_and_cancel_end_every_task(name, monkeypatch, ca
                     assert sock.getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE) == 1
                     await conn.execute("SELECT 1")
 
-            await asyncio.wait_for(ingestor._run_periodic_task(pool, name, stuck, 0.02), timeout=0.5)
+            started = own_time()
+            await asyncio.wait_for(ingestor._run_periodic_task(pool, name, stuck, task_budget), timeout=60)
+            assert own_time() - started < 0.5
             assert cancelled.is_set()
             assert f"Task {name} timed out" in caplog.text
             assert shared.task_last_success[name] == 123.0
             # A fresh checkout proves the dead socket was discarded and its
             # holder returned. Merely counting idle live sockets misses this.
-            conn = await pool.acquire(timeout=0.2)
+            conn = await pool.acquire(timeout=60)
             assert not conn.is_closed()
             conn.terminate()
             await pool.release(conn)

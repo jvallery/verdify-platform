@@ -115,6 +115,8 @@ fi
 if in_part pure-logic; then
   step "pure-logic / contract tests"
   PURE_LOGIC_TESTS=(
+    tests/test_ingestor_task_deadlines.py
+    tests/test_periodic_task_failure_signals.py
     tests/test_setpoint_listener_reconnect.py
     tests/test_portable_stateful_placement.py
     tests/test_schema_contract.py

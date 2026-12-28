@@ -264,6 +264,7 @@ async def _read_home_assistant(pool: asyncpg.Pool, entity_ids: list[str]) -> dic
             async with pool.acquire() as conn:
                 await _open_ha_refused_alert(conn, refusal.status_code)
         except Exception as exc:  # noqa: BLE001 - the occupancy latch below must still expire
+            note_failure()
             log.error("home_assistant_refused alert_log write failed: %s", exc)
         return {}
     if not states:
@@ -276,6 +277,7 @@ async def _read_home_assistant(pool: asyncpg.Pool, entity_ids: list[str]) -> dic
                     await _resolve_ha_refused_alert(conn)
                 _ha_alert_maybe_open = False
             except Exception as exc:  # noqa: BLE001 - tried again with the next good round
+                note_failure()
                 log.error("home_assistant_refused alert_log close failed: %s", exc)
     return states
 
