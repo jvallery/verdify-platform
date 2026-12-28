@@ -12655,7 +12655,7 @@ CREATE VIEW public.v_disease_risk AS
                     ELSE 0
                 END AS condensation
            FROM public.climate
-          WHERE (((climate.ts >= (now() - '24:00:00'::interval)) AND (climate.ts <= now())) AND (climate.rh_avg IS NOT NULL) AND (climate.temp_avg IS NOT NULL))
+          WHERE ((climate.ts >= (now() - '24:00:00'::interval)) AND (climate.ts <= now()) AND (climate.rh_avg IS NOT NULL) AND (climate.temp_avg IS NOT NULL))
         )
  SELECT date_trunc('hour'::text, ts) AS hour,
     round((avg(botrytis) * (100)::numeric), 1) AS botrytis_risk_pct,
