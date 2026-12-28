@@ -289,8 +289,8 @@ def test_the_daily_water_count_goes_on_with_a_dead_meter(tmp_path):
         + '  for (int i = 0; i < 6000; ++i) pass(1000);\n  printf("%f", gallons);\n}\n',
     )
     for name in relays:
-        assert float(run(name, 0)[0]) == pytest.approx(100, abs=0.1), name
-        assert float(run(name, "nan")[0]) == pytest.approx(100, abs=0.1), name
+        assert float(run(name, 0)[0]) == pytest.approx(160, abs=0.1), name
+        assert float(run(name, "nan")[0]) == pytest.approx(160, abs=0.1), name
         assert float(run(name, 0.5)[0]) == pytest.approx(50, abs=0.1), name  # a meter that reads is believed
-    assert float(run("fog", 0)[0]) == pytest.approx(26, abs=0.1)
+    assert float(run("fog", 0)[0]) == pytest.approx(87, abs=0.1)
     assert json.loads(run("none", 0)[0]) == 0

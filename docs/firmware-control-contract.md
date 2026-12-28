@@ -150,17 +150,18 @@ The irrigation engine (`firmware/lib/irrigation_program.h`) is unchanged by the 
   dropped, unless the law asks for cooling (`climate_law::drying_wet_hold()`), and no drip yields to a dropped request.
   A fogger press, a fog run-once and the engine's scheduled mist run on.
 - **Water.** SAF-4 and the soft budget count the site meter whenever a mister relay or the fogger is on, whatever
-  opened it. When 10 gallons at the nominal flow (1 gal/min for a mister, 0.26 for the fogger) have passed and the
-  meter showed none, it counts as dead: the nominal water counts instead, those 10 gallons too, until the meter shows
-  flow (`irr_flow_to_count()`). The nominal flow never lowers a count. The soft budget holds the law's fog and the
+  opened it. When 25 gallons at the nominal flow (the measured 1.6 gal/min for a mister, 0.87 for the fogger) should
+  have passed and the meter showed none, it counts as dead: the nominal water counts instead, those 25 gallons too,
+  until the meter shows flow (`irr_flow_to_count()`). A closed supply looks the same and counts too. The nominal flow
+  never lowers a count. The soft budget holds the law's fog and the
   misters except in a VPD emergency (2.5 kPa, compiled).
 - **Leak.** `leak_detected` raises the leak alert and nothing else.
 - **Mister watchdog (D-IRP-19).** A wet relay on without its engine grant, or a mister on past its commanded pulse
   plus 30 s (300 s when no length is known), is forced off. Per zone per local day a VPD member backs off 10 minutes,
   then 30, and latches on its third fault; a schedule-only zone, L08 or L10 latches on its first. A latch holds until
   local midnight or `clear_fault`; `irr_state` publishes each end time.
-- **Long pause.** 100 F or a VPD emergency pauses a clean drip. A pause of 60 minutes ends the run `short`, so the
-  next one gets the water (`kDripPauseMaxMs`). A restart begins the hour again.
+- **Long pause.** 100 F or a VPD emergency pauses a clean drip. Pauses of 60 minutes in all end the run `short`, so
+  the next one gets the water (`kDripPauseMaxMs`). A restart begins the hour again.
 - **Stop.** It writes OFF to every wet relay of its scope inside the call, also to one that already reads OFF, because a
   lost OFF reads the same.
 - **Fertilizer exclusion.** The master L03 opens only after all clean lines and fog are commanded OFF and both

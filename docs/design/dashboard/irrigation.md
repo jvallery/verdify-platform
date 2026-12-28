@@ -284,7 +284,7 @@ and centi-gallons), so they are never NaN, and SAF-4 still trips after a power c
 - **Drips.** One drip relay runs at a time (`drip_manifold`), first come first served by planned
   start, and drips never overlap mist or fog, as today. After 15 continuous drip minutes with climate
   demand waiting, the drip pauses for one VPD pulse (or up to 120 s of fog) and then resumes. SAFETY_COOL
-  fog and a VPD emergency pause a clean drip at once; it resumes its remainder afterwards, or ends `short` after a pause of 60 min.
+  fog and a VPD emergency pause a clean drip at once; it resumes its remainder afterwards, or ends `short` after pauses of 60 min in all.
 - **Fertilizer runs.** Prewet on the clean partner, then L03 with the fertilizer relay for `on_s` ×
   `count`, then the flush on the clean partner. A fertilizer run is never paused and never resumed: a
   stop, SAFETY_COOL or a reboot ends it, and the flush follows; disabling the line ends it with no flush

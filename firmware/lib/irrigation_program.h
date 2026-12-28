@@ -964,7 +964,7 @@ struct IrrRun {
   uint32_t deadline_ms;
   // Clean-drip pauses: SAFETY_COOL or a VPD emergency (paused), or the climate yield.
   bool paused;
-  uint32_t paused_ms;  // paused time since the drip last ran
+  uint32_t paused_ms;  // paused time in all, however often the drip ran in between
   bool yielding;
   uint32_t yield_accum_ms;
   uint32_t yield_start_ms;
@@ -1279,7 +1279,6 @@ inline void account_open(IrrRun& r, uint32_t now_ms) {
 
 inline void open_continuous(IrrEngine& e, IrrRun& r, uint32_t now_ms) {
   r.open = true;
-  r.paused_ms = 0;
   r.open_since_ms = now_ms;
   const uint32_t ep = epoch_now(e, now_ms);
   if (r.start_epoch == 0) r.start_epoch = ep;
@@ -1913,7 +1912,7 @@ inline void advance_run(IrrEngine& e, uint32_t now_ms, uint32_t dt_ms) {
       if (r.remaining_ms == 0) {
         end_clean_run(e, now_ms, IrrOutcome::kOk, IrrReason::kNone);
       } else if (r.paused_ms >= kDripPauseMaxMs) {
-        // The climate held the water for an hour: free the one run slot for what is due next.
+        // The climate held the water for an hour in all: free the one run slot for what is due next.
         end_clean_run(e, now_ms, IrrOutcome::kShort, IrrReason::kMan);
       }
       return;
@@ -3038,10 +3037,13 @@ inline uint32_t irr_water_centigal(float gpm, uint32_t dt_ms, float& carry) {
 // flow, whoever uses the water; at kDeadMeterGal without any flow the meter counts as dead, and
 // the nominal water is counted instead, the part before that too, until it shows flow again.
 // This only ever adds water: what the meter reads is always counted in full.
-constexpr float kNominalMisterGpm = 1.0f;  // one mister zone (greenhouse_types.h, MistStage)
-constexpr float kNominalFogGpm = 0.26f;    // the fogger (greenhouse_types.h, MistStage)
-// More than a sound meter ever leaves unseen, so a slow stretch does not count as a dead meter.
-constexpr float kDeadMeterGal = 10.0f;
+// The flows are the measured ones (docs/planner/greenhouse-reference.md): lower ones would let
+// the ceiling come late.
+constexpr float kNominalMisterGpm = 1.6f;  // the center mist; the wall zones were never measured
+constexpr float kNominalFogGpm = 0.87f;    // the fogger
+// More than a sound meter ever leaves unseen, also with the fogger turned down to its 4 gal/h (a
+// pulse every 13 of these gallons), so a slow stretch does not count as a dead meter.
+constexpr float kDeadMeterGal = 25.0f;
 
 struct IrrMeterWatch {
   float unseen_gal = 0.0f;  // nominal water since the meter last showed flow

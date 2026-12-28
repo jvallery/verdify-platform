@@ -151,7 +151,9 @@ udp:
               }
               static StationLock station_lock{};
               if (!station_accept(station_lock, root["serial_number"].as<const char*>(), millis())) {
-                ESP_LOGI("tempest", "obs_st: not from the station in use, message ignored");
+                static bool other_station_logged = false;
+                if (!other_station_logged) ESP_LOGW("tempest", "obs_st: not from the station in use, ignored (logged once)");
+                other_station_logged = true;
                 return false;
               }
 
