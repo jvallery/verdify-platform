@@ -145,7 +145,7 @@ function nowBody(world) {
   // Dashboard v2: the law while it is fresh, today's review and the outdoor source (law.mjs).
   const { law, review, outdoorSource } = nowAdditions(world);
   return {
-    server_time: iso(world.now), indoor: world.indoor, outdoor: { ...world.outdoor, source: outdoorSource }, band: world.band,
+    server_time: iso(Math.max(world.now, world.receiptReportAt ?? world.now)), indoor: world.indoor, outdoor: { ...world.outdoor, source: outdoorSource }, band: world.band,
     alerts: { open: open.length, critical: count("critical"), warning: count("warning"), info: count("info") }, running, overrides: world.overrides,
     leak: world.leak, freshness: world.freshness, writer: world.writer, controller: world.controller, snapshot: world.snapshot ?? null, hydroponics: world.hydroponics ?? null,
     law, review,
@@ -1191,8 +1191,8 @@ function receivedCommand(next, sent) {
   if (received) {
     // Browser fixtures pin their server clock. Model a subsequent report explicitly,
     // rather than making receipt and observation simultaneous under that clock.
-    next.now = Math.max(next.now, Date.parse(sent.created_at) + 1);
-    next.freshness.climate = { ...next.freshness.climate, observed_at: iso(next.now), age_s: 0 };
+    next.receiptReportAt = Math.max(next.now, Date.parse(sent.created_at) + 1);
+    next.freshness.climate = { ...next.freshness.climate, observed_at: iso(next.receiptReportAt), age_s: 0 };
   }
 }
 const durationMs = (kind, args) => (manifold(kind) === "mister" ? (args.on_s * args.count + args.gap_s * (args.count - 1)) * 1000 : args.minutes * MINUTE);

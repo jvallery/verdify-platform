@@ -8,7 +8,7 @@
 import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import {
-  CAN_STILL_START, DESKTOP, PHONE, STOPPED, STOP_UNKNOWN, WEBKIT, expect, expectNoHorizontalScroll, fixtureRequests, fixtureWrites, load, test, toastLines,
+  CAN_STILL_START, DESKTOP, NOW, PHONE, STOPPED, STOP_UNKNOWN, WEBKIT, expect, expectNoHorizontalScroll, fixtureRequests, fixtureWrites, load, test, toastLines,
   untilPolled, useScreensClock, writeControls,
 } from "./support";
 
@@ -202,6 +202,11 @@ for (const [fixtures, result] of [
     await expect(stop).toBeEnabled();
     await stop.click();
     await expect(page.locator("dialog[open]")).toHaveCount(0);
+    if (result === null) {
+      await expect(stop).toBeEnabled();
+      // Timers advance in untilPolled, but useScreensClock deliberately fixes Date.now.
+      await page.clock.setFixedTime(new Date(Date.parse(NOW) + 20_000));
+    }
     await untilPolled(page, () => expect(toastLines(page, result === null ? "alert" : "status")).toHaveText(result === null ? STOP_UNKNOWN : [STOPPED, result], { timeout: 500 }));
     expect((await fixtureWrites(request)).map((write) => [write.operationId, write.body])).toEqual([["API-IRR-07", {}]]);
   });

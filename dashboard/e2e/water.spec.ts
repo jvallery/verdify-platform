@@ -5,7 +5,7 @@
 // and dark. Schedules is water-schedules.spec.ts; that a viewer sees no Stop is roles.spec.ts, and
 // a row's Run… and Stop in a visit are caretaker-visit.spec.ts.
 import type { Page } from "@playwright/test";
-import { CAN_STILL_START, DESKTOP, NONE_OPEN, PHONE, SMALL_PHONE, STOPPED, STOP_UNKNOWN, axe, expect, expectAboveTheFold, expectNoHorizontalScroll, fixtureWrites, load, test, toastLines, untilPolled, useScreensClock } from "./support";
+import { CAN_STILL_START, DESKTOP, NONE_OPEN, NOW, PHONE, SMALL_PHONE, STOPPED, STOP_UNKNOWN, axe, expect, expectAboveTheFold, expectNoHorizontalScroll, fixtureWrites, load, test, toastLines, untilPolled, useScreensClock } from "./support";
 
 const VIEWS = ["/water", "/water/schedules", "/water/history", "/water/soil"];
 const row = (page: Page, id: string) => page.locator(`article[data-line="${id}"]`);
@@ -216,6 +216,10 @@ for (const fixture of ["writes-off", "before-engine"]) {
     await load(page, "/water");
     await expect(stopAll(page)).toBeEnabled();
     await stopAll(page).click();
+    if (fixture === "before-engine") {
+      await expect(stopAll(page)).toBeEnabled();
+      await page.clock.setFixedTime(new Date(Date.parse(NOW) + 20_000));
+    }
     await untilPolled(page, () => expect(toastLines(page, fixture === "before-engine" ? "alert" : "status")).toHaveText(fixture === "before-engine" ? STOP_UNKNOWN : [NONE_OPEN, CAN_STILL_START], { timeout: 500 }));
     expect((await fixtureWrites(request)).map((write) => write.operationId)).toEqual(["API-IRR-07"]);
   });
