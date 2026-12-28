@@ -16,15 +16,29 @@ from unittest.mock import patch
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ingestor"))
+import shelly_energy
 import shelly_modbus as energy
 
 NOW = datetime(2026, 10, 20, 20, 0, tzinfo=UTC)
-MAC = struct.unpack("<6H", b"001122334455")
+METER = "ab" * 6
+PREFIX = f"sensor.shellyproem50_{METER}_energy_meter"
+MAC = struct.unpack("<6H", METER.encode())
 
 
 @pytest.fixture(autouse=True)
 def fabricated_identity(monkeypatch):
-    monkeypatch.setattr(energy, "EXPECTED_MAC", "001122334455")
+    monkeypatch.setenv("VERDIFY_SHELLY_MAC", METER.upper())
+    monkeypatch.setenv("VERDIFY_SHELLY_ENTITY_PREFIX", PREFIX)
+    mac, prefix = shelly_energy.meter_identity()
+    monkeypatch.setattr(energy, "EXPECTED_MAC", mac)
+    monkeypatch.setattr(energy, "POWER_ENTITIES", tuple(f"{prefix}_{i}_power" for i in (0, 1)))
+
+
+@pytest.mark.parametrize("mac,prefix", [("", PREFIX), ("invalid", PREFIX), (METER, ""), (METER, PREFIX + "_other")])
+def test_incomplete_or_mismatched_configuration_cannot_qualify(monkeypatch, mac, prefix):
+    monkeypatch.setenv("VERDIFY_SHELLY_MAC", mac)
+    monkeypatch.setenv("VERDIFY_SHELLY_ENTITY_PREFIX", prefix)
+    assert shelly_energy.meter_identity() == (None, None)
 
 
 def block(a=0, b=-123.5, at=NOW):
@@ -42,6 +56,7 @@ def test_authentic_zero_advances_signed_values_and_revision_stays_separate():
     first = energy.build_sample(MAC, block(), NOW)
     later = NOW + timedelta(seconds=300)
     second = energy.build_sample(MAC, block(at=later), later, (first.ch0_source_ts, first.ch1_source_ts))
+    assert (first.ch0_entity_id, first.ch1_entity_id) == (f"{PREFIX}_0_power", f"{PREFIX}_1_power")
     assert first.ch0_power_w == second.ch0_power_w == 0
     assert first.watts_total == second.watts_total == -123.5
     assert second.ch0_source_ts > first.ch0_source_ts

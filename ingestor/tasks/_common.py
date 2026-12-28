@@ -42,6 +42,7 @@ from entity_map import FEEDBACK_VALUE_RANGES, normalize_feedback_value
 from esp32_push import push_to_esp32
 from occupancy import expire_occupancy_latch, sync_occupancy_state
 from pydantic import ValidationError
+from shelly_energy import ENTITY_PREFIX as _SHELLY_PREFIX
 
 from verdify_schemas import (
     AlertEnvelope,
@@ -55,6 +56,7 @@ from verdify_schemas import (
 )
 from verdify_schemas.alerts import flow_stopped_at
 from verdify_schemas.setting_values import SECOND_READBACK_ABS_TOLERANCE_PARAMS
+from verdify_schemas.solar import GREENHOUSE_LAT_DEG, GREENHOUSE_LON_DEG
 from verdify_schemas.tunable_registry import (
     CROP_BAND_REG,
     LEGACY_SHARED_LIGHTING_REG,
@@ -357,17 +359,20 @@ _leak_state = False  # in-memory mirror of equipment_state.leak_detected
 # ═════════════════════════════════════════════════════════════════
 # 3. SHELLY ENERGY SYNC (every 300s)
 # ═════════════════════════════════════════════════════════════════
-_SHELLY_PREFIX = "sensor.shellyproem50_ac15186daafc_energy_meter"
 
 
-_SHELLY_ENTITIES = {
-    f"{_SHELLY_PREFIX}_0_power": ("ch0_power_w", None),
-    f"{_SHELLY_PREFIX}_0_total_active_energy": ("ch0_energy_kwh", None),
-    f"{_SHELLY_PREFIX}_0_current": ("ch0_current_a", None),
-    f"{_SHELLY_PREFIX}_0_apparent_power": ("ch0_apparent_va", None),
-    f"{_SHELLY_PREFIX}_1_power": ("ch1_power_w", lambda v: abs(v)),
-    f"{_SHELLY_PREFIX}_1_apparent_power": ("ch1_apparent_va", None),
-}
+_SHELLY_ENTITIES = (
+    {
+        f"{_SHELLY_PREFIX}_0_power": ("ch0_power_w", None),
+        f"{_SHELLY_PREFIX}_0_total_active_energy": ("ch0_energy_kwh", None),
+        f"{_SHELLY_PREFIX}_0_current": ("ch0_current_a", None),
+        f"{_SHELLY_PREFIX}_0_apparent_power": ("ch0_apparent_va", None),
+        f"{_SHELLY_PREFIX}_1_power": ("ch1_power_w", lambda v: abs(v)),
+        f"{_SHELLY_PREFIX}_1_apparent_power": ("ch1_apparent_va", None),
+    }
+    if _SHELLY_PREFIX
+    else {}
+)
 
 
 # ═════════════════════════════════════════════════════════════════
@@ -624,7 +629,7 @@ _DENVER = ZoneInfo("America/Denver")
 
 _FORECAST_URL = (
     os.environ.get("VERDIFY_FORECAST_BASE_URL", "https://api.open-meteo.com").rstrip("/") + "/v1/forecast"
-    "?latitude=40.1672&longitude=-105.1019"
+    f"?latitude={GREENHOUSE_LAT_DEG}&longitude={GREENHOUSE_LON_DEG}"
     "&hourly=temperature_2m,relative_humidity_2m,dew_point_2m,"
     "apparent_temperature,precipitation_probability,precipitation,"
     "rain,snowfall,weather_code,"

@@ -941,9 +941,10 @@ class TestEvidenceContractSources:
             "fn_house_vpd_control_band(now())",
             "is_deploy_gate_eligible",
             "fn_realized_solar_night_dryout",
-            "conservative_change_observation",
         ):
             assert token in schema
+        # Migration 341 retired the replay view introduced by 192.
+        assert "v_replay_outdoor_freshness" not in schema
 
 
 class TestResourceAccountingContractSources:

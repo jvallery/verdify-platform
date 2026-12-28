@@ -13,12 +13,17 @@ from pydantic import ValidationError
 from verdify_schemas.external import HAEntityState
 from verdify_schemas.telemetry import EnergySample
 
+if __package__:
+    from .config import meter_identity
+else:
+    from config import meter_identity
+
 REVISION = "ha_shelly_power_v1"
 MAX_AGE_SECONDS = 300
-POWER_ENTITIES = (
-    "sensor.shellyproem50_ac15186daafc_energy_meter_0_power",
-    "sensor.shellyproem50_ac15186daafc_energy_meter_1_power",
-)
+
+
+EXPECTED_MAC, ENTITY_PREFIX = meter_identity()
+POWER_ENTITIES = tuple(f"{ENTITY_PREFIX}_{channel}_power" if ENTITY_PREFIX else None for channel in (0, 1))
 WRITE_FIELDS = (
     "ts",
     "watts_total",
@@ -55,7 +60,7 @@ async def store_sample(conn, observed_at: datetime, sample: dict) -> None:
 
 
 def channel(raw, entity_id: str, observed_at: datetime):
-    if raw is None:
+    if not entity_id or raw is None:
         return None, None, "missing"
     try:
         state = HAEntityState.model_validate(raw)

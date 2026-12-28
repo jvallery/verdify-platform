@@ -21,8 +21,8 @@
 #include <algorithm>
 
 // ── Greenhouse site constants (Longmont, CO) ───────────────────────────
-static constexpr float GH_LATITUDE_DEG  = 40.167f;
-static constexpr float GH_LONGITUDE_DEG = -105.102f;  // east-positive
+static constexpr float GH_LATITUDE_DEG  = 40.22f;
+static constexpr float GH_LONGITUDE_DEG = -105.08f;  // east-positive
 
 struct SolarTimes {
     int sunrise_min;     // minutes from local midnight
