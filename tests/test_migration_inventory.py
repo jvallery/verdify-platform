@@ -409,3 +409,22 @@ def test_each_new_migration_has_its_recorded_qualification():
     for before, name in itertools.pairwise(names):
         if int(name[:3]) > LAST_WITHOUT_RECORD and name not in RESEALED_AFTER_RESTORE:
             recorded_qualification(name, before)
+
+
+@pytest.mark.parametrize(
+    ("diagnostic", "expected"),
+    [
+        (" FAILED (psql exit 3) — no stamp", "psql exit 3, SQLSTATE 23505"),
+        (": safety classifier failed", "runner exit 1, SQLSTATE 23505"),
+    ],
+)
+def test_post_249_failure_reports_only_inventory_file_and_codes(tmp_path, monkeypatch, capsys, diagnostic, expected):
+    name = "400-example.sql"
+    (tmp_path / name).touch()
+    stderr = f"ERROR:  23505: private row data\n[apply-migrations] FATAL: {name}{diagnostic}\n"
+    answer = SimpleNamespace(returncode=1, stdout="private output", stderr=stderr)
+    monkeypatch.setattr(delivery.subprocess, "run", lambda *args, **kwargs: answer)
+    with pytest.raises(delivery.DeliveryError) as exc:
+        delivery.run_post_249(tmp_path, {name: "0" * 64}, {}, plan=False)
+    assert str(exc.value) == f"ledgered post-249 runner failed ({name}, {expected})"
+    assert capsys.readouterr() == ("", "")

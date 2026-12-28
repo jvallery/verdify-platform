@@ -171,7 +171,8 @@ def test_data_loss_checks_ignore_comments_privileges_and_scratch_tables():
     TRUNCATE scratch;
     DO $$ BEGIN EXECUTE 'TRUNCATE public.samples'; END $$;
     """
-    assert cda.dropped_objects(sql) == [("table", "samples")]
+    assert cda.dropped_objects(sql) == []
+    assert cda.dropped_objects(sql, include_data_loss=True) == [("table", "samples")]
 
 
 def test_conditional_create_does_not_prove_table_is_new():
@@ -180,4 +181,5 @@ def test_conditional_create_does_not_prove_table_is_new():
     ALTER TABLE entries DROP COLUMN id;
     TRUNCATE entries;
     """
-    assert cda.dropped_objects(sql) == [("column", "entries.id"), ("table", "entries")]
+    assert cda.dropped_objects(sql) == []
+    assert cda.dropped_objects(sql, include_data_loss=True) == [("column", "entries.id"), ("table", "entries")]

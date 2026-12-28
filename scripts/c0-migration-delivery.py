@@ -1640,7 +1640,18 @@ def run_post_249(directory, later, environment, *, plan):
             for line in result.stderr.splitlines():
                 if line.startswith("first-command guard refused: "):
                     print(line, file=sys.stderr)
-        require(result.returncode == 0, "ledgered post-249 runner failed")
+            # Only report a known inventory name and bounded codes, never the SQL or row data.
+            detail = f"runner exit {result.returncode}"
+            for line in reversed(result.stderr.splitlines()):
+                failure = re.match(r"\[apply-migrations\] FATAL: ([\w.-]+\.sql)(?::| FAILED \(psql exit (\d+)\))", line)
+                if failure and failure[1] in later:
+                    code = f"psql exit {failure[2]}" if failure[2] else detail
+                    detail = f"{failure[1]}, {code}"
+                    break
+            state = re.search(r"(?:ERROR|FATAL):\s+([A-Z0-9]{5}):", result.stderr)
+            if state:
+                detail += f", SQLSTATE {state[1]}"
+            raise DeliveryError(f"ledgered post-249 runner failed ({detail})")
 
 
 def deliver_resource_successor(directory, files, rows, contract, environment, *, plan):

@@ -143,7 +143,7 @@ def normalize(name: str) -> str:
     return name.removeprefix("public.")
 
 
-def dropped_objects(sql: str) -> list[tuple[str, str]]:
+def dropped_objects(sql: str, *, include_data_loss: bool = False) -> list[tuple[str, str]]:
     """The (kind, name) pairs a migration drops for good."""
     text = strip_comments(sql)
     created: dict[tuple[str, str], list[int]] = {}
@@ -161,6 +161,10 @@ def dropped_objects(sql: str) -> list[tuple[str, str]]:
             if kind in REDEFINABLE and positions:
                 continue  # redefined in the same file
             dropped.append(key)
+    # Schema consumers need only retired objects. Truncation leaves the
+    # table in place and a column is not a standalone schema object.
+    if not include_data_loss:
+        return dropped
     for match in ALTER_TABLE.finditer(text):
         table = normalize(match.group(1))
         if any(pos < match.start() for pos in created.get(("table", table), [])):
@@ -209,7 +213,7 @@ def check(migrations: Path, record: Path, first: int = FIRST_CHECKED) -> list[st
         if not match or int(match.group(1)) < first:
             continue
         number = int(match.group(1))
-        dropped = dropped_objects(path.read_text())
+        dropped = dropped_objects(path.read_text(), include_data_loss=True)
         if number < FIRST_COLUMN_CHECKED:
             dropped = [key for key in dropped if key[0] != "column"]
         if not dropped:
