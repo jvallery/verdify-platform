@@ -1823,6 +1823,46 @@ static void drip_pauses_for_survival_fog_and_emergency() {
   CHECK(event_is(s.find_event(3, kL01), IrrOutcome::kOk, IrrReason::kNone) && !s.drip_with_mist, "ok, no overlap");
 }
 
+// A pause that does not end ends the run after 60 min, so it cannot hold the one run slot.
+static void a_long_pause_ends_a_drip_short() {
+  for (const bool cool : {true, false}) {
+    IrrProgram p = irr_rom_default();
+    add_slot(p, 3, kL01, 420, 600);
+    add_slot(p, 4, kL05, 430, 300);  // due behind it
+    Sim s;
+    s.epoch = at(419, 55);
+    s.boot(true, &p);
+    s.run_for(120);
+    (cool ? s.in.safety_cool : s.in.vpd_emergency) = true;
+    s.run_for(3595);
+    CHECK(s.count_events(3, kL01) == 0 && s.out.state.drip.valid, "59 minutes into the pause the run still waits");
+    s.run_for(10);
+    CHECK(event_is(s.find_event(3, kL01), IrrOutcome::kShort, IrrReason::kMan), "after 60 minutes it ends short");
+    CHECK(s.count_events(3, kL01) == 1, "with one outcome");
+    const uint32_t delivered = s.open_s[kL01];
+    s.in.safety_cool = s.in.vpd_emergency = false;
+    s.run_for(900);
+    CHECK(s.open_s[kL01] == delivered, "an ended run does not start again");
+    CHECK(event_is(s.find_event(4, kL05), IrrOutcome::kOk, IrrReason::kNone), "the run behind it gets the slot");
+  }
+  // The limit is for one pause: a drip that ran in between starts the hour again.
+  IrrProgram p = irr_rom_default();
+  add_slot(p, 3, kL01, 420, 600);
+  Sim s;
+  s.epoch = at(419, 55);
+  s.boot(true, &p);
+  s.run_for(120);
+  for (int i = 0; i < 2; ++i) {
+    s.in.safety_cool = true;
+    s.run_for(3000);
+    s.in.safety_cool = false;
+    s.run_for(60);
+  }
+  s.run_for(900);
+  CHECK(event_is(s.find_event(3, kL01), IrrOutcome::kOk, IrrReason::kNone) && s.open_s[kL01] >= 595,
+        "two pauses of 50 minutes: the run delivers all its water");
+}
+
 static void caps_and_reserve() {
   {
     // Drip cap: a run that hits L01's 60 min ends cap.
@@ -2765,6 +2805,62 @@ static void wiring_water_centigal() {
         "no flow, no water");
   carry = NAN;
   CHECK(irr_water_centigal(6.0f, 1000u, carry) == 10 && carry >= 0.0f && carry < 0.01f, "a bad carry restarts at 0");
+}
+
+// SAF-4 with a dead meter: the nominal flow of the open valves counts, and it never lowers a count.
+static void wiring_dead_flow_meter() {
+  constexpr uint32_t kTick = 1000u;
+  auto minutes = [](IrrMeterWatch& w, float meter, bool mister, bool fog, int min, float& carry) {
+    uint64_t centigal = 0;
+    for (int i = 0; i < min * 60; ++i) {
+      centigal += irr_water_centigal(irr_flow_to_count(w, meter, mister, fog, kTick), kTick, carry);
+    }
+    return double(centigal) / 100.0;
+  };
+  for (const float silent : {0.0f, NAN, -1.0f}) {
+    IrrMeterWatch w;
+    float carry = 0.0f;
+    CHECK(minutes(w, silent, true, false, 9, carry) == 0.0 && !w.dead, "a silent meter is normal for some gallons");
+    CHECK(std::fabs(minutes(w, silent, true, false, 51, carry) - 60.0) < 0.1 && w.dead,
+          "an hour of misting on a dead meter counts 60 gal, the first minutes too");
+    CHECK(std::fabs(minutes(w, silent, false, true, 100, carry) - 26.0) < 0.1, "then fog at its own nominal flow");
+    CHECK(minutes(w, silent, false, false, 60, carry) == 0.0, "closed valves pass no water");
+    CHECK(std::fabs(minutes(w, 2.0f, true, false, 1, carry) - 2.0) < 0.05 && !w.dead, "flow again: the meter counts");
+    CHECK(minutes(w, silent, true, false, 9, carry) == 0.0, "and is trusted again from the start");
+  }
+  {
+    // One pulse a gallon: with a slow fog the meter reads 0 most of the time, and is not dead.
+    IrrMeterWatch w;
+    float carry = 0.0f;
+    double counted = 0.0;
+    for (int i = 0; i < 30; ++i) {
+      counted += minutes(w, 0.0f, false, true, 9, carry);
+      counted += minutes(w, 1.0f, false, true, 1, carry);
+    }
+    CHECK(std::fabs(counted - 30.0) < 0.1, "a sound meter: its gallons and nothing more");
+    // Flow that shows only while the valves are closed proves the meter as well.
+    minutes(w, 0.0f, true, false, 9, carry);
+    CHECK(minutes(w, 1.0f, false, false, 1, carry) == 0.0, "water of others does not count");
+    CHECK(minutes(w, 0.0f, true, false, 9, carry) == 0.0, "but it proves the meter");
+  }
+  // The ceiling comes: SAF-4 at 100 gal stops misting on a dead meter.
+  IrrProgram p = open_program();
+  p.saf4_gal = 100;
+  Sim s;
+  s.epoch = at(300);
+  s.boot(true, &p);
+  s.run_for(10);
+  IrrMeterWatch w;
+  float carry = 0.0f;
+  int minutes_open = 0;
+  while (!detail::saf4_reached(s.eng) && minutes_open < 200) {
+    for (int i = 0; i < 60; ++i) {
+      irr_count_water(s.eng, irr_water_centigal(irr_flow_to_count(w, 0.0f, true, false, kTick), kTick, carry));
+    }
+    ++minutes_open;
+  }
+  CHECK(minutes_open >= 99 && minutes_open <= 101, "SAF-4 comes after about 100 minutes at 1 gpm");
+  CHECK(s.run_now(kL07, 30, 3, 60) == IrrRunResult::kCapReached, "and refuses mist");
 }
 
 // The RH and dew margin the engine reads come from one measured pair (the averages, else the
@@ -4579,6 +4675,7 @@ int main(int argc, char** argv) {
   mist_manifold_alternation();
   drip_yields_to_climate();
   drip_pauses_for_survival_fog_and_emergency();
+  a_long_pause_ends_a_drip_short();
   caps_and_reserve();
   run_now_refusals();
   stop_disables_nothing();
@@ -4594,6 +4691,7 @@ int main(int argc, char** argv) {
   wiring_program_push_staging();
   wiring_commands_and_clock();
   wiring_water_centigal();
+  wiring_dead_flow_meter();
   wiring_air_inputs();
   wiring_state_published_on_transitions_only();
   wiring_run_waiting_for_the_manifold_is_a_wait();

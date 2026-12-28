@@ -51,7 +51,8 @@ values) is compared with its readback; one alert covers a value left unconfirmed
 controller through `set_band_anchor`. The ROM values in `firmware/greenhouse/globals.yaml` are a deliberately drier
 view of `band_defaults.yaml` (enforced in CI) and are used only on a chip whose flash is empty; the dispatcher
 reconciles the store into flash on reconnect. To change the band, edit `crop_band_anchors` through the band editor,
-never the firmware globals.
+never the firmware globals. The service refuses NaN and any value outside the range of its registry row
+(`band_anchor_value_ok()`): the stored value stays, and the host sees that in the readback.
 
 **The drying cost limit.** `dry_cost_limit_kwh_per_kg`, 0 to 1.5 in steps of 0.05, default 0.7. The controller
 clamps the stored value to the range and uses the compiled default when it cannot be read
@@ -149,12 +150,17 @@ The irrigation engine (`firmware/lib/irrigation_program.h`) is unchanged by the 
   dropped, unless the law asks for cooling (`climate_law::drying_wet_hold()`), and no drip yields to a dropped request.
   A fogger press, a fog run-once and the engine's scheduled mist run on.
 - **Water.** SAF-4 and the soft budget count the site meter whenever a mister relay or the fogger is on, whatever
-  opened it. The soft budget holds the law's fog and the misters except in a VPD emergency (2.5 kPa, compiled).
+  opened it. When 10 gallons at the nominal flow (1 gal/min for a mister, 0.26 for the fogger) have passed and the
+  meter showed none, it counts as dead: the nominal water counts instead, those 10 gallons too, until the meter shows
+  flow (`irr_flow_to_count()`). The nominal flow never lowers a count. The soft budget holds the law's fog and the
+  misters except in a VPD emergency (2.5 kPa, compiled).
 - **Leak.** `leak_detected` raises the leak alert and nothing else.
 - **Mister watchdog (D-IRP-19).** A wet relay on without its engine grant, or a mister on past its commanded pulse
   plus 30 s (300 s when no length is known), is forced off. Per zone per local day a VPD member backs off 10 minutes,
   then 30, and latches on its third fault; a schedule-only zone, L08 or L10 latches on its first. A latch holds until
   local midnight or `clear_fault`; `irr_state` publishes each end time.
+- **Long pause.** 100 F or a VPD emergency pauses a clean drip. A pause of 60 minutes ends the run `short`, so the
+  next one gets the water (`kDripPauseMaxMs`). A restart begins the hour again.
 - **Stop.** It writes OFF to every wet relay of its scope inside the call, also to one that already reads OFF, because a
   lost OFF reads the same.
 - **Fertilizer exclusion.** The master L03 opens only after all clean lines and fog are commanded OFF and both
@@ -265,4 +271,5 @@ times a day, at most 6 (calculated; by the roof station 13 times, at most 38).
 | Manual run minutes (1 to 120) | `greenhouse_logic.h` (`manual_override_minutes()`) | The same range as the registry row and the service |
 | Psychrometric constants of the law | `climate_law.yaml` | Compiled with the law |
 | The light the lamps go by (section 9.4): 175 umol/m2/s for 40,000 lux, the average over 30 minutes, the evening limit of 12 | `greenhouse_logic.h` | Named constants, host-tested in `firmware/test/test_greenhouse_logic.cpp` |
+| The weather station's ranges (temperature, humidity, light, wind) | `running_alone.h` (`station_reading_check()`) | Host-tested in `firmware/test/test_running_alone.cpp` |
 | Irrigation engine and lighting numbers | `irrigation_program.h`, lighting settings | Unchanged subsystems |

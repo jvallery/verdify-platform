@@ -18,6 +18,7 @@
 
 #include <cstdint>
 #include <cmath>
+#include <cstring>
 #include <algorithm>
 
 // ── Greenhouse site constants (Longmont, CO) ───────────────────────────
@@ -155,6 +156,30 @@ struct BandAnchors {
     float ss;
     float mid;
 };
+
+// The range of each value that set_band_anchor stores: that of its row in
+// verdify_schemas/tunable_registry.py (tests/test_firmware_inputs_native.py compares them).
+struct AnchorRange {
+    const char* prefix;
+    float lo, hi;
+};
+constexpr AnchorRange ANCHOR_RANGES[] = {
+    {"band_temp_", 40.0f, 100.0f},     // F
+    {"band_vpd_", 0.10f, 3.0f},        // kPa
+    {"zone_vpd_target_", 0.10f, 3.0f}, // kPa
+    {"zone_vpd_width_", 0.02f, 1.0f},  // kPa
+    {"zone_priority_", 1.0f, 4.0f},    // rank
+};
+
+// May `value` be stored under `key`? NaN and infinity never. A key without a range here has only
+// that check: manual_override_minutes() clamps the timeout, and the service refuses unknown keys.
+inline bool band_anchor_value_ok(const char* key, float value) noexcept {
+    if (!std::isfinite(value)) return false;
+    for (const AnchorRange& r : ANCHOR_RANGES) {
+        if (std::strncmp(key, r.prefix, std::strlen(r.prefix)) == 0) return value >= r.lo && value <= r.hi;
+    }
+    return true;
+}
 
 inline float band_value_at_phase(const BandAnchors& a, float phase) noexcept {
     constexpr float PI_F = 3.14159265358979f;

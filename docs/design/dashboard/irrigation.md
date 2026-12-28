@@ -284,7 +284,7 @@ and centi-gallons), so they are never NaN, and SAF-4 still trips after a power c
 - **Drips.** One drip relay runs at a time (`drip_manifold`), first come first served by planned
   start, and drips never overlap mist or fog, as today. After 15 continuous drip minutes with climate
   demand waiting, the drip pauses for one VPD pulse (or up to 120 s of fog) and then resumes. SAFETY_COOL
-  fog and a VPD emergency pause a clean drip at once; it resumes its remainder afterwards.
+  fog and a VPD emergency pause a clean drip at once; it resumes its remainder afterwards, or ends `short` after a pause of 60 min.
 - **Fertilizer runs.** Prewet on the clean partner, then L03 with the fertilizer relay for `on_s` ×
   `count`, then the flush on the clean partner. A fertilizer run is never paused and never resumed: a
   stop, SAFETY_COOL or a reboot ends it, and the flush follows; disabling the line ends it with no flush
@@ -469,7 +469,7 @@ points the design left open, as the implementation settles them:
   (`irr_vpd_grant(zone_line, pulse_ms)`); the vent kill closes only the climate's own VPD pulses, never
   an engine-held relay (D-IRP-09).
 - **Water.** The flow meter counts into SAF-4 and the soft budget whenever any mister relay (L04,
-  L07-L10) or fog reads ON, outside the `mister_blocked` branch. Runtime per zone is the engine's (every
+  L07-L10) or fog reads ON, outside the `mister_blocked` branch. With a dead meter a nominal flow counts. Runtime per zone is the engine's (every
   relay ON).
 - **Survival fog (F9).** `fog_force_off_reason()` in `greenhouse_logic.h` is the one force-off rule for
   the fog gate, the relay and the `fog_block_reason` ladder. Every mode: SENSOR_FAULT (`sensor_fault`),

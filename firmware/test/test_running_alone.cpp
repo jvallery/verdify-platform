@@ -233,6 +233,59 @@ TEST(outdoor_station_first_intake_second_each_with_its_age) {
     PASS();
 }
 
+TEST(one_weather_station_counts_until_it_is_silent) {
+    StationLock lock;
+    ASSERT_FALSE(station_accept(lock, nullptr, 1000u));
+    ASSERT_FALSE(station_accept(lock, "", 1000u));
+    ASSERT_FALSE(station_accept(lock, "a-serial-that-is-far-too-long", 1000u));
+    ASSERT_TRUE(station_accept(lock, "roof", 1000u));
+    ASSERT_FALSE(station_accept(lock, "other", 2000u));
+    ASSERT_TRUE(station_accept(lock, "roof", 61000u));
+    ASSERT_FALSE(station_accept(lock, "other", 661000u));  // silent for 600 s: still the station
+    ASSERT_TRUE(station_accept(lock, "other", 661001u));   // longer: the next one takes its place
+    ASSERT_FALSE(station_accept(lock, "roof", 662000u));
+    StationLock wrap;
+    ASSERT_TRUE(station_accept(wrap, "roof", UINT32_MAX - 1000u));
+    ASSERT_FALSE(station_accept(wrap, "other", 5000u));  // wrap-safe
+    PASS();
+}
+
+TEST(weather_station_values_have_a_range) {
+    const StationReading good = {10.0f, 50.0f, 40000.0f, 3.0f, 500.0f, 0.5f, 2.0f, 4.0f, 180.0f};
+    StationReading r = good;
+    ASSERT_TRUE(station_reading_check(r));
+    ASSERT_EQ(std::memcmp(&r, &good, sizeof r), 0);
+    for (float edge : {0.0f, 100.0f}) {
+        r = good;
+        r.rh_pct = edge;
+        ASSERT_TRUE(station_reading_check(r));
+    }
+    for (float bad : {NAN, INFINITY, -1.0f, 101.0f}) {
+        r = good;
+        r.rh_pct = bad;
+        ASSERT_FALSE(station_reading_check(r));
+    }
+    for (float bad : {NAN, -50.1f, 60.1f}) {
+        r = good;
+        r.temp_c = bad;
+        ASSERT_FALSE(station_reading_check(r));
+    }
+    // Light and wind out of range are no reading; the message still counts.
+    float StationReading::*const others[] = {
+        &StationReading::lux, &StationReading::uv, &StationReading::solar_w_m2, &StationReading::wind_lull_ms,
+        &StationReading::wind_avg_ms, &StationReading::wind_gust_ms, &StationReading::wind_dir_deg};
+    for (auto field : others) {
+        for (float bad : {NAN, -0.1f, 1.0e6f}) {
+            r = good;
+            r.*field = bad;
+            ASSERT_TRUE(station_reading_check(r));
+            ASSERT_TRUE(std::isnan(r.*field));
+            ASSERT_NEAR(r.temp_c, good.temp_c, 0.0f);
+        }
+    }
+    PASS();
+}
+
 TEST(stale_stamps_are_cleared_so_a_wrap_cannot_revive_them) {
     // review-1703 minor 9: a stamp older than the maximum age is zeroed.
     const uint32_t max_ms = OUTDOOR_MAX_AGE_S * 1000u;

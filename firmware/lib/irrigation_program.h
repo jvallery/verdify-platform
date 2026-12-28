@@ -810,6 +810,7 @@ inline size_t irr_format_events(const IrrRtcBlock& b, char* buf, size_t cap) {
 
 constexpr uint32_t kWindowGraceMs = 3600000u;   // a window ends 60 min after its last planned pulse
 constexpr uint32_t kFlushGiveUpMs = 3600000u;   // a flush that cannot run for 60 min is dropped
+constexpr uint32_t kDripPauseMaxMs = 3600000u;  // a clean drip paused for 60 min ends `short`
 constexpr uint32_t kFogYieldMaxMs = 120000u;    // a drip yields at most 120 s of fog
 constexpr uint32_t kYieldIdleMs = 60000u;       // a yield nobody uses ends after 60 s
 constexpr uint32_t kVpdFreshMs = 10000u;        // a waiting VPD request keeps its claim on the turn this long
@@ -963,6 +964,7 @@ struct IrrRun {
   uint32_t deadline_ms;
   // Clean-drip pauses: SAFETY_COOL or a VPD emergency (paused), or the climate yield.
   bool paused;
+  uint32_t paused_ms;  // paused time since the drip last ran
   bool yielding;
   uint32_t yield_accum_ms;
   uint32_t yield_start_ms;
@@ -1277,6 +1279,7 @@ inline void account_open(IrrRun& r, uint32_t now_ms) {
 
 inline void open_continuous(IrrEngine& e, IrrRun& r, uint32_t now_ms) {
   r.open = true;
+  r.paused_ms = 0;
   r.open_since_ms = now_ms;
   const uint32_t ep = epoch_now(e, now_ms);
   if (r.start_epoch == 0) r.start_epoch = ep;
@@ -1816,6 +1819,8 @@ inline bool vpd_waiting(const IrrEngine& e, uint32_t now_ms) {
 // emergency pause it at once and it resumes its remainder; it also yields to climate
 // demand after climate_yield_min continuous minutes, for one VPD pulse or up to 120 s
 // of fog (D-IRP-03). A fertilizer prewet or feed is never paused, so it never comes here.
+// The callers end a run whose pause does not end: a clean drip after kDripPauseMaxMs, a
+// flush after kFlushGiveUpMs.
 inline void advance_drip_like(IrrEngine& e, IrrRun& r, uint32_t now_ms, uint32_t dt_ms) {
   const bool pause_now = e.in.safety_cool || e.in.vpd_emergency;
   if (r.open) {
@@ -1857,6 +1862,7 @@ inline void advance_drip_like(IrrEngine& e, IrrRun& r, uint32_t now_ms, uint32_t
   if (r.paused && !pause_now) r.paused = false;
   if (r.paused || pause_now) {
     r.paused = true;
+    r.paused_ms += dt_ms;
     return;
   }
   if (drip_clear(e)) open_continuous(e, r, now_ms);
@@ -1904,7 +1910,12 @@ inline void advance_run(IrrEngine& e, uint32_t now_ms, uint32_t dt_ms) {
         return;
       }
       advance_drip_like(e, r, now_ms, dt_ms);
-      if (r.remaining_ms == 0) end_clean_run(e, now_ms, IrrOutcome::kOk, IrrReason::kNone);
+      if (r.remaining_ms == 0) {
+        end_clean_run(e, now_ms, IrrOutcome::kOk, IrrReason::kNone);
+      } else if (r.paused_ms >= kDripPauseMaxMs) {
+        // The climate held the water for an hour: free the one run slot for what is due next.
+        end_clean_run(e, now_ms, IrrOutcome::kShort, IrrReason::kMan);
+      }
       return;
     }
 
@@ -3019,6 +3030,42 @@ inline uint32_t irr_water_centigal(float gpm, uint32_t dt_ms, float& carry) {
   const float whole = std::floor(total);
   carry = total - whole;
   return whole >= 4294967040.0f ? UINT32_MAX : uint32_t(whole);
+}
+
+// A dead flow meter (it reads 0, or nothing) would leave SAF-4 and the soft budget without a
+// count. The meter gives one pulse a gallon, so a 0 while a mister or the fogger is open is
+// normal for a while. The water those relays should have passed adds up until the meter shows
+// flow, whoever uses the water; at kDeadMeterGal without any flow the meter counts as dead, and
+// the nominal water is counted instead, the part before that too, until it shows flow again.
+// This only ever adds water: what the meter reads is always counted in full.
+constexpr float kNominalMisterGpm = 1.0f;  // one mister zone (greenhouse_types.h, MistStage)
+constexpr float kNominalFogGpm = 0.26f;    // the fogger (greenhouse_types.h, MistStage)
+// More than a sound meter ever leaves unseen, so a slow stretch does not count as a dead meter.
+constexpr float kDeadMeterGal = 10.0f;
+
+struct IrrMeterWatch {
+  float unseen_gal = 0.0f;  // nominal water since the meter last showed flow
+  bool dead = false;
+};
+
+inline float irr_nominal_gpm(bool mister_on, bool fog_on) {
+  return (mister_on ? kNominalMisterGpm : 0.0f) + (fog_on ? kNominalFogGpm : 0.0f);
+}
+
+// The flow to count over this tick. Call it on every tick, also with every relay OFF: any flow
+// proves the meter.
+inline float irr_flow_to_count(IrrMeterWatch& w, float meter_gpm, bool mister_on, bool fog_on, uint32_t dt_ms) {
+  const float nominal = irr_nominal_gpm(mister_on, fog_on);
+  if (std::isfinite(meter_gpm) && meter_gpm > 0.0f) {
+    w = IrrMeterWatch{};
+    return nominal > 0.0f ? meter_gpm : 0.0f;
+  }
+  if (nominal <= 0.0f || dt_ms == 0) return 0.0f;
+  if (w.dead) return nominal;
+  w.unseen_gal += nominal * float(dt_ms) / 60000.0f;
+  if (w.unseen_gal < kDeadMeterGal) return 0.0f;
+  w.dead = true;
+  return w.unseen_gal * 60000.0f / float(dt_ms);  // the whole uncounted part, in this tick
 }
 
 // The RH ceiling and dew margin inputs (irrigation §4.6, D-IRP-09, D-IRP-12) from one measured
