@@ -169,7 +169,7 @@ export function signInHref(pathAndQuery: string): string {
 }
 
 /**
- * The page's query client. Any query or mutation that fails with `SessionEnded` (a 401: the 12 h session ended or was
+ * The page's query client. Any query or mutation that fails with `SessionEnded` (a 401: the 4 h session ended or was
  * removed) calls `onSessionEnded`, so every poll and every write ends the same way: the session-ended card.
  */
 export function createQueryClient(onSessionEnded: () => void): QueryClient {

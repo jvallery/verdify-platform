@@ -8,8 +8,8 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { URLSearchParams } from "node:url";
 
 export const SESSION_COOKIE = "__Host-verdify_session";
-/** 12 h, the dashboard_session lifetime INT-01 grants. */
-export const SESSION_MAX_AGE_S = 43_200;
+/** 4 h, the dashboard_session lifetime INT-01 grants. */
+export const SESSION_MAX_AGE_S = 14_400;
 /** Every BFF cookie is __Host-: HttpOnly, Secure, SameSite=Lax, Path=/ and no Domain. */
 export const COOKIE_ATTRIBUTES = Object.freeze({ httpOnly: true, secure: true, sameSite: "lax", path: "/" });
 // SessionToken.token: 32 random bytes in base64url.

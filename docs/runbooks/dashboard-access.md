@@ -35,7 +35,7 @@ deactivate the spare.
 ## Change a role
 
 Move the user from one group to the other, so they are in exactly one (both means operator). It applies at their next
-sign-in, within 12 h. To apply it sooner, delete their sessions, which ends them within 30 s:
+sign-in, within 4 h. To apply it sooner, delete their sessions, which ends them within 30 s:
 
 ```bash
 scripts/verdify-db.sh prod --write -c "DELETE FROM dashboard_session WHERE username = '<username>';"
@@ -50,7 +50,7 @@ scripts/verdify-db.sh prod -c "SELECT username, role, created_at, expires_at FRO
 
 ## Remove access
 
-Do all three steps. The first two stop new sign-ins, but an open session keeps working until it expires, up to 12 h,
+Do all three steps. The first two stop new sign-ins, but an open session keeps working until it expires, up to 4 h,
 because the operator API checks the session row and not Authentik.
 
 1. Remove the user from both dashboard groups.

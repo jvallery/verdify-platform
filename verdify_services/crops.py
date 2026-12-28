@@ -268,8 +268,38 @@ def _label_range(tree: Tree, upper: str, term: str, field: str) -> list[Target] 
     return [Target(cell.shelf.zone, cell.shelf, cell) for cell in found]
 
 
+# What may stand before a word or number beside the spaces: a hyphen, a colon, a number sign, the full stop of "no.".
+_BESIDE_WORD = re.compile(r"\.?\s*[-:]?\s*#?")
+
+
+def _tokens(term: str, field: str) -> list[str]:
+    """The numbers, ranges and words of ``term``. Text it does not know is refused, never dropped: "hydro 1/30" may mean
+    1 to 30, and so may "HYDRO-1 - HYDRO-30". Plain punctuation beside a word ("hydro #12", "hydro no. 12") reads."""
+    tokens: list[str] = []
+    end = 0
+    for match in [*_TOKEN.finditer(term), None]:
+        gap = term[end : match.start() if match else len(term)].strip()
+        if match is None:
+            known = gap in ("", ".")
+        elif not tokens:
+            known = gap in ("", "#")
+        elif tokens[-1][-1].isdigit():
+            known = gap == "" or (gap == "#" and match[0][0].isdigit())
+        else:
+            known = _BESIDE_WORD.fullmatch(gap) is not None and ("." not in gap or tokens[-1] == "no")
+        if not known:
+            raise _refuse(
+                f"'{term}': I don't know '{gap}'. Write a range as hydro 1-30 and separate places with a comma",
+                field=field,
+            )
+        if match is not None:
+            tokens.append(match[0].lower())
+            end = match.end()
+    return tokens
+
+
 def _parse_words(tree: Tree, term: str, field: str) -> list[Target]:
-    tokens = [t.lower() for t in _TOKEN.findall(term)]
+    tokens = _tokens(term, field)
     zones = {zone.slug: zone for zone in tree.zones}
     zone_words, kinds, tiers, numbers, rails = [], set(), set(), [], []
     every = shelf_word = False

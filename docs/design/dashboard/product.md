@@ -173,7 +173,7 @@ Control (Settings, Plan, Equipment), plus Plants (Later) and Sign-in; phones use
 **Who:** P1 on the phone at 06:45; P2 sees the same on a visit. **Stories:** US-NOW-01 to 04, US-NOW-06, US-NOW-08,
 US-ACT-02 to 04, US-AUTH-01.
 
-1. Open dashboard.verdify.ai; the 12-hour session is still valid, or a passkey sign-in returns to Now.
+1. Open dashboard.verdify.ai; the 4-hour session is still valid, or a passkey sign-in returns to Now.
 2. The hero answers first: "1 thing needs someone", then 64.8 °F and "Updated 20 s ago", and the temperature, VPD and
    RH band bars with today's low and high (71 % RH reads "no band"); the status line reads "Heating (heat1)".
 3. No banner, so the ingestor, controller, writer and dashboard writes are fine; the status line shows Iris's MIDNIGHT
@@ -720,13 +720,13 @@ API-IRR-NN) are the `operationId`s in the [OpenAPI](openapi/dashboard-api.v1.yam
 #### US-AUTH-01 · Sign in with Authentik
 *P1, P2 · MVP · Sign-in.* As anyone Jason invites, I want to sign in once with my Authentik account and its second factor, so that the dashboard knows who I am with no extra prompts.
 - Anonymous `GET /` answers 302 to `/auth/login?returnTo=%2F`, and `/auth/login` answers 302 to Authentik's authorization endpoint from the discovery document of issuer `https://auth.vallery.net/application/o/verdify-dashboard/` (`https://auth.vallery.net/application/o/authorize/`, with `client_id=verdify-dashboard` and `code_challenge_method=S256`; confidential client, redirect `https://dashboard.verdify.ai/auth/callback`); after sign-in it returns to the requested same-origin path.
-- After sign-in the browser holds only `__Host-verdify_session` (HttpOnly, Secure, SameSite=Lax, 12 h); no access, ID or refresh token reaches the browser or the logs.
+- After sign-in the browser holds only `__Host-verdify_session` (HttpOnly, Secure, SameSite=Lax, 4 h); no access, ID or refresh token reaches the browser or the logs.
 - A person in neither dashboard group is refused at Authentik, and the BFF refuses to create a session.
 
 #### US-AUTH-02 · Two roles from Authentik groups
 *P1, P2 · MVP · every page.* As the owner-operator, I want to make each person operator or viewer in Authentik, so that I manage access in one place.
 - `verdify-dashboard-operators` gives operator; `verdify-dashboard-viewers` alone gives viewer; both give operator; the header shows the role pill (OPERATOR or VIEWER) and the name.
-- A group change applies at the next sign-in (12 h at most); deleting a person's `dashboard_session` rows ends their sessions within 30 s.
+- A group change applies at the next sign-in (4 h at most); deleting a person's `dashboard_session` rows ends their sessions within 30 s.
 - Adding a caretaker needs only Authentik steps (a user, an invitation link and one dashboard group); the member-tier flow has them enrol a second factor, such as a passkey on their own phone, at first sign-in, which lands on Now with the right role pill and no dashboard-side setup. Until passkey-first login and enrolment land, Authentik identifies people only through Google, so a caretaker signs in with a Google identity of the maintainer's domains.
 
 #### US-AUTH-03 · Viewers cannot change anything

@@ -37,7 +37,7 @@
 #   - /auth/login?returnTo=%2F answers 302 to Authentik's authorize endpoint with
 #     client_id=verdify-dashboard and code_challenge_method=S256.
 # What it writes: one dashboard_session row, deleted at the end. A run stopped before INT-02 leaves
-# that viewer row until it expires (12 h); nobody ever saw its token. It changes no setting, line or device.
+# that viewer row until it expires (4 h); nobody ever saw its token. It changes no setting, line or device.
 #
 # --sweep (#1181 step 4, #1186 step 1): reads only, as the viewer, so it runs at any time.
 #   - GET each served read through the BFF and expect 200: API-01 to API-06 (API-06 also over 30 and 90 days), API-09,

@@ -70,7 +70,7 @@ test.each([
   const cookies = setCookies(callback);
   expect([...cookies.keys()].sort()).toEqual([LOGIN_COOKIE, SESSION_COOKIE]);
   expect(cookies.get(SESSION_COOKIE)?.value).toBe([...api.sessions.keys()][0]);
-  expect(cookies.get(SESSION_COOKIE)?.attributes).toEqual(expect.arrayContaining(["httponly", "secure", "samesite=lax", "path=/", "max-age=43200"]));
+  expect(cookies.get(SESSION_COOKIE)?.attributes).toEqual(expect.arrayContaining(["httponly", "secure", "samesite=lax", "path=/", "max-age=14400"]));
   expect(cookies.get(LOGIN_COOKIE)?.value).toBe("");
   expect(cookies.get(LOGIN_COOKIE)?.attributes).toEqual(expect.arrayContaining([EXPIRED, "httponly", "secure", "samesite=lax", "path=/"]));
 });

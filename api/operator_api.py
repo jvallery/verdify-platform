@@ -9,8 +9,8 @@ through Alertmanager (#1352) and the product metrics of ``product_metrics`` (pac
 alert text in them. A background timer refreshes them; a scrape renders the cache and never queries.
 
 - Sessions. The BFF verifies the Authentik ID token and creates a session with INT-01; ``dashboard_session`` keeps
-  only the token's SHA-256, for 12 hours. Every ``/v1`` call resolves ``X-Dashboard-Session`` (cached 30 s) and
-  applies the role rule: GET and HEAD for viewers and operators, every other method for operators only. No
+  only the token's SHA-256, for 4 hours. The role is the one at sign-in, so a group change applies within that.
+  Every ``/v1`` call resolves ``X-Dashboard-Session`` (cached 30 s) and applies the role rule: GET and HEAD for viewers and operators, every other method for operators only. No
   ``X-Authentik-*`` header is ever read. What FastAPI answers before any dependency (a method the path does not
   serve, a body it cannot parse) waits for the same checks (``checks_first``).
 - Routes. ``include_v1()`` includes ``/v1/me`` and each module in ``api/operator_routes/`` under ``/v1`` with the
@@ -85,7 +85,7 @@ DASHBOARD_LOGIN = "verdify_dashboard_runtime_login"
 TOKEN_MIN_LENGTH = 32  # the BFF requires the same of its copy of the token
 POOL_MAX_SIZE = 4  # the login's CONNECTION LIMIT 8 leaves room for a second pod during a rollout
 READY_TIMEOUT_S = 3.0  # under the readiness probe's 5 s timeout
-SESSION_HOURS = 12
+SESSION_HOURS = 4  # the role is fixed at sign-in, so this is how long a group change can take to apply
 SESSION_TOKEN_BYTES = 32  # 43 base64url characters, the BFF's __Host-verdify_session
 SESSION_CACHE_S = 30.0  # deleting someone's dashboard_session rows ends their sessions within this
 SESSION_CACHE_MAX = 1024
@@ -493,7 +493,7 @@ async def metrics(request: Request) -> PlainTextResponse:
     dependencies=[Depends(bearer), Depends(no_session_header)],
 )
 async def create_session(body: SessionCreate, request: Request) -> SessionToken:
-    """Create a session after the BFF verified the ID token: 32 random bytes, stored as their SHA-256 for 12 h."""
+    """Create a session after the BFF verified the ID token: 32 random bytes, stored as their SHA-256 for ``SESSION_HOURS``."""
     token = secrets.token_urlsafe(SESSION_TOKEN_BYTES)
     async with request.app.state.pool.acquire() as conn:
         expires_at = await conn.fetchval(

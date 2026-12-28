@@ -227,7 +227,7 @@ def add_session(db: FakeDb, role: str = "viewer", username: str = "caretaker", *
         "username": username,
         "display_name": None,
         "role": role,
-        "expires_at": db.now + timedelta(hours=12),
+        "expires_at": db.now + timedelta(hours=4),
         **row,
     }
     return token
@@ -304,7 +304,7 @@ def test_healthz_and_readyz_answer_without_the_bearer(client):
 # ── INT-01 and INT-02 ───────────────────────────────────────────────────────
 
 
-def test_int01_returns_a_token_stored_only_as_its_sha256_for_12_hours(client, db):
+def test_int01_returns_a_token_stored_only_as_its_sha256_for_4_hours(client, db):
     response = client.post(
         "/internal/sessions",
         headers=with_bearer(),
@@ -319,7 +319,7 @@ def test_int01_returns_a_token_stored_only_as_its_sha256_for_12_hours(client, db
     assert key == hashlib.sha256(token.encode()).digest()
     row = db.rows[key]
     assert (row["username"], row["display_name"], row["role"]) == ("jason", "Jason V", "operator")
-    assert row["expires_at"] - db.now == timedelta(hours=12)
+    assert row["expires_at"] - db.now == timedelta(hours=4)
     assert datetime.fromisoformat(body["expires_at"]) == row["expires_at"]
     assert token.encode() not in repr(db.rows).encode()
     # The new session works at once: missing sessions are never cached.

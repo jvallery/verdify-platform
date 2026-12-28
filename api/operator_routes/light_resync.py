@@ -56,6 +56,7 @@ import asyncpg
 from fastapi import FastAPI
 
 from operator_routes import setpoint_server
+from operator_routes.reads import Lend
 from verdify_services import activity, lights, reads, settings
 from verdify_services.activity import WriteResult
 from verdify_services.actor import Actor
@@ -396,29 +397,37 @@ class Resyncs:
             return await _send(conn, setpoint_url, actor, light, verdict, write)
 
     @contextlib.asynccontextmanager
-    async def commanding(self, conn: asyncpg.Connection, light: Light) -> AsyncIterator[None]:
+    async def commanding(self, lend: Lend, light: Light) -> AsyncIterator[asyncpg.Connection | None]:
         """API-20's side of the light's lock, around its call and its row. The press is counted first, so a resync
         still checking stands down. Then it waits up to ``LOCK_WAIT_S`` for this process's lock and for the advisory
         lock a resync in the other pod may hold, and goes ahead either way: a resync that still holds one then has its
-        command at the single-threaded setpoint server already, so this press runs after it and wins."""
+        command at the single-threaded setpoint server already, so this press runs after it and wins.
+
+        It yields the connection that holds the advisory lock, for the row. Only the holder of this process's lock asks
+        for one, so the presses keep at most one of the pool's connections for each light, however many wait or go
+        ahead. None: the press goes ahead with no connection and takes one for its row."""
         self.presses[light] += 1
         deadline = asyncio.get_running_loop().time() + LOCK_WAIT_S
         lock = self.locks[light]
-        held = advisory = False
-        try:
+        async with contextlib.AsyncExitStack() as held:
+            conn: asyncpg.Connection | None = None
             try:
                 async with asyncio.timeout_at(deadline):
                     await lock.acquire()
-                held = True
+                held.callback(lock.release)
             except TimeoutError:
                 log.warning("API-20 goes ahead while another command still holds the %s light's lock", light)
-            advisory = await _advisory(conn, light, deadline)
-            yield
-        finally:
-            if advisory:
-                await _unlock(conn, light)
-            if held:
-                lock.release()
+            else:
+                try:
+                    async with asyncio.timeout_at(deadline):
+                        conn = await held.enter_async_context(lend())
+                except Exception as failure:
+                    log.warning(
+                        "API-20 goes ahead with no connection for the %s light (%s)", light, type(failure).__name__
+                    )
+            if conn is not None and await _advisory(conn, light, deadline):
+                held.push_async_callback(_unlock, conn, light)
+            yield conn
 
     async def stop(self) -> None:
         """When the operator API stops: every resync still waiting or checking is dropped, and a command on its way gets
@@ -443,7 +452,9 @@ def start(app: FastAPI, actor: Actor, written: WriteResult[settings.DesiredSetti
     return resyncs.start(app.state.pool, app.state.settings.setpoint_server_url, actor, written)
 
 
-def commanding(app: FastAPI, conn: asyncpg.Connection, light: Light) -> contextlib.AbstractAsyncContextManager[None]:
+def commanding(
+    app: FastAPI, lend: Lend, light: Light
+) -> contextlib.AbstractAsyncContextManager[asyncpg.Connection | None]:
     """API-20's hook: ``Resyncs.commanding`` for this app."""
     resyncs: Resyncs = app.state.resyncs
-    return resyncs.commanding(conn, light)
+    return resyncs.commanding(lend, light)

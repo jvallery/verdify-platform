@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import base64
 import json
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -695,12 +695,19 @@ SELECT {_PUSH_COLUMNS} FROM irrigation_push WHERE greenhouse_id = $1 AND sha256 
 
 # A feed's rinse and prewet are no runs of the clean line.
 _FINISHED_RUNS_SQL = """
-SELECT id, line_id, cause, started_at, ended_at, open_s
-  FROM irrigation_ledger
- WHERE greenhouse_id = $1 AND line_id = ANY($2::text[]) AND open_s > 0 AND ended_at IS NOT NULL
-   AND cause NOT IN ('prewet', 'flush')
- ORDER BY started_at DESC, id DESC
+SELECT r.id, r.line_id, r.cause, r.started_at, r.ended_at, r.open_s
+  FROM unnest($2::text[]) AS w(line_id)
+ CROSS JOIN LATERAL (SELECT id, line_id, cause, started_at, ended_at, open_s
+                       FROM irrigation_ledger
+                      WHERE greenhouse_id = $1 AND line_id = w.line_id AND open_s > 0 AND ended_at IS NOT NULL
+                        AND cause NOT IN ('prewet', 'flush')
+                      ORDER BY started_at DESC, id DESC
+                      LIMIT $3) AS r
+ ORDER BY r.started_at DESC, r.id DESC
 """
+# The runs of one line that ``_last_water`` asks the meter about. A line runs at most a few times a day and the watering
+# alert opens at its first dry one, so this many in a row without water is a fault long known.
+LAST_WATER_RUNS = 40
 
 _NEWEST_ON_SQL = """
 SELECT w.equipment, n.ts
@@ -951,14 +958,17 @@ async def _last_water(conn: asyncpg.Connection, line_ids: Sequence[str], at: dat
     """When each line last gave water; a line that never ran has none.
 
     A drip line: its newest finished run that brought water by the watering alert's rule. With no such run, its valve's
-    newest opening before the first finished run on the ledger. A mist line or fog: its newest valve run, the one in
+    newest opening before the first finished run on the ledger; with ``LAST_WATER_RUNS`` such runs in a row, none: older
+    runs are not read, and an opening among them may have been dry too. A mist line or fog: its newest valve run, the one in
     progress and VPD episodes included. The meter cannot say that mist was missing: the fogger hid all of the center's
     from it on each day from 25 June to 10 July 2026."""
     metered: dict[str, LastWater] = {}
     before = dict.fromkeys(line_ids, at)
     drips = [line_id for line_id in line_ids if not pulsing(line_id)]
-    for run in await conn.fetch(_FINISHED_RUNS_SQL, GREENHOUSE_ID, drips):
+    seen: Counter[str] = Counter()
+    for run in await conn.fetch(_FINISHED_RUNS_SQL, GREENHOUSE_ID, drips, LAST_WATER_RUNS):
         line_id = run["line_id"]
+        seen[line_id] += 1
         if line_id in metered:
             continue
         before[line_id] = run["started_at"]
@@ -969,7 +979,7 @@ async def _last_water(conn: asyncpg.Connection, line_ids: Sequence[str], at: dat
             metered[line_id] = LastWater(
                 at=run["started_at"], open_s=run["open_s"], cause=cause, purpose=purpose_of(line_id, cause)
             )
-    by_valve = [line_id for line_id in line_ids if line_id not in metered]
+    by_valve = [line_id for line_id in line_ids if line_id not in metered and seen[line_id] < LAST_WATER_RUNS]
     newest: dict[str, datetime] = {}
     for bound in {before[line_id] for line_id in by_valve}:
         relays = [LINE_RELAY[line_id] for line_id in by_valve if before[line_id] == bound]

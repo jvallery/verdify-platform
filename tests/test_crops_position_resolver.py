@@ -118,6 +118,38 @@ def test_unreadable_input_is_refused(text):
     assert problem_of(text).code == "invalid_request"
 
 
+@pytest.mark.parametrize(
+    ("text", "unknown"),
+    [
+        ("hydro 1/30", "/"),
+        ("hydro 1 & 30", "&"),
+        ("hydro 1.5", "."),
+        ("hydro 1-3-5", "-"),
+        ("hydro 1 —30", "—"),
+        ("hydro 12?", "?"),
+        ("hydro 1-", "-"),
+        ("høydro 12", "ø"),
+        ("west top (1)", "("),
+        ("EAST-HYDRO-1 - EAST-HYDRO-3", "-"),
+        ("hydro. 12", "."),
+    ],
+)
+def test_text_it_does_not_know_is_refused_and_named(text, unknown):
+    found = problem_of(text)
+    assert found.code == "invalid_request" and f"I don't know '{unknown}'" in found.detail
+
+
+@pytest.mark.parametrize(
+    "text", ["hydro #12", "hydro: 12", "hydro-12", "hydro12", " hydro  12 ", "hydro no. 12", "hydro 12.", "hydro: #12"]
+)
+def test_plain_punctuation_beside_a_word_still_reads(text):
+    assert labels(text) == ["EAST-HYDRO-12"]
+
+
+def test_numbers_with_a_number_sign_each_still_read():
+    assert labels("hydro #1 #2") == ["EAST-HYDRO-1", "EAST-HYDRO-2"]
+
+
 def test_compress_labels():
     got = compress_labels(["EAST-HYDRO-3", "EAST-HYDRO-1", "EAST-HYDRO-2", "EAST-HYDRO-12", "WEST-SHELF-T1"])
     assert got == "EAST-HYDRO-1..3, EAST-HYDRO-12, WEST-SHELF-T1"
