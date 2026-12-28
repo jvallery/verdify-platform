@@ -159,7 +159,8 @@ admitted and MCP runs unchanged. `/readyz` lists names only
 nothing and never makes MCP not ready. Values never appear in logs, errors,
 `/readyz`, Git or a browser. A named agent writes no climate value: its
 `set_setting` reaches only the operator switches, and the band and the drying
-cost limit are written only from the dashboard under the owner's sign-in.
+cost limit are written only from the dashboard under the owner's sign-in. Its
+`irrigation_line_set` does decide which misters may serve humidity control.
 
 - **Onboard:** add key `<name>` to the Secret in
   the production bundle and merge; once delivered, MCP admits
@@ -224,7 +225,7 @@ cluster-admin.** The device writer (ingestor `replicas: 1` + the gated
 |---|---|---|---|---|
 | CI `GITHUB_TOKEN` (per job) | scoped per-job `permissions:`; the build workflow pushes images to the zot origin from its own ARC runner set and its pin jobs open and update the pin PRs through the pin-bot App | no (CI never touches the cluster or the device) | no | least-privilege |
 | Grafana datasource | its own runtime login, `verdify_grafana_runtime_login` (`verdify-grafana-runtime-db`), not the database owner | no | no | least-privilege |
-| Iris (Hermes) and named MCP agents | MCP bearer tokens; reads and its own review for Iris; reads, irrigation, planting and soil-target tools, alert states and operator switches for named agents | no climate write (the band, the drying cost limit and every climate setting are refused to an agent) | no | least-privilege |
+| Iris (Hermes) and named MCP agents | MCP bearer tokens; reads and its own review for Iris; reads, irrigation, planting and soil-target tools, alert states and operator switches for named agents | no climate write (the band, the drying cost limit and every climate setting are refused to an agent); the irrigation tools also decide which misters serve humidity control | no | least-privilege |
 | Agent kubeconfig (context `vallery`) | full **cluster-admin** | only if device egress is enabled (gated) | **yes** | the real admin surface: prefer a narrow namespaced RBAC `Role` (`get/list` + `pods/exec` scoped to `verdify-db-0`) over the admin kubeconfig |
 | `verdify-firmware-ota` / `ota_password` | flash the ESP32 through the signed Jobs or `make firmware-deploy` | **yes (flash)** | no | device-affecting: stays safety-checked; not held by CI |
 

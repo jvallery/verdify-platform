@@ -305,9 +305,9 @@ and shown on the estate's generated dashboards.
 |---|---|---|
 | The band | The band editor on the dashboard (`PUT /band/profile`), which writes `crop_band_anchors` | No |
 | The drying cost limit | The setting `dry_cost_limit_kwh_per_kg`, written by the owner on the dashboard | No |
-| Occupancy inhibit, out-of-service switches | The dashboard (agents may write only these operator switches) | No |
+| Occupancy inhibit, out-of-service switches | The dashboard, or an agent over MCP (`set_setting` takes no other setting from an agent) | No |
 | A manual run | The panel buttons, or the dashboard's timed manual actions | No |
-| Irrigation programs, schedules, lines, the soft water budget | The dashboard water pages or the MCP irrigation tools | No |
+| Irrigation programs, schedules, lines (also which misters serve humidity control), the soft water budget | The dashboard water pages or the MCP irrigation tools | No |
 | Lighting | The dashboard lighting settings and timed light switches | No |
 | A law constant | Edit `verdify_schemas/climate_law.yaml`, run `scripts/gen-climate-law-constants.py`, then the firmware gates | Yes |
 | Firmware logic | Edit `firmware/**`, run the gates in [`firmware-fsm-spec.md`](firmware-fsm-spec.md) section 12, then the signed flash path ([`runbooks/firmware-signed-artifacts.md`](runbooks/firmware-signed-artifacts.md)) | Yes |

@@ -42,6 +42,8 @@ ROOT = Path(__file__).resolve().parents[1]
 OPENAPI = yaml.safe_load((ROOT / "docs/design/dashboard/openapi/dashboard-api.v1.yaml").read_text())
 SCHEMAS = OPENAPI["components"]["schemas"]
 NO_PLAN = "Changes watering only; it writes no climate value and is not a review."
+# A mister line's settings decide whether it serves the climate loop, so that tool says so.
+LINE_RULE = "Changes watering and which misters may serve the climate; it writes no climate value and is not a review."
 PAUSE = datetime(2026, 11, 3, 18, tzinfo=UTC)
 REQUEST_ID = "00000000-0000-4000-8000-000000000061"
 AUDIT = {"reason": "forecast 92 F", "request_id": REQUEST_ID, "trigger_id": "t-1", "planner_instance": "local"}
@@ -255,7 +257,7 @@ def test_the_instructions_give_the_writes_the_manual_rule_and_the_check(mcp_serv
     assert "MCP creates and definition edits store false unless you pass true" in text
     assert "pause, resume, run, stop and clear-fault never change it" in text
     assert "`check_required`: only a person records a line's check, on the dashboard" in text
-    assert "irrigation write changes watering only" in text
+    assert "`irrigation_line_set` also changes which misters the climate loop may use" in text
 
 
 # ── Signatures, enums and bounds ────────────────────────────────────────────
@@ -350,7 +352,7 @@ def test_paused_until_needs_its_utc_offset(mcp_server):  # noqa: F811
 @pytest.mark.parametrize("tool", WRITE_TOOLS)
 def test_each_description_starts_with_the_rule_and_names_its_twin_and_codes(mcp_server, tool):  # noqa: F811
     doc = " ".join(getattr(mcp_server, tool).__doc__.split())
-    assert doc.startswith(NO_PLAN)
+    assert doc.startswith(LINE_RULE if tool == "irrigation_line_set" else NO_PLAN)
     for twin in TWINS[tool]:
         assert twin in doc, twin
     for code in CODES[tool]:

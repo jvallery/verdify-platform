@@ -457,6 +457,8 @@ const liveAnchor = (param) => {
 };
 /** The 24 house anchors as stored: an API-10 or API-24 write, else the live band. */
 const houseAnchors = (world) => Object.fromEntries(HOUSE_BAND.map((param) => [param, world.bandStored[param] ?? liveAnchor(param)]));
+/** API-23's name for the stored band: equal while its anchors are. */
+const bandVersion = (anchors) => createHash("sha256").update(JSON.stringify(HOUSE_BAND.map((param) => anchors[param]))).digest("hex").slice(0, 16);
 const at = (anchors, series, anchor) => anchors[`band_${series}_${anchor}`];
 /** verdify_schemas.band_profile.decompose: noon and midnight values, the temperature half-width and the VPD gaps. */
 function profileOf(a) {
@@ -633,7 +635,7 @@ function profileBody(world, { query }) {
   const mark = (hours) => Math.round((start + hours * HOUR) / 1000);
   const state = (anchors) => ({ profile: profileOf(anchors), anchors, simple: isSimple(anchors), edges: edgesOf(anchors), edges_simple: edgesSimple(anchors) });
   return {
-    day: date, step_s: 600, t, sun: { sunrise: mark(7), solar_noon: mark(12.5), sunset: mark(18), solar_midnight: mark(0.5) },
+    day: date, step_s: 600, version: bandVersion(current), t, sun: { sunrise: mark(7), solar_noon: mark(12.5), sunset: mark(18), solar_midnight: mark(0.5) },
     current: state(current), draft: state(draft), changed: changedOf(current, draft),
     temp: { current: temp, draft: tempDraft },
     vpd: { current: vpd, draft: vpdDraft, expected_low: night(vpdDraft.target, -0.2), expected_high: night(vpdDraft.target, 0.05) },
@@ -668,6 +670,7 @@ function saveBand(world, { body, serial, key }) {
   if (input.manual !== undefined && typeof input.manual !== "boolean") throw invalid("manual must be true or false", "manual");
   const reason = text(input.reason, "reason");
   const current = houseAnchors(world);
+  if (input.version !== undefined && input.version !== bandVersion(current)) throw invalid("The band has changed since this page read it, so nothing was saved. Start again from the band as it is stored now", "version");
   const draft = draftOf(current, fields, anchors);
   const error = bandFindings(draft).map((finding) => edgeFinding(finding, fields)).find((finding) => finding.severity === "error");
   if (error) throw refuse(422, "out_of_range", "Out of range", error.detail, { field: error.field });

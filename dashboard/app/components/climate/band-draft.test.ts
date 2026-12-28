@@ -61,6 +61,9 @@ test("an axis edited as edges sends all four of its edges once one changes; the 
   expect(previewQuery(request.sent)).toEqual({ temp_low_day: 71.8, temp_high_day: 85.8, temp_low_night: 62.7, temp_high_night: 70.7 });
   expect(saveBody(request.sent, "  Warmer nights ")).toEqual({ profile: { temp_low_day: 71.8, temp_high_day: 85.8, temp_low_night: 62.7, temp_high_night: 70.7 }, anchors: {}, reason: "Warmer nights" });
   expect(saveBody(request.sent, " ")).not.toHaveProperty("reason");
+  // The version of the band the draft was made from goes with it; an API before it gives none, and none is sent.
+  expect(saveBody(request.sent, "", startDraft(simpleState(), "abc").version)).toMatchObject({ version: "abc" });
+  expect(saveBody(request.sent, "", base.version)).not.toHaveProperty("version");
 });
 
 test("an axis stored split and switched to edges sends its four edges unchanged, which puts sunrise and sunset back halfway", () => {

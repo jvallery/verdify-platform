@@ -77,10 +77,11 @@ class SettingWrite(BaseModel):
 
 class BandSave(BaseModel):
     """API-24's body: the simple profile fields or the edges to change (one form per axis) and Advanced raw anchors,
-    one manual flag and one reason."""
+    one manual flag and one reason. ``version`` is API-23's name for the band the draft was made from."""
 
     model_config = ConfigDict(extra="forbid")
 
+    version: str = Field(default=None, max_length=64)
     profile: band_profile.BandProfilePatch = Field(default_factory=band_profile.BandProfilePatch)
     anchors: dict[str, StrictFloat] = Field(default_factory=dict)
     manual: StrictBool = True
@@ -165,7 +166,7 @@ async def release_setting(
 async def save_band(key: IdempotencyKey, conn: Connection, request: Request, body: BandSave) -> JSONResponse:
     """Store every house anchor the draft changes, in one transaction with one ``band.write`` activity row."""
     written = await band_profile.write(
-        conn, request.state.actor, body.profile, body.anchors, body.manual, body.reason, key
+        conn, request.state.actor, body.profile, body.anchors, body.manual, body.reason, key, body.version
     )
     return _answer(written)
 

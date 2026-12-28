@@ -284,7 +284,7 @@ export interface paths {
         readonly get: operations["API-23"];
         /**
          * Save the band editor's draft, every changed house anchor in one write
-         * @description The same draft as API-23 (profile fields or edges, and Advanced anchors). In one transaction: each house anchor the draft changes (by more than half the push quantum, 0.1 °F or 0.01 kPa) is an API-10 write, its desired_state row with the manual flag and its crop_band_anchors rows, and one activity_log row, action band.write, target "house band", detail {desired_ids, changes [{param, desired_id, before, value}], anchor_rows, manual, profile, simple, edges, edges_simple}. Under the edge form a target whose curve would leave its new edges moves to their midpoint at all four anchors in the same write. One axis given in both forms is invalid_request. The dispatcher's anchor sync delivers the anchors; nothing talks to the controller. Codes: out_of_range (an API-23 error finding: band order, the 40/100 °F guardrails 5 °F outside the band, the 0.3-3.0 kPa VPD guardrails or the 0.74 kPa night floor; or an anchor outside its bounds), invalid_request (the draft changes nothing), read_only (Iris: the band is operator-owned), unknown_target, request_id_reused.
+         * @description The same draft as API-23 (profile fields or edges, and Advanced anchors). In one transaction: each house anchor the draft changes (by more than half the push quantum, 0.1 °F or 0.01 kPa) is an API-10 write, its desired_state row with the manual flag and its crop_band_anchors rows, and one activity_log row, action band.write, target "house band", detail {desired_ids, changes [{param, desired_id, before, value}], anchor_rows, manual, profile, simple, edges, edges_simple}. Under the edge form a target whose curve would leave its new edges moves to their midpoint at all four anchors in the same write. One axis given in both forms is invalid_request. The dispatcher's anchor sync delivers the anchors; nothing talks to the controller. Codes: out_of_range (an API-23 error finding: band order, the 40/100 °F guardrails 5 °F outside the band, the 0.3-3.0 kPa VPD guardrails or the 0.74 kPa night floor; or an anchor outside its bounds), invalid_request (the draft changes nothing; or, field version, the stored band is no longer the one version names, so a page left open never writes its old edges over a newer band), read_only (Iris: the band is operator-owned), unknown_target, request_id_reused.
          */
         readonly put: operations["API-24"];
         readonly post?: never;
@@ -1565,6 +1565,8 @@ export interface components {
                 readonly current: components["schemas"]["BandCurve"];
                 readonly draft: components["schemas"]["BandCurve"];
             };
+            /** @description Names the stored band in current; API-24 refuses a Save made from another one */
+            readonly version: string;
             readonly vpd: {
                 readonly current: components["schemas"]["BandCurve"];
                 readonly draft: components["schemas"]["BandCurve"];
@@ -1592,6 +1594,8 @@ export interface components {
             readonly manual?: boolean;
             readonly profile?: components["schemas"]["BandProfilePatch"];
             readonly reason?: string;
+            /** @description API-23's version of the band the draft was made from; left out, nothing is compared */
+            readonly version?: string;
         };
         /** @description One point per step_s */
         readonly BandTimeline: {

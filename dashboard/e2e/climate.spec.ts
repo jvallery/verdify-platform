@@ -82,7 +82,7 @@ test("Band answers with the band in words; an operator changes one edge, confirm
   await expect(sheet.getByRole("listitem")).toContainText("Temperature low edge at solar midnight");
   await sheet.getByRole("button", { name: "Save band", exact: true }).click();
   await expect.poll(async () => (await fixtureWrites(request)).map((row) => [row.operationId, row.path, row.body]))
-    .toEqual([["API-24", "/v1/band/profile", { profile: {}, anchors: { band_temp_low_mid: 62.7 } }]]);
+    .toEqual([["API-24", "/v1/band/profile", { profile: {}, anchors: { band_temp_low_mid: 62.7 }, version: expect.any(String) }]]);
   await expect(sheet).toBeHidden();
   await expect(panel(page, "On the controller").getByText(/^You\ssaved\s1\sedge\sat\s\d\d:\d\d/)).toBeVisible();
 });

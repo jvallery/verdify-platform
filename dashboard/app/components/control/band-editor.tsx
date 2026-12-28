@@ -41,7 +41,7 @@ export type BandEditor = ReturnType<typeof useBandEditor>;
 export function useBandEditor() {
   const base = useFreshRead("API-23", {});
   const stored = base.data ?? null;
-  const baseDraft = useMemo(() => (stored ? startDraft(stored.current) : null), [stored]);
+  const baseDraft = useMemo(() => (stored ? startDraft(stored.current, stored.version) : null), [stored]);
   // No draft (null) follows the band as stored. An edit or a proposal sets one; a Save drops it once the read after
   // the Save brings the band it stored, so the fields start again from the band as stored.
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -87,8 +87,8 @@ export function useBandEditor() {
     update(() => loaded.draft);
     return loaded.ignored;
   };
-  const save = async (sent: Sent, reason: string) => {
-    const outcome = await write.save(saveBody(sent, reason));
+  const save = async (sent: Sent, reason: string, version: string | null) => {
+    const outcome = await write.save(saveBody(sent, reason, version));
     if (outcome.ok) {
       setLastSave({ at: new Date().toISOString(), rows: outcome.data.changed });
       setSavedOver(stored);
@@ -217,7 +217,7 @@ export function ChangeItem({ line }: { line: ChangeLine }) {
   return <li><span className="band-change-name">{line.words}</span> <span className="band-change-values num">{number(line.before)} <span aria-hidden="true">→</span><span className="screen-reader"> to </span> {formatValue(line.after, line.unit)}</span></li>;
 }
 
-export type Pending = { readonly sent: Sent; readonly edges: readonly ChangeLine[]; readonly targets: readonly ChangeLine[]; readonly reason: string };
+export type Pending = { readonly sent: Sent; readonly edges: readonly ChangeLine[]; readonly targets: readonly ChangeLine[]; readonly reason: string; readonly version: string | null };
 
 /** The confirm sheet: every anchor the Save writes, old to new, from the preview of exactly what it sends. */
 export function BandConfirm({ pending, onCancel, onSave, sending, error }: { pending: Pending | null; onCancel: () => void; onSave: () => void; sending: boolean; error: WriteError | null }) {
@@ -273,11 +273,11 @@ export function BandEditorPanel({ editor }: { editor: BandEditor }) {
     event.preventDefault();
     if (!canSave || !changes || !editor.request?.ok) return;
     editor.write.clearError();
-    setPending({ sent: editor.request.sent, edges: changes.edges, targets: changes.targets, reason });
+    setPending({ sent: editor.request.sent, edges: changes.edges, targets: changes.targets, reason, version: editor.draft?.version ?? null });
   };
   const confirm = async () => {
     if (!pending) return;
-    if (await editor.save(pending.sent, pending.reason)) {
+    if (await editor.save(pending.sent, pending.reason, pending.version)) {
       setPending(null);
       setReason("");
     }

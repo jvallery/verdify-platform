@@ -338,6 +338,7 @@ def test_the_preview_overlays_the_draft_and_matches_its_schema():
     conn = Conn(phases)
     answer = asyncio.run(bp.preview(conn, bp.BandProfilePatch(temp_night=67.7), None, date(2026, 11, 5), now=NOW))
     assert openapi_errors("BandProfilePreview", answer.model_dump(mode="json")) == []
+    assert answer.version == bp.band_version(LIVE) != bp.band_version(answer.draft.anchors)
     assert answer.current.anchors == LIVE and not answer.current.simple
     assert answer.draft.anchors["band_temp_target_mid"] == 67.7
     # Noon (73.79 -> 73.8) is within half a step, so only the shoulders and midnight change.
@@ -438,9 +439,9 @@ class SaveHarness:
         monkeypatch.setattr(activity, "recorded_write", recorded)
 
 
-def save(patch=None, overrides=None, actor=None):
+def save(patch=None, overrides=None, actor=None, version=None):
     actor = actor or Actor.person("jason", "operator", owner=True)
-    return asyncio.run(bp.write(None, actor, patch, overrides, True, "Warmer nights", None))
+    return asyncio.run(bp.write(None, actor, patch, overrides, True, "Warmer nights", None, version))
 
 
 def test_a_save_writes_each_changed_anchor_under_one_band_write_row(monkeypatch):
@@ -478,6 +479,19 @@ def test_a_save_that_breaks_a_rule_or_changes_nothing_writes_nothing(monkeypatch
         save(patch, overrides)
     assert caught.value.problem.code == code
     assert harness.writes == []
+
+
+def test_a_save_from_an_older_page_is_refused_and_says_so(monkeypatch):
+    harness = SaveHarness(monkeypatch)
+    # The page read the band before somebody moved one edge to where it is now.
+    old = bp.band_version({**LIVE, "band_temp_high_mid": LIVE["band_temp_high_mid"] - 1.0})
+    with pytest.raises(ServiceError) as caught:
+        save(bp.BandProfilePatch(temp_night=67.7), version=old)
+    refusal = caught.value.problem
+    assert (refusal.code, refusal.field) == ("invalid_request", "version")
+    assert "The band has changed since this page read it, so nothing was saved" in refusal.detail
+    assert harness.writes == [] and harness.executed == [bp.HOUSE_BAND_LOCK_SQL]  # compared under the lock
+    assert save(bp.BandProfilePatch(temp_night=67.7), version=bp.band_version(LIVE)).value.changed
 
 
 def test_iris_may_not_write_the_band(monkeypatch):

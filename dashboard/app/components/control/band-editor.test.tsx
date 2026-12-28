@@ -138,7 +138,7 @@ test("Save opens the confirm sheet with each changed edge old to new; Cancel sen
 
 test("the confirm sheet lists stored rows the law does not read on a line of their own", () => {
   const pending: Pending = {
-    sent: { edges: {}, anchors: { band_temp_low_sr: 64.5, band_temp_target_mid: 66.7 } }, reason: "",
+    sent: { edges: {}, anchors: { band_temp_low_sr: 64.5, band_temp_target_mid: 66.7 } }, reason: "", version: null,
     edges: [{ param: "band_temp_low_sr", words: "Temperature low edge at sunrise", unit: "°F", before: 62.5, after: 64.5 }],
     targets: [{ param: "band_temp_target_mid", words: "Temperature middle line at solar midnight", unit: "°F", before: 65.7, after: 66.7 }],
   };

@@ -34,6 +34,7 @@ VPD, the newest issue per hour, the read the expected-VPD ribbon already makes).
 
 from __future__ import annotations
 
+import hashlib
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
@@ -94,6 +95,10 @@ GREENHOUSE_ID = "vallery"
 HEAT_LOSS_KW_PER_F = 0.19  # research §3, measured
 ACTION = "band.write"
 TARGET = "house band"
+NO_CHANGE = "The draft changes no anchor"
+STALE_BAND = (
+    "The band has changed since this page read it, so nothing was saved. Start again from the band as it is stored now"
+)
 
 _TEMP_FIELDS = ("temp_day", "temp_night", "temp_width_day", "temp_width_night")
 _VPD_FIELDS = ("vpd_day", "vpd_night", "vpd_below_day", "vpd_above_day", "vpd_below_night", "vpd_above_night")
@@ -287,6 +292,7 @@ class ForecastOverlay(_Model):
 class BandProfilePreview(_Model):
     day: date
     step_s: Literal[600]
+    version: str = Field(description="Names the stored band in current; API-24 refuses a Save made from another one")
     t: list[int]
     sun: SunTimes
     current: ProfileState
@@ -423,6 +429,19 @@ def draft_anchors(
         settings.check_range(name, value)
         draft[name] = snap(value, axis_of(name))
     return draft
+
+
+def band_version(anchors: Mapping[str, float]) -> str:
+    """A name for the stored band: equal while its 24 anchors are, whoever wrote them and by whatever path."""
+    text = ";".join(f"{name}={float(anchors[name])!r}" for name in HOUSE_PARAMS)
+    return hashlib.sha256(text.encode("ascii")).hexdigest()[:16]
+
+
+def _check_errors(draft: Mapping[str, float], patch: BandProfilePatch | None) -> None:
+    """Refuse a draft with an ``error`` finding, in the finding's words."""
+    errors = [ProfileFinding(**vars(item)) for item in findings(draft) if item.severity == "error"]
+    for finding in _named_for_edges(errors, draft, patch):
+        raise ServiceError(problem("out_of_range", finding.detail, field=finding.field))
 
 
 def changed_params(current: Mapping[str, float], draft: Mapping[str, float]) -> list[str]:
@@ -791,6 +810,7 @@ async def preview(
     return BandProfilePreview(
         day=day,
         step_s=series.PREVIEW_STEP_S,
+        version=band_version(current),
         t=t,
         sun=sun_times(t, phases),
         current=state_of(current),
@@ -819,6 +839,16 @@ async def preview(
     )
 
 
+async def check_proposal(conn: asyncpg.Connection, anchors: Mapping[str, float]) -> None:
+    """Refuse a review's band proposal that the band editor would refuse to save, in the editor's words. The proposal is
+    laid over the stored band as the editor loads it, each anchor as an override."""
+    current = await _current_anchors(conn)
+    draft = draft_anchors(current, None, anchors)
+    _check_errors(draft, None)
+    if not changed_params(current, draft):
+        raise ServiceError(problem("invalid_request", NO_CHANGE, field="anchor"))
+
+
 # ── the write ───────────────────────────────────────────────────────────────
 
 
@@ -830,6 +860,7 @@ async def write(
     manual: bool,
     reason: str | None,
     request_id: Any,
+    version: str | None = None,
 ) -> WriteResult[BandWrite]:
     """API-24: every anchor the draft changes, in one ``recorded_write`` transaction with one ``band.write`` row.
 
@@ -837,6 +868,10 @@ async def write(
     width (``invalid_request``), an ``error`` finding (``out_of_range`` with its field, the edge field for an axis
     given as edges), a draft that changes nothing (``invalid_request``), and each anchor's own settings checks. A
     target anchor the edges move is one more changed anchor: it is stored, checked and audited with the others.
+
+    ``version`` is the preview's ``version`` of the band the draft was made from. When the stored band is another one by
+    now, the Save is refused (``invalid_request``, field ``version``), so a page left open never writes its old edges
+    over a newer band. It is compared under the house band lock. Without it nothing is compared.
     """
     if actor.source == "iris":
         raise ServiceError(problem("read_only", "The band is operator-owned; Iris may not write it", field="anchor"))
@@ -847,17 +882,19 @@ async def write(
         "manual": flag,
         "reason": reason,
     }
+    if version is not None:
+        request["version"] = version
 
     async def perform(tx: asyncpg.Connection) -> tuple[BandWrite, dict[str, Any]]:
         await tx.execute(HOUSE_BAND_LOCK_SQL)
         current = await _current_anchors(tx)
+        if version is not None and version != band_version(current):
+            raise ServiceError(problem("invalid_request", STALE_BAND, field="version"))
         draft = draft_anchors(current, patch, overrides)
-        errors = [ProfileFinding(**vars(item)) for item in findings(draft) if item.severity == "error"]
-        for finding in _named_for_edges(errors, draft, patch):
-            raise ServiceError(problem("out_of_range", finding.detail, field=finding.field))
+        _check_errors(draft, patch)
         names = changed_params(current, draft)
         if not names:
-            raise ServiceError(problem("invalid_request", "The draft changes no anchor", field="anchor"))
+            raise ServiceError(problem("invalid_request", NO_CHANGE, field="anchor"))
         stored: list[settings.DesiredSetting] = []
         changes: list[dict[str, Any]] = []
         anchor_rows: list[int] = []

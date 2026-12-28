@@ -482,6 +482,9 @@ def test_the_instructions_are_the_constant_and_say_what_the_design_gives(mcp_ser
         "no tool writes a\n    climate value" in text
         and "The house band is operator-owned and has no write tool" in text
     )
+    # What an agent can change that the climate law does feel is named beside the rule.
+    assert "the occupancy switch sw_occupancy_inhibit" in text
+    assert "`irrigation_line_set` also changes which misters the climate loop may use" in text
     assert "run works on L01 only" in text and "irrigation_stop always works" in text
     assert "`request_id`" in text and "`replayed: true`" in text
     assert "ProblemCode" in text and "`retryable` is true only where waiting helps" in text

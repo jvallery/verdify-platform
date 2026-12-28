@@ -480,17 +480,17 @@ def test_the_api_24_route_passes_the_edges_to_the_band_write(monkeypatch):
     operator_api = importlib.import_module("operator_api")
     calls = []
 
-    async def write(conn, actor, patch, overrides, manual, reason, key):
-        calls.append((patch.model_dump(exclude_none=True), overrides, manual, reason))
+    async def write(conn, actor, patch, overrides, manual, reason, key, version):
+        calls.append((patch.model_dump(exclude_none=True), overrides, manual, reason, version))
         return WriteResult(value=bp.BandWrite(changed=[]), replayed=False)
 
     monkeypatch.setattr(bp, "write", write)
     db = FakeDb()
     headers = signed_in(add_session(db, role="operator", username="jason"))
-    body = {"profile": {"temp_low_night": 62.0, "temp_high_night": 72.0}, "reason": "Warmer nights"}
+    body = {"profile": {"temp_low_night": 62.0, "temp_high_night": 72.0}, "reason": "Warmer nights", "version": "abc"}
     with TestClient(operator_api.create_app(settings=SETTINGS, pool=SessionPool(db))) as client:
         response = client.put("/v1/band/profile", headers=headers, json=body)
         assert response.status_code == 200, response.text
-        assert calls == [({"temp_low_night": 62.0, "temp_high_night": 72.0}, {}, True, "Warmer nights")]
+        assert calls == [({"temp_low_night": 62.0, "temp_high_night": 72.0}, {}, True, "Warmer nights", "abc")]
         unknown = client.put("/v1/band/profile", headers=headers, json={"profile": {"temp_low_noon": 62.0}})
         assert unknown.status_code == 400 and len(calls) == 1
