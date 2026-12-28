@@ -215,6 +215,7 @@ def lend(app, db: Db) -> None:
             yield conn
 
     app.dependency_overrides[read_routes.connection] = lent
+    app.dependency_overrides[read_routes.lender] = lambda: pool.acquire
 
 
 @pytest.fixture
@@ -814,10 +815,10 @@ def operator_request(resyncs: light_resync.Resyncs, url: str):
 
 
 async def press(resyncs: light_resync.Resyncs, pool: Pool, url: str, light: str, state: str) -> int:
-    """A Turn on or Turn off: API-20's route as the operator API runs it, on a connection of its own."""
-    async with pool.acquire() as conn:
-        request = operator_request(resyncs, url)
-        answer = await writes.switch_light(None, conn, request, light, state, writes.NO_REASON)
+    """A Turn on or Turn off: API-20's route as the operator API runs it, over its pool."""
+    answer = await writes.switch_light(
+        None, pool.acquire, operator_request(resyncs, url), light, state, writes.NO_REASON
+    )
     return answer.status_code
 
 
@@ -1215,6 +1216,70 @@ def test_a_press_takes_and_releases_the_advisory_lock(monkeypatch, fake, db):
     assert asyncio.run(press(resyncs, Pool(db), fake.url, "grow", "off")) == 200
     assert list(seen[0]) == ["grow_light_grow"]  # held through the call
     assert db.held == {} and not resyncs.locks["grow"].locked() and resyncs.presses == {"main": 0, "grow": 1}
+
+
+class SmallPool(Pool):
+    """``Pool`` with the operator API's ``size`` connections: a checkout waits until one is free."""
+
+    def __init__(self, db: Db, size: int = operator_api.POOL_MAX_SIZE) -> None:
+        super().__init__(db)
+        self.free = asyncio.Semaphore(size)
+
+    @contextlib.asynccontextmanager
+    async def acquire(self):
+        async with self.free, super().acquire() as session:
+            yield session
+
+
+def test_four_presses_at_once_leave_connections_for_a_read(monkeypatch, fake, db):
+    """Each press waits for its light or for the setpoint server, up to 14.5 s; only the holder of each light's lock
+    keeps a connection meanwhile, so two of the four stay free."""
+    monkeypatch.setattr(light_resync, "LOCK_WAIT_S", 0.1)
+    presses = [("main", "on"), ("main", "off"), ("grow", "on"), ("grow", "off")]
+
+    async def scenario():
+        answer, started = asyncio.Event(), []
+
+        async def switch(url, light, state):
+            started.append((light, state))
+            await answer.wait()
+            return "confirmed"
+
+        monkeypatch.setattr(setpoint_server, "switch", switch)
+        resyncs, pool = light_resync.Resyncs(), SmallPool(db)
+        tasks = [asyncio.create_task(press(resyncs, pool, fake.url, *one)) for one in presses]
+        async with asyncio.timeout(10):
+            while len(started) < len(presses):
+                await asyncio.sleep(0.01)
+            # Every press is at the setpoint server and none has answered. Two reads at once still get a connection.
+            async with pool.acquire(), pool.acquire():
+                pass
+            answer.set()
+            return await asyncio.gather(*tasks)
+
+    assert asyncio.run(scenario()) == [200] * 4
+    assert sorted(row["action"] for row in db.log.activity) == ["light.off", "light.off", "light.on", "light.on"]
+    assert db.held == {}
+
+
+def test_a_press_goes_ahead_when_no_connection_comes_for_its_lock(monkeypatch, fake, db, caplog):
+    """The pool is busy after the replay check: the light still switches, and the row gets a connection of its own."""
+    monkeypatch.setattr(light_resync, "LOCK_WAIT_S", 0.1)
+
+    class Busy(Pool):
+        @contextlib.asynccontextmanager
+        async def acquire(self):
+            if self.checkouts == 1:
+                self.checkouts += 1
+                await asyncio.Event().wait()
+            async with super().acquire() as session:
+                yield session
+
+    resyncs = light_resync.Resyncs()
+    assert asyncio.run(press(resyncs, Busy(db), fake.url, "main", "on")) == 200
+    assert fake.lutron == {"main": "on"} and logged(db) == [("light.on", None, None, None, "confirmed")]
+    assert "goes ahead with no connection for the main light (TimeoutError)" in caplog.text
+    assert db.held == {} and not resyncs.locks["main"].locked()
 
 
 @pytest.mark.parametrize("stall", ["the checkout", "a check"])

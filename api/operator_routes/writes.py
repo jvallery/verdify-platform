@@ -20,6 +20,7 @@ operator API never reads ``DASHBOARD_WRITES_ENABLED``, which gates only the BFF.
 
 from __future__ import annotations
 
+import contextlib
 import re
 from typing import Annotated
 from uuid import UUID
@@ -29,7 +30,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat
 
 from operator_routes import light_resync, setpoint_server
-from operator_routes.reads import Connection
+from operator_routes.reads import Connection, Lender
 from verdify_schemas.activity import REASON_MAX_LENGTH
 from verdify_services import alerts, band_profile, lights, settings, soil
 from verdify_services.activity import WriteResult
@@ -217,7 +218,7 @@ def _light_answer(request: Request, written: WriteResult[lights.LightRecord]) ->
 )
 async def switch_light(
     key: IdempotencyKey,
-    conn: Connection,
+    lend: Lender,
     request: Request,
     light: lights.Light,
     state: lights.LightState,
@@ -228,14 +229,17 @@ async def switch_light(
     controller's intent, so the light is back on automatic. A replayed key returns the stored result, a 503 included,
     and calls nothing, so a retry after a 503 sends a new key. The call and its row hold the light's lock, so a Back to
     automatic resync or the timer never switches the light at the same time; the press waits at most
-    ``light_resync.LOCK_WAIT_S`` for it and then goes ahead."""
+    ``light_resync.LOCK_WAIT_S`` for it and then goes ahead. Only the press that holds the light's lock keeps a database
+    connection through the call, so however many presses wait, the pool keeps connections for the other routes."""
     actor = request.state.actor
     # The Equipment page's Back to automatic resync sends its one switch with this reason: it puts the light at the
     # controller's intent, so it is untimed, like the server's own resync, and queues no controller hold (#1808).
     minutes = None if body.reason == light_resync.BACK_TO_AUTOMATIC else body.minutes
-    written = await lights.stored(conn, actor, light, state, body.reason, key, minutes=minutes)
+    async with lend() as conn:
+        written = await lights.stored(conn, actor, light, state, body.reason, key, minutes=minutes)
     if written is None:
-        async with light_resync.commanding(request.app, conn, light):
+        async with light_resync.commanding(request.app, lend, light) as held:
             result = await setpoint_server.switch(request.app.state.settings.setpoint_server_url, light, state)
-            written = await lights.record(conn, actor, light, state, result, body.reason, key, minutes=minutes)
+            async with contextlib.nullcontext(held) if held is not None else lend() as conn:
+                written = await lights.record(conn, actor, light, state, result, body.reason, key, minutes=minutes)
     return _light_answer(request, written)

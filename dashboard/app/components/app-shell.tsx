@@ -82,7 +82,7 @@ export function SignInLink({ returnTo, linkRef }: { returnTo?: string; linkRef?:
 }
 
 /**
- * A poll or a write got 401 (the 12 h session ended or was removed): a card over the current page whose Sign in returns
+ * A poll or a write got 401 (the 4 h session ended or was removed): a card over the current page whose Sign in returns
  * to the same path and query. The page behind it is inert, and every poll has stopped.
  */
 export function SessionEndedCard() {

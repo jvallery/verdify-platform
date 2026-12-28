@@ -153,7 +153,7 @@ kubectl -n verdify-dashboard exec deploy/verdify-dashboard-web -- node -e \
   (`kubectl -n verdify-dashboard delete pod -l app.kubernetes.io/name=verdify-dashboard-web`) so it restarts with
   the new value. A new `cookie-secret` voids only sign-ins in progress; sessions survive.
 - No access: membership of `verdify-dashboard-operators` (operator) or `verdify-dashboard-viewers` (viewer) in
-  Authentik decides the role. A group change applies at the person's next sign-in, at most 12 hours later.
+  Authentik decides the role. A group change applies at the person's next sign-in, at most 4 hours later.
   Adding, changing and removing people: [access runbook](dashboard-access.md).
 - Request logs are one JSON line per request with the route template and status, never cookies, tokens, bodies or
   query strings: `kubectl -n verdify-dashboard logs deploy/verdify-dashboard-web --since=15m | grep '/auth/'`.

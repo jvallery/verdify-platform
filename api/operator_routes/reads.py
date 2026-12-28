@@ -14,7 +14,8 @@ as ``application/problem+json``.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
+from contextlib import AbstractAsyncContextManager
 from datetime import datetime
 from typing import Annotated
 
@@ -32,6 +33,16 @@ async def connection(request: Request) -> AsyncIterator[asyncpg.Connection]:
 
 
 Connection = Annotated[asyncpg.Connection, Depends(connection)]
+Lend = Callable[[], AbstractAsyncContextManager[asyncpg.Connection]]
+
+
+async def lender(request: Request) -> Lend:
+    """``pool.acquire``, for a route that waits on something slow outside the database: it takes a connection for each
+    step that needs one instead of holding one of the pool's four for the whole request."""
+    return request.app.state.pool.acquire
+
+
+Lender = Annotated[Lend, Depends(lender)]
 # from is a Python keyword: the parameter is from_ and the query key is from.
 From = Annotated[datetime, Query(alias="from")]
 OptionalFrom = Annotated[datetime | None, Query(alias="from")]

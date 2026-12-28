@@ -12,6 +12,7 @@ import asyncio
 import datetime as dt
 import json
 import math
+import threading
 import uuid
 from zoneinfo import ZoneInfo
 
@@ -347,6 +348,54 @@ def test_a_schedule_on_a_disabled_line_or_a_zone_off_schedule_is_stored():
     assert on_disabled_line.line_id == "L02"
     assert call(MCP, writes.schedule_create, AGENT, zone_off, manual=False).value.line_id == "L07"
     assert counts()[0] == 2
+
+
+@pytest.mark.parametrize("login", LOGINS)
+@pytest.mark.parametrize("step", ["validate_schedule", "schedule_warnings"])
+def test_a_stop_gets_its_lock_while_a_schedule_is_being_saved(monkeypatch, login, step):
+    """Both checks that resolve a year of starts run without the irrigation lock, which a Stop needs."""
+    actor = ACTORS[login]
+    saved = call(login, writes.schedule_create, actor, schedule_fields(clock="07:45"), manual=True).value
+    computing, go_on, real = threading.Event(), threading.Event(), getattr(writes, step)
+
+    def slow(*args, **kwargs):
+        computing.set()
+        assert go_on.wait(30)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(writes, step, slow)
+
+    async def both():
+        edit = {"start": {"kind": "solar_noon", "offset_min": 30}}
+        saving = asyncio.create_task(as_login(login, writes.schedule_update, actor, saved.slot_id, edit))
+        try:
+            assert await asyncio.to_thread(computing.wait, 10)
+            stopped = await asyncio.wait_for(as_login(login, writes.stop, actor), 5)
+            assert not saving.done()
+        finally:
+            go_on.set()
+        return stopped.value, (await saving).value
+
+    stopped, edited = run(both())
+    assert stopped.kind == "stop" and stopped.status == "pending"
+    assert edited.start.kind == "solar_noon"
+
+
+@pytest.mark.parametrize("login", LOGINS)
+def test_a_schedule_stored_between_the_check_and_the_lock_is_still_checked(monkeypatch, login):
+    """The check from before the lock counts only for the rows it read."""
+    actor, ahead = ACTORS[login], writes._checked_ahead
+
+    async def overtaken(conn, *args):
+        checked = await ahead(conn, *args)
+        monkeypatch.setattr(writes, "_checked_ahead", ahead)
+        await as_login(login, writes.schedule_create, actor, schedule_fields(clock="07:45"), manual=True)
+        return checked
+
+    monkeypatch.setattr(writes, "_checked_ahead", overtaken)
+    problem = refused(login, writes.schedule_create, actor, schedule_fields(clock="07:50"), manual=True)
+    assert problem.code == "too_close"
+    assert counts()[0] == 1
 
 
 @pytest.mark.parametrize("login", LOGINS)

@@ -199,12 +199,12 @@ Flow: `GET /water` with no session → 302 `/auth/login?returnTo=%2Fwater` → t
 (state, nonce, PKCE verifier) and redirects to the authorize endpoint → sign-in with MFA at Authentik → 302
 `/auth/callback?code&state` → the BFF exchanges code, verifier and client secret for the ID token (`sub`,
 `preferred_username`, `name`, `groups`) → `POST /internal/sessions {username, display_name, role}`
-(`SessionCreate`) returns the session token (the database keeps only its sha256) → session cookie (12 h), login
+(`SessionCreate`) returns the session token (the database keeps only its sha256) → session cookie (4 h), login
 cookie cleared, 302 `/water`.
 
 | Cookie | Content | Attributes | Lifetime |
 |---|---|---|---|
-| `__Host-verdify_session` | 32 random bytes, base64url; `dashboard_session` stores its sha256 | HttpOnly; Secure; SameSite=Lax; Path=/ | 12 h |
+| `__Host-verdify_session` | 32 random bytes, base64url; `dashboard_session` stores its sha256 | HttpOnly; Secure; SameSite=Lax; Path=/ | 4 h |
 | `__Host-verdify_login` | `{state, nonce, verifier, returnTo}` and a 10-minute expiry, sealed with AES-256-GCM: key from `cookie-secret` by HKDF-SHA256, a fresh 12-byte IV, the cookie name as associated data | same | 10 min, cleared at the callback |
 
 | Authentik group | Role | Can |
@@ -216,7 +216,7 @@ cookie cleared, 302 `/water`.
 - Jason is an operator; a caretaker gets whichever role Jason assigns; a member of both groups is an operator.
   `returnTo` must be a same-origin relative path.
 - Sign-out (`POST /auth/logout`) deletes the session row, clears the cookie and redirects to Authentik's
-  end-session endpoint. A group change applies at the next sign-in (at most 12 h); deleting someone's
+  end-session endpoint. A group change applies at the next sign-in (at most 4 h); deleting someone's
   `dashboard_session` rows ends their sessions within 30 s.
 - The callback clears the login cookie on every outcome. A missing, expired or tampered login cookie, a state
   mismatch, an Authentik `error` or a refused code exchange answers 400 (`failed`); neither group answers 403

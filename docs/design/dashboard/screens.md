@@ -731,7 +731,7 @@ wrong. These pages use the header without nav or tools ([design system](design-s
 | Sign-in failed (rendered by the callback) | State mismatch, expired login cookie, Authentik error | "Sign-in didn't complete. Try again." with Sign in; no session cookie is set |
 | Sign-in unavailable | `/auth/login` cannot reach Authentik | 503 "Sign-in is unavailable. Try again in a minute."; people already signed in keep reading, and Stop works |
 | No access | Signed in, but in neither dashboard group | "Your account doesn't have dashboard access. Ask Jason to add you to a dashboard group." with Sign out |
-| Session ended (a card over the current page) | A poll or a write gets 401 (the 12 h session ended or was removed) | "Your session ended. Sign in again." Sign in returns to the same URL and query |
+| Session ended (a card over the current page) | A poll or a write gets 401 (the 4 h session ended or was removed) | "Your session ended. Sign in again." Sign in returns to the same URL and query |
 | Signed out | After POST `/auth/logout` | Authentik's end-session page, then its sign-in page |
 | Not found | Unknown route | "Page not found" with a link to Now |
 | Something went wrong | BFF 500 | "Something went wrong. Retry" with the request id |

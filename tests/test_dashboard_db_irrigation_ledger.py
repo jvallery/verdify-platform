@@ -1092,6 +1092,32 @@ def test_the_daily_review_and_the_dashboard_say_the_same_last_water(alerts, line
     assert review_lines(alerts)[line_id]["last_water"] == local_day(watered)
 
 
+def test_last_water_reads_a_bounded_number_of_runs_for_each_line(monkeypatch):
+    """Past ``LAST_WATER_RUNS`` dry runs in a row it says none, not an older opening that may have been dry too."""
+    monkeypatch.setattr(reads, "LAST_WATER_RUNS", 3)
+    watered = now() - timedelta(days=10)
+    slot = schedule("L01", watered)
+    ran("L01", watered, watered + timedelta(minutes=10), slot=slot, outcome="ok")
+    metered(watered, *range(0, 44, 4))
+
+    async def last_water():
+        conn = await connect()
+        try:
+            return await reads._last_water(conn, ["L01"], now())
+        finally:
+            await conn.close()
+
+    for day in (5, 4):
+        dry = now() - timedelta(days=day)
+        ran("L01", dry, dry + timedelta(minutes=10), slot=slot, outcome="ok")
+        metered(dry, *([200] * 11))
+    assert run(last_water())["L01"].at == watered  # the third newest is still read
+    dry = now() - timedelta(days=3)
+    ran("L01", dry, dry + timedelta(minutes=10), slot=slot, outcome="ok")
+    metered(dry, *([200] * 11))
+    assert "L01" not in run(last_water())
+
+
 @pytest.mark.parametrize("by_hand", [False, True])
 @pytest.mark.parametrize(
     ("line_id", "minutes", "gallons", "delivers"),

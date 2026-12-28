@@ -39,7 +39,9 @@ the BFF alone enforces it, and never on Stop.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import math
 import re
 from collections.abc import Callable, Mapping, Sequence
@@ -116,8 +118,12 @@ from verdify_services.labels import name_line_codes
 from verdify_services.problems import Problem, ServiceError
 from verdify_services.problems import problem as _problem
 
+log = logging.getLogger(__name__)
+
 GREENHOUSE_ID = activity.GREENHOUSE_ID
 NOTIFY_CHANNEL = "irrigation_changed"
+# The answer's warning when the schedule is stored and the year's conflicts could not be computed.
+CONFLICTS_UNCHECKED = "The schedule is saved, but its conflicts with other schedules were not checked."
 ENGINE_ENTITY = "irr_engine"
 IRR_STATE_ENTITY = "irr_state"
 DURATION_PARAM = "irrig_wall_duration_min"
@@ -1216,9 +1222,10 @@ async def _schedule_answer(
     reason: str | None,
     manual_before: bool | None,
 ) -> Schedule:
+    """The answer without the year's conflicts: it is read under the lock, and ``_with_conflicts`` adds them after."""
     today = at.astimezone(local_tz()).date()
-    slots, lines = await _stored_slots(conn), await _stored_lines(conn)
-    warnings = schedule_warnings(slots, lines, today=today)
+    lines = await _stored_lines(conn)
+    warnings: list[str] = []
     # Use the answer's slot (also on an idempotent replay), rather than a newer stored edit. Claims belong to a
     # slot and local day, not to its time, line or program revision. No ledger evidence means no extra promise.
     plan = agenda(lines, [ScheduleSpec.model_validate(value)], today=today, days=1, past_days=1)
@@ -1273,6 +1280,64 @@ async def _stored_schedule_answer(
     )
 
 
+async def _with_conflicts(conn: asyncpg.Connection, written: activity.WriteResult) -> activity.WriteResult:
+    """The stored answer with the year's shared-water conflicts first in its warnings. They are advice and cost a year of
+    solar starts for each schedule, so they are computed after the commit, off the event loop: the irrigation lock,
+    which a Stop needs too, is free by then. The schedule is stored whatever happens here, so a failure is a warning
+    in the answer and never an error."""
+    schedule: Schedule = written.value
+    today = schedule.updated_at.astimezone(local_tz()).date()
+    try:
+        slots, lines = await _stored_slots(conn), await _stored_lines(conn)
+        found = await asyncio.to_thread(schedule_warnings, slots, lines, today=today)
+    except Exception as failure:
+        log.warning(
+            "schedule %d is stored, but its conflicts were not checked (%s)", schedule.slot_id, type(failure).__name__
+        )
+        found = [CONFLICTS_UNCHECKED]
+    return written.model_copy(update={"value": schedule.model_copy(update={"warnings": [*found, *schedule.warnings]})})
+
+
+@dataclass(frozen=True)
+class _Checked:
+    """A schedule and ``validate_schedule``'s answer for it, with the stored rows that answer was made from."""
+
+    spec: ScheduleSpec
+    slots: list[ScheduleSpec]
+    lines: list[LineSpec]
+    refusal: Refusal | None
+
+
+# The schedule to store, from the schedules stored now; a field it cannot take or an unknown target raises.
+_Build = Callable[[Sequence[ScheduleSpec]], ScheduleSpec]
+
+
+async def _checked_ahead(conn: asyncpg.Connection, actor: Actor | None, build: _Build) -> _Checked | None:
+    """``validate_schedule`` before the lock: its spacing check resolves a year of starts, and a Stop must not wait for
+    that. None when the schedule cannot be built; ``_accepted`` then says why, after the replay check."""
+    activity._require_writer(actor)
+    slots, lines = await _stored_slots(conn), await _stored_lines(conn)
+    try:
+        spec = build(slots)
+    except ServiceError:
+        return None
+    return _Checked(spec, slots, lines, await asyncio.to_thread(validate_schedule, spec, slots, lines))
+
+
+async def _accepted(conn: asyncpg.Connection, build: _Build, ahead: _Checked | None) -> ScheduleSpec:
+    """The schedule to store, checked against the rows under the lock. The answer from before the lock counts only when
+    these rows are the ones it was made from; after a write in between, the check runs again here."""
+    slots, lines = await _stored_slots(conn), await _stored_lines(conn)
+    spec = build(slots)
+    if ahead is not None and (ahead.spec, ahead.slots, ahead.lines) == (spec, slots, lines):
+        refusal = ahead.refusal
+    else:
+        refusal = await asyncio.to_thread(validate_schedule, spec, slots, lines)
+    if refusal is not None:
+        raise _refused(refusal)
+    return spec
+
+
 def _slot_key(slot_id: object) -> int:
     """A slot id the database can look up; anything else names no schedule."""
     low, high = SLOT_ID_RANGE
@@ -1293,7 +1358,7 @@ async def schedule_create(
 ) -> activity.WriteResult:
     """Create a schedule (API-IRR-03; MCP ``irrigation_schedule_set`` with no ``slot_id``).
 
-    ``validate_schedule`` under the lock, with only its codes: ``unknown_target``, ``out_of_range``, ``too_close`` and
+    ``validate_schedule`` against the rows under the lock, with only its codes: ``unknown_target``, ``out_of_range``, ``too_close`` and
     ``too_many_schedules``. A schedule on a disabled line, or a mist schedule with ``schedule_member`` off, is stored;
     its runs settle at run time. ``slot_id`` comes from M3's never-reused sequence. ``manual`` is stored as given, and
     a create must give it. Returns ``WriteResult[Schedule]``; the REST answer is 201.
@@ -1314,18 +1379,19 @@ async def schedule_create(
         )
     changes["line_id"] = target
 
+    def build(_slots: Sequence[ScheduleSpec]) -> ScheduleSpec:
+        return _schedule_spec(target, ScheduleSpec.model_validate, {**changes, "manual": manual})
+
     async def perform(conn: asyncpg.Connection) -> tuple[Schedule, dict[str, Any]]:
-        spec = _schedule_spec(changes["line_id"], ScheduleSpec.model_validate, {**changes, "manual": manual})
-        refusal = validate_schedule(spec, await _stored_slots(conn), await _stored_lines(conn))
-        if refusal is not None:
-            raise _refused(refusal)
+        spec = await _accepted(conn, build, ahead)
         stored = await conn.fetchrow(_INSERT_SLOT_SQL, *_slot_values(spec, actor, reason), GREENHOUSE_ID)
         await conn.execute(_NOTIFY_SQL)
         value = ScheduleSpec.from_row(stored).to_api()
         answer = await _stored_schedule_answer(conn, stored, value, None)
         return answer, _slot_detail(stored["slot_id"], spec.line_id, None, value, trigger_id, planner_instance)
 
-    return await activity.recorded_write(
+    ahead = await _checked_ahead(conn, actor, build)
+    written = await activity.recorded_write(
         conn,
         actor,
         op="API-IRR-03",
@@ -1339,6 +1405,7 @@ async def schedule_create(
         load=_load_schedule,
         target_of=lambda schedule: str(schedule.slot_id),
     )
+    return await _with_conflicts(conn, written)
 
 
 async def schedule_update(
@@ -1365,12 +1432,15 @@ async def schedule_update(
     if manual is not None:
         changes["manual"] = manual
 
-    async def perform(conn: asyncpg.Connection) -> tuple[Schedule, dict[str, Any]]:
+    def stored_before(slots: Sequence[ScheduleSpec]) -> ScheduleSpec:
         key = _slot_key(slot_id)
-        slots = await _stored_slots(conn)
         before = next((slot for slot in slots if slot.slot_id == key), None)
         if before is None:
             raise ServiceError(problem("unknown_target", f"schedule {key} does not exist", field="slot_id"))
+        return before
+
+    def build(slots: Sequence[ScheduleSpec]) -> ScheduleSpec:
+        before = stored_before(slots)
         edit = dict(changes)
         target = _resolve_target(
             edit.pop("line_id", None),
@@ -1380,17 +1450,19 @@ async def schedule_update(
         )
         if target is not None:
             edit["line_id"] = target
-        spec = _schedule_spec(edit.get("line_id", before.line_id), before.with_changes, edit)
-        refusal = validate_schedule(spec, slots, await _stored_lines(conn))
-        if refusal is not None:
-            raise _refused(refusal)
-        stored = await conn.fetchrow(_UPDATE_SLOT_SQL, *_slot_values(spec, actor, reason), key)
+        return _schedule_spec(edit.get("line_id", before.line_id), before.with_changes, edit)
+
+    async def perform(conn: asyncpg.Connection) -> tuple[Schedule, dict[str, Any]]:
+        before = stored_before(await _stored_slots(conn))
+        spec = await _accepted(conn, build, ahead)
+        stored = await conn.fetchrow(_UPDATE_SLOT_SQL, *_slot_values(spec, actor, reason), before.slot_id)
         await conn.execute(_NOTIFY_SQL)
         value = ScheduleSpec.from_row(stored).to_api()
         answer = await _stored_schedule_answer(conn, stored, value, before.manual)
-        return answer, _slot_detail(key, spec.line_id, before.to_api(), value, trigger_id, planner_instance)
+        return answer, _slot_detail(before.slot_id, spec.line_id, before.to_api(), value, trigger_id, planner_instance)
 
-    return await activity.recorded_write(
+    ahead = await _checked_ahead(conn, actor, build)
+    written = await activity.recorded_write(
         conn,
         actor,
         op="API-IRR-04",
@@ -1403,6 +1475,7 @@ async def schedule_update(
         lock=_lock,
         load=_load_schedule,
     )
+    return await _with_conflicts(conn, written)
 
 
 async def schedule_delete(

@@ -26,6 +26,7 @@ import yaml
 from verdify_schemas import irrigation as irr
 from verdify_schemas import watering_need
 from verdify_services import reads as core
+from verdify_services.activity import WriteResult
 from verdify_services.irrigation import program, runs, writes
 from verdify_services.irrigation import reads as water
 from verdify_services.irrigation.runs import AttributedRun, Deltas, Edge, RelayRun
@@ -759,7 +760,6 @@ def test_the_schedule_write_answer_warns_only_with_a_stored_claim(monkeypatch, o
         writes, "_stored_lines", AsyncMock(return_value=[irr.LineSpec(line_id="L01", kind="drip", enabled=True)])
     )
     monkeypatch.setattr(water, "write_sync", AsyncMock(return_value="requested"))
-    monkeypatch.setattr(writes, "schedule_warnings", lambda *args, **kwargs: ["Existing conflict warning"])
     rows = (
         []
         if outcome is None
@@ -767,12 +767,23 @@ def test_the_schedule_write_answer_warns_only_with_a_stored_claim(monkeypatch, o
     )
     conn = AsyncMock()
     conn.fetch.return_value = rows
-    answer = asyncio.run(
-        writes._schedule_answer(
+    monkeypatch.setattr(writes, "schedule_warnings", lambda *args, **kwargs: ["Existing conflict warning"])
+
+    async def write():
+        answer = await writes._schedule_answer(
             conn, spec.to_api(), source="dashboard", name="operator", at=AT, reason=None, manual_before=True
         )
-    )
-    assert answer.warnings == ["Existing conflict warning", *([] if outcome is None else [water.CLAIMED_DAY])]
+        return (await writes._with_conflicts(conn, WriteResult(value=answer))).value
+
+    answer = asyncio.run(write())
+    claimed = [] if outcome is None else [water.CLAIMED_DAY]
+    assert answer.warnings == ["Existing conflict warning", *claimed]
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("no solar times")
+
+    monkeypatch.setattr(writes, "schedule_warnings", broken)
+    assert asyncio.run(write()).warnings == [writes.CONFLICTS_UNCHECKED, *claimed]  # stored, so never an error
     assert not openapi_errors("Schedule", answer.model_dump(mode="json"))
 
 
