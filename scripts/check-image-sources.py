@@ -4,8 +4,8 @@ goes through the zot cache or origin").
 
 Three checks:
 
-1. Rendered: every container and init container in the three Argo sources
-   (deploy/k8s/overlays/prod, deploy/k8s/dashboard, deploy/k8s/descheduler) is
+1. Rendered: every container and init container in the two Argo sources with workloads
+   (deploy/k8s/overlays/prod, deploy/k8s/dashboard) is
    `registry.vallery.net/<repo>[:<tag>]@sha256:<64 hex>`. Third-party images are custody copies
    (`registry.vallery.net/jvallery/mirror-*`, jvallery/storage-infra deploy/registry-origin/custody).
 2. Source: every `image:`/`imageName:` value in deploy/k8s YAML is a registry.vallery.net ref, a
@@ -31,7 +31,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 DEPLOY = ROOT / "deploy/k8s"
 LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)  # the same result, from libyaml in a tenth of the time
-RENDERED_SOURCES = ("deploy/k8s/overlays/prod", "deploy/k8s/dashboard", "deploy/k8s/descheduler")
+RENDERED_SOURCES = ("deploy/k8s/overlays/prod", "deploy/k8s/dashboard")
 LOCAL = re.compile(
     r"^registry\.vallery\.net/[a-z0-9]+(?:[._/-][a-z0-9]+)*(?::[A-Za-z0-9._-]{1,128})?@sha256:[0-9a-f]{64}$"
 )

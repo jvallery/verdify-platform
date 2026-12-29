@@ -12,7 +12,7 @@ the check. How each part is delivered is in [`AGENTS.md`](../AGENTS.md), and the
 | `verdify-prod` | `verdify-prod-dark` (an old name; it means production) | `deploy/k8s/overlays/prod` | by hand, the whole Application |
 | `verdify-prod` | `verdify-lab-content` | `deploy/k8s/lab-content` (the page texts of the lab site) | automatic |
 | `verdify-dashboard` | `verdify-dashboard` | `deploy/k8s/dashboard` | automatic |
-| `verdify-descheduler` | `verdify-descheduler` | `deploy/k8s/descheduler` | by hand |
+| `verdify-descheduler` | `verdify-descheduler` | `deploy/k8s/descheduler` (renders nothing: the descheduler is retired) | by hand |
 
 Production is the only environment. The Application manifests are kept outside this repository.
 
@@ -80,7 +80,6 @@ copies in the same registry. The versions are in the manifests, not here.
 | `verdify-vision` | `deploy/k8s/vision/verdify-vision-cronjob.yaml` | `verdify-ingestor` | Daily: looks at the two greenhouse pictures. |
 | `verdify-firmware-builder` | `deploy/k8s/components/firmware-builder/firmware-builder.yaml` | `verdify-esphome-ci`, upstream `cosign` | Suspended template: `scripts/firmware-release-job.py` makes a signed build from it. |
 | `verdify-firmware-flasher` | `deploy/k8s/components/firmware-builder/firmware-flasher.yaml` | `verdify-esphome-ci`, upstream `cosign` | Suspended template: the same script flashes the controller with it. |
-| `descheduler` | `deploy/k8s/descheduler/cronjob.yaml` | upstream `descheduler` | Every hour at :15, in the namespace `verdify-descheduler`: moves pods to a better place ([policy](../deploy/k8s/descheduler/descheduler-arm.md)). |
 
 There is no database watchdog. Backup artifact age and size come from bounded readers through the operator API
 ([metric contract](observability/backup-artifacts.md)). The alerts also read the state of the CronJobs and

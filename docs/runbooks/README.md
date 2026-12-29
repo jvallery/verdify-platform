@@ -19,7 +19,6 @@ The current runbooks, and when to use each. Delivery itself is in [AGENTS.md](..
 | [k3s-operations.md](k3s-operations.md) | The operating model, the sources of truth and the steps of `make firmware-deploy` (section 4) |
 | [lab-content-pipeline.md](lab-content-pipeline.md) | How lab.verdify.ai is published, failure classes, photos |
 | [lab-serving-cache-redundancy.md](lab-serving-cache-redundancy.md) | The lab site's two serving caches |
-| [../../deploy/k8s/descheduler/descheduler-arm.md](../../deploy/k8s/descheduler/descheduler-arm.md) | Changing or pausing the descheduler |
 | [db-backup-pair-restore.md](db-backup-pair-restore.md) | The database's nightly and monthly backups, reading rows from a copy, the restore drills, putting a copy into service |
 | [db-data-checksums/README.md](db-data-checksums/README.md) | Turning PostgreSQL data checksums on in `verdify-db` (an attended, one-time conversion) |
 | [phase4-drop-316-restore.md](phase4-drop-316-restore.md) | Restoring the objects migration 316 dropped |

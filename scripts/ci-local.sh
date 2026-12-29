@@ -294,7 +294,6 @@ if in_part pure-logic; then
     tests/test_no_site_addresses.py
     tests/test_check_doc_links.py
     tests/test_egress_local_only.py
-    tests/test_descheduler_enforce_source.py
     tests/test_local_only_guards.py
     tests/test_mcp_egress_boundary.py
     tests/test_writer_outbound_boundary.py
@@ -446,14 +445,13 @@ if in_part rest; then
   fi
 
   step "pods plus rollout surge fit each namespace ResourceQuota (estate-ci quota-fit)"
-  # Every pod the three Argo CD roots render, plus one run of each Job and CronJob and the
+  # Every pod the two Argo CD roots with workloads render, plus one run of each Job and CronJob and the
   # largest RollingUpdate surge, must fit its namespace's ResourceQuota, so a request or
   # replica change the quota would refuse fails here rather than after the merge. The
   # script ships in the estate-ci runner; a workstation without it skips the step.
   quota_fit="${ESTATE_CI:-/opt/estate-ci}/quota-fit.py"
   if [ -f "$quota_fit" ]; then
-    $PY "$quota_fit" check --root deploy/k8s/overlays/prod --root deploy/k8s/dashboard \
-      --root deploy/k8s/descheduler
+    $PY "$quota_fit" check --root deploy/k8s/overlays/prod --root deploy/k8s/dashboard
   elif [ -d "${ESTATE_CI:-/opt/estate-ci}" ]; then
     echo "quota-fit.py not found in the estate-ci runner scripts" >&2; false
   else

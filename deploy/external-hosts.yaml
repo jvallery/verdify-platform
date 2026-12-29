@@ -52,7 +52,6 @@ own_hosts:
   auth.vallery.net: {scope: published}
   cameras.vallery.net: {scope: system}
   cortex.vallery.net: {scope: system}
-  descheduler.vallery.net: {scope: system}
   estate.vallery.net: {scope: system}
   homeassistant.vallery.net: {scope: system}
   maintenance.vallery.net: {scope: system}

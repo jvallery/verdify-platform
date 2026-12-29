@@ -1,4 +1,4 @@
-"""docs/SERVICE_MAP.md lists every workload of the three renders, and nothing that is gone (EA-20261225 F122)."""
+"""docs/SERVICE_MAP.md lists every workload of the two renders, and nothing that is gone (EA-20261225 F122)."""
 
 import re
 from pathlib import Path
@@ -7,7 +7,7 @@ from conftest import rendered_objects
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = (ROOT / "docs/SERVICE_MAP.md").read_text()
-RENDERS = ("deploy/k8s/overlays/prod", "deploy/k8s/dashboard", "deploy/k8s/descheduler")
+RENDERS = ("deploy/k8s/overlays/prod", "deploy/k8s/dashboard")
 
 
 def rows(heading: str) -> dict[str, list[str]]:

@@ -317,46 +317,6 @@
       }
     },
     {
-      "component": "descheduler",
-      "kind": "service",
-      "installed": {
-        "version": "v0.37.0",
-        "digest": "sha256:bacb4a3bddf0ca9f5b2cc3469f05292da38d4819bb3d7f1b66e485abae84efec",
-        "image": "jvallery/mirror-registry-k8s-io-descheduler-descheduler",
-        "source": "deploy/k8s/descheduler/cronjob.yaml (CronJob descheduler, Application verdify-descheduler)",
-        "read_at": "2026-12-12"
-      },
-      "upstream": {
-        "project": "https://github.com/kubernetes-sigs/descheduler/releases",
-        "latest": "v0.37.0",
-        "checked": "2026-12-26"
-      },
-      "support": {
-        "policy": "rolling",
-        "source": "https://github.com/kubernetes-sigs/descheduler#compatibility-matrix"
-      }
-    },
-    {
-      "component": "python-alpine (descheduler helper)",
-      "kind": "runtime",
-      "installed": {
-        "version": "3.13.13-alpine3.22",
-        "digest": "sha256:7f7ee17311e0273954ffe76a7b84a2d8c8ecf16f9992e780e4d46c86175df431",
-        "image": "jvallery/mirror-docker-io-library-python",
-        "source": "deploy/k8s/descheduler/cronjob.yaml (helper container)",
-        "read_at": "2026-12-12"
-      },
-      "upstream": {
-        "project": "https://www.python.org/downloads/",
-        "latest": "3.13.18 on 3.13; 3.15.3 newest",
-        "checked": "2026-12-26"
-      },
-      "support": {
-        "until": "2029-10-31",
-        "source": "https://devguide.python.org/versions/"
-      }
-    },
-    {
       "component": "esphome",
       "kind": "tool",
       "installed": {

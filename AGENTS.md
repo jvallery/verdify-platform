@@ -6,7 +6,7 @@ This repository is public. Everything in it, and in its issues and pull requests
 
 ## This repository
 
-- Its manifests render three namespaces: `verdify-prod` (the only environment; `verdify-db` is the only database), `verdify-dashboard` (the dashboard web tier) and `verdify-descheduler`.
+- Its manifests render two namespaces: `verdify-prod` (the only environment; `verdify-db` is the only database) and `verdify-dashboard` (the dashboard web tier).
 - It holds its own Traefik (`verdify-traefik`, in `verdify-prod`) with the routes `verdify-t2-*` for `lab`, `labs`, `api`, `mcp` and `graphs.verdify.ai`. The maintainer keeps the first hop outside this repository: the shared ingress leads these names, and `ingress.verdify.ai` and `gateway.verdify.ai` (both answered with a 404), to `verdify-traefik`, and `dashboard.verdify.ai` to `verdify-dashboard-web`.
 - It holds the images that `.github/workflows/build.yml` builds, the scheduled jobs in `verdify-prod` and the Secret name and key contract in `deploy/k8s/SECRETS.md`. Secret values are not here, and the Argo CD Application definitions, DNS, the tunnel, storage and alert rules are kept by the maintainer outside this repository.
 - It uses the greenhouse controller, its probes and two Shelly power meters.
@@ -21,7 +21,7 @@ the older orchids-only inventory and camera guesses about the wall crops.
 Where things are:
 
 - `firmware/` is the controller (`firmware/lib/climate_law.h` is the climate law). `ingestor/`, `api/`, `mcp/`, `dashboard/`, `grafana/` and `site/` are the services. Iris's profile is in `deploy/k8s/components/hermes-iris/`, its prompt in `ingestor/review_prompt.py`. `db/migrations/` and `verdify_schemas/` are the data contract.
-- `deploy/k8s/base`, `components/*` and `overlays/prod` render production; `deploy/k8s/dashboard/` and `deploy/k8s/descheduler/` render the other two namespaces. `deploy/k8s/lab-content/` renders the page texts of the lab site into `verdify-prod`, through a small Application of its own.
+- `deploy/k8s/base`, `components/*` and `overlays/prod` render production; `deploy/k8s/dashboard/` renders the other namespace. `deploy/k8s/descheduler/` renders nothing: the descheduler is retired, and the folder stays until its Application is removed. `deploy/k8s/lab-content/` renders the page texts of the lab site into `verdify-prod`, through a small Application of its own.
 - [docs/agents/contracts.md](docs/agents/contracts.md) has the control model, the cross-layer contracts, the generated files and the focused commands: read it before changing firmware, schemas, migrations or settings. A code comment or check message that cites "AGENTS.md rule 6" means the readback rule in that file. `docs/CONTROL-ARCHITECTURE.md` and `docs/firmware-control-contract.md` explain the design. The current runbooks are indexed in [docs/runbooks/README.md](docs/runbooks/README.md). The dated reviews, designs and research files that remain are cited by code, a migration or a current document: they are history, not instructions. The other finished records are at [0c957370](https://github.com/jvallery/verdify-platform/tree/0c957370a687cc6ef35c4f1bcf89b0e0f7729870/docs).
 
 ## Build, test, deploy, verify
@@ -49,9 +49,7 @@ Then check it: the Application is Synced and Healthy at the release commit, `scr
 
 To roll back, revert the merge of the image pull request in a pull request whose title begins with rollback (`pin-origin` refuses an older digest without it), but keep a `verdify-migrate` digest that contains every applied migration, then sync and run the smoke checks again.
 
-**Descheduler.** The Application `verdify-descheduler` reads `main` and has no automatic sync: after the merge, the objects you changed are synced at the merge commit. Read [deploy/k8s/descheduler/descheduler-arm.md](deploy/k8s/descheduler/descheduler-arm.md) first. It evicts nothing today: the only pods that carry its opt-in label (`verdify-api`, `-mcp` and `-lab`) are in a class that it does not touch.
-
-**Priority classes and disruption budgets.** Every pod runs at one of the cluster's three ladder classes; the [workload mapping and history](docs/runbooks/k3s-operations.md#priority-class-mapping) name them. Every PodDisruptionBudget is `maxUnavailable: 1` with `unhealthyPodEvictionPolicy: AlwaysAllow`. The descheduler's `priorityThreshold` stays 100001, so it could evict only `estate-app` and below, never the device writers or the database, and no pod of these classes carries its opt-in label. This repository declares no PriorityClass.
+**Priority classes and disruption budgets.** Every pod runs at one of the cluster's three ladder classes; the [workload mapping and history](docs/runbooks/k3s-operations.md#priority-class-mapping) name them. Every PodDisruptionBudget is `maxUnavailable: 1` with `unhealthyPodEvictionPolicy: AlwaysAllow`. This repository declares no PriorityClass.
 
 These workloads run a single replica by design; do not scale them up:
 
