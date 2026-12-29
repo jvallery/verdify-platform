@@ -1,4 +1,4 @@
--- Campaign schema: db/migrations/359-compress-state-and-action-log.sql 2e7e92c71ec8552f3b6db334b88d97a19a3df51a20e9707569b8ea4bd4a80ba4
+-- Campaign schema: db/migrations/360-name-hydroponic-planting.sql 2b47946204f23dc8ff102a8ee75cacbc00b23e272f430be0f6ca6ec130f6cec5
 --
 -- PostgreSQL database dump
 --
