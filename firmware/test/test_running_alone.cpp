@@ -126,6 +126,71 @@ TEST(house_reading_is_the_median_of_the_valid_wall_probes) {
     PASS();
 }
 
+// The house reading of release 1b062c2f (2026.12.23.0945), copied word for word. One probe above 2.5 kPa beside three
+// normal ones must steer the house exactly as it did there. A release that means to change the house reading changes
+// this copy in the same commit.
+namespace release_1b062c2f {
+inline float wall_median(float* v, int n) noexcept {
+    if (n < 1) return NAN;
+    for (int i = 1; i < n; ++i) {
+        const float x = v[i];
+        int j = i;
+        for (; j > 0 && x < v[j - 1]; --j) v[j] = v[j - 1];
+        v[j] = x;
+    }
+    return 0.5f * (v[(n - 1) / 2] + v[n / 2]);
+}
+inline IndoorReading wall_reading(float avg_temp_f, float avg_rh_pct, float avg_vpd_kpa, float avg_dew_point_f) noexcept {
+    const float rh = humidity_reading_pct(avg_rh_pct, running_alone_k::WALL_RH_SATURATION_MAX_PCT);
+    if (!std::isfinite(rh)) return {avg_temp_f, NAN, NAN, NAN, IndoorSource::kWall, false};
+    const bool measured = rh == avg_rh_pct;
+    const float vpd = measured && std::isfinite(avg_vpd_kpa) ? avg_vpd_kpa : indoor_vpd_kpa(avg_temp_f, rh);
+    const float dp = measured && std::isfinite(avg_dew_point_f) ? avg_dew_point_f : dew_point_magnus_f(avg_temp_f, rh);
+    return {avg_temp_f, rh, vpd, dp, IndoorSource::kWall, true};
+}
+}  // namespace release_1b062c2f
+
+TEST(house_reading_with_a_dry_south_wall_equals_release_1b062c2f) {
+    auto same = [](float a, float b) { return (std::isnan(a) && std::isnan(b)) || a == b; };
+    int compared = 0;
+    for (float south_t : {70.0f, 78.0f, 86.0f, 95.0f})
+        for (float south_rh : {15.0f, 30.0f, 45.0f, 60.0f})
+            for (float t : {57.0f, 64.0f, 71.0f})
+                for (float rh : {45.0f, 58.0f, 72.0f, 101.0f})
+                    for (int missing = -1; missing < 4; ++missing) {
+                        const float T[4] = {t, south_t, t + 1.5f, t + 3.0f};
+                        const float H[4] = {rh, south_rh, rh - 2.0f, rh - 5.0f};
+                        float now[3][4], was[3][4];
+                        int n = 0;
+                        for (int k = 0; k < 4; ++k) {
+                            if (k == missing) continue;
+                            now[0][n] = was[0][n] = T[k];
+                            now[1][n] = was[1][n] = H[k];
+                            now[2][n] = was[2][n] = indoor_vpd_kpa(T[k], H[k]);
+                            ++n;
+                        }
+                        float a[3], b[3];
+                        for (int q = 0; q < 3; ++q) {
+                            a[q] = wall_median(now[q], n);
+                            b[q] = release_1b062c2f::wall_median(was[q], n);
+                            ASSERT_TRUE(same(a[q], b[q]));
+                        }
+                        const IndoorReading x = select_indoor_reading(a[0], a[1], a[2], dew_point_magnus_f(a[0], a[1]),
+                                                                      true, 80.0f, 40.0f);
+                        const IndoorReading y =
+                            release_1b062c2f::wall_reading(b[0], b[1], b[2], dew_point_magnus_f(b[0], b[1]));
+                        ASSERT_TRUE(same(x.temp_f, y.temp_f) && same(x.rh_pct, y.rh_pct) && same(x.vpd_kpa, y.vpd_kpa));
+                        ASSERT_TRUE(same(x.dew_point_f, y.dew_point_f) && x.humidity_valid == y.humidity_valid);
+                        ASSERT_TRUE(x.source == y.source);
+                        ++compared;
+                    }
+    ASSERT_EQ(compared, 960);
+    // The case this is about: south at 90 F and 3.4 kPa, the others inside the band. The house reads the others.
+    float vpd[4] = {1.06f, 3.40f, 0.98f, 1.12f};
+    ASSERT_NEAR(wall_median(vpd, 4), 1.09f, 1e-4f);
+    PASS();
+}
+
 TEST(a_wall_probe_that_comes_and_goes_moves_the_house_by_half_the_middle_gap) {
     // #2184: the step when four valid probes become three, whichever one drops out: half the distance between the
     // middle two (68.4 and 69.0), and never toward the probe in heated air.
