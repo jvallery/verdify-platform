@@ -117,6 +117,9 @@ test("every alert type in ALERT_TYPES has a title and one sentence, the leak ale
     expect(about.slice(0, -1).split(/\.\s/), type).toHaveLength(1);
     expect(`${words("alert_type", type)} ${about}`, type).not.toMatch(/hermes|esp32|nvs|dispatcher|mcp|_/i);
   }
+  // The host raises this one for an absent row and for a row stored before its day was over: both texts say so.
+  expect(words("alert_type", "daily_record_missing")).toMatch(/missing or only partial/);
+  expect(alertAbout("daily_record_missing")).toMatch(/missing, or had been stored before the day was over/);
   expect(alertAbout("pump_cavitation")).toBeNull();
 });
 
