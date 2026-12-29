@@ -85,6 +85,17 @@ def test_nothing_opens_as_offline_for_10_minutes_after_a_start(monkeypatch, minu
     assert conn.refresh_only == (set() if opens else offline)
 
 
+@pytest.mark.parametrize("just_started", [True, False])
+def test_nothing_opens_as_offline_while_the_database_has_just_come_back(monkeypatch, just_started):
+    """The ingestor runs on, and the readings it buffered are not stored yet; what stays silent opens afterwards."""
+    monkeypatch.setattr(alerts, "_STARTED_AT", datetime.now(UTC) - timedelta(days=3))
+    stale = {"sensor_id": "climate.vpd_avg", "type": "humidity", "staleness_ratio": 2.4}
+    conn = Conn(rows={"FROM v_sensor_staleness": [stale]}, val={"pg_postmaster_start_time()": just_started})
+    offline = {(a["alert_type"], a["sensor_id"]) for a in monitor_pass(monkeypatch, conn)["sensor_offline"]}
+    assert ("sensor_offline", "climate.vpd_avg") in offline
+    assert conn.refresh_only == (offline if just_started else set())
+
+
 TEMP_SQL = "SELECT ts, temp_avg FROM climate WHERE temp_avg IS NOT NULL AND ts >= now() - interval '10 minutes'"
 
 

@@ -90,7 +90,7 @@ def test_reviewer_write_is_critical_and_validates():
 
 
 def test_one_probe_far_from_the_middle_value_needs_most_of_two_hours():
-    good = {"temp_north": 70, "temp_south": 70.5, "temp_east": 71, "temp_west": 70.2}
+    good = {"temp_north": 70, "temp_south": 70.5, "temp_east": 71, "temp_west": 70.2, "solar_altitude_deg": -20.0}
     bad = {**good, "temp_west": 83}
     assert cov.probes_alert([bad] * 107 + [good] * 13) is None  # 107 of 120 is under 90 %
     assert cov.probes_alert([bad] * 79) is None  # fewer than 80 judged rows
@@ -101,10 +101,27 @@ def test_one_probe_far_from_the_middle_value_needs_most_of_two_hours():
     sun_on_south = {**good, "temp_south": 88}
     assert cov.probes_alert([sun_on_south] * 85 + [good] * 30) is None
     # Two probes far from each other, but none far from the middle value.
-    apart = {"temp_north": 60, "temp_south": 80, "temp_east": 70, "temp_west": 70}
+    apart = {**good, "temp_north": 60, "temp_south": 80, "temp_east": 70, "temp_west": 70}
     assert cov.probes_alert([apart] * 120) is None
-    two_probes = {"temp_north": 60, "temp_south": 80, "temp_east": None, "temp_west": None}
+    two_probes = {**good, "temp_north": 60, "temp_south": 80, "temp_east": None, "temp_west": None}
     assert cov.probes_alert([two_probes] * 120) is None  # fewer than three probes are not judged
+
+
+@pytest.mark.parametrize(
+    ("probe", "reading", "altitude", "opens"),
+    [
+        ("temp_south", 90.5, 25.0, False),  # the sun on the south wall: 20 F warm, the most on record
+        ("temp_south", 90.5, -5.0, True),  # as warm without the sun: a broken probe
+        ("temp_south", 90.5, None, True),
+        ("temp_south", 96.0, 25.0, True),  # broken by day: warmer than the sun makes it
+        ("temp_south", 32.0, 25.0, True),  # broken by day: cold
+        ("temp_west", 90.5, 25.0, True),  # the sun excuses the south probe only
+    ],
+)
+def test_the_sun_excuses_a_warm_south_probe_and_no_broken_one(probe, reading, altitude, opens):
+    row = {"temp_north": 70, "temp_south": 70.5, "temp_east": 71, "temp_west": 70.2, "solar_altitude_deg": altitude}
+    env = cov.probes_alert([{**row, probe: reading}] * 120)
+    assert (env["details"]["off_median"] == [probe]) if opens else env is None
 
 
 def test_utilities_skip_a_missing_yesterday_and_need_ten_days():

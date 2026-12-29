@@ -502,8 +502,10 @@ _STALE_EXCLUDE = frozenset(
 # Change-only entities: a relay or state that does not change writes no row, so age is not silence (gap 10).
 # The controller's silence is the diagnostics device row and VerdifyControllerDark.
 _CHANGE_ONLY_PREFIXES = ("equipment.", "state.")
-# At an ingestor start every value is as old as the stop: for 10 minutes no offline alert opens (#2187).
+# At an ingestor start every value is as old as the stop, and after a database start the readings buffered meanwhile are
+# not stored yet: for 10 minutes after either no offline alert opens (#2187).
 _STARTED_AT = datetime.now(UTC)
+_DATABASE_JUST_STARTED_SQL = "SELECT now() - pg_postmaster_start_time() < interval '10 minutes'"
 
 
 def _offline_device(sensor_id: str) -> str | None:
@@ -1765,7 +1767,7 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
         # an unreadable table. Shared lifecycle write failures still propagate.
         silences = await _active_alert_silences(conn)
         refresh_only_keys = set(leak_refresh_only_keys)
-        if datetime.now(UTC) - _STARTED_AT < _td(minutes=10):
+        if datetime.now(UTC) - _STARTED_AT < _td(minutes=10) or await conn.fetchval(_DATABASE_JUST_STARTED_SQL):
             refresh_only_keys.update(
                 (a["alert_type"], a["sensor_id"]) for a in alerts if a["alert_type"] in PROBE_OFFLINE_ALERT_TYPES
             )

@@ -916,15 +916,26 @@ def drying_refused_alert(row: Mapping | None) -> dict | None:
 # ── Gap 14: a wall probe far from the middle value for two hours ─────────────
 # Since the first controller update (1b062c2f) the controller holds the house on the middle value of its four wall
 # probes (#2184), so one probe that differs no longer steers anything. The warning is for a probe that drifts, fails or
-# has come loose: over 12 F from the middle value in 90 % of two hours. The south probe hangs in the sun and in the furnace's warm air. In
-# its worst two hours from November 17 to December 23, 2026 it was that far off in 74 % of the readings (85 of 115, on
-# the morning of November 24), so it stays quiet (#2187).
+# has come loose: over 12 F from the middle value in 90 % of two hours.
+# The south probe hangs in the sun and in the furnace's warm air. From November 17 to December 28, 2026 it read up to
+# 20.1 F over the middle value by day and 15.0 F by night, and never 2 F under it. On clear days of about the same sun it was over 12 F
+# for 116 to 186 minutes a day in mid-December and 275 to 373 on December 26 to 28, and on December 26 that opened a
+# false warning. So with the sun up, and only when it reads warm, it may differ by 24 F. That replay's worst two hours
+# are then 56 % far off. A south probe that reads warm by less than that shows after sunset, one that reads cold at once (#2187).
 PROBE_OFF_MEDIAN_F = 12.0
+SOUTH_SUN_OFF_MEDIAN_F = 24.0
 PROBE_MIN_ROWS = 80
 WALL_PROBES = ("temp_north", "temp_south", "temp_east", "temp_west")
 PROBES_SQL = """
-SELECT temp_north, temp_south, temp_east, temp_west FROM climate WHERE ts > now() - interval '2 hours'
+SELECT temp_north, temp_south, temp_east, temp_west, solar_altitude_deg
+  FROM climate WHERE ts > now() - interval '2 hours'
 """
+
+
+def _probe_limit(probe: str, above: bool, sun_altitude: float | None) -> float:
+    """How far a wall probe may be from the middle value; an unknown sun altitude counts as night."""
+    in_the_sun = probe == "temp_south" and above and sun_altitude is not None and sun_altitude > 0
+    return SOUTH_SUN_OFF_MEDIAN_F if in_the_sun else PROBE_OFF_MEDIAN_F
 
 
 def probes_alert(rows: Sequence[Mapping]) -> dict | None:
@@ -937,7 +948,7 @@ def probes_alert(rows: Sequence[Mapping]) -> dict | None:
         middle = statistics.median(values.values())
         spread = max(spread, max(values.values()) - min(values.values()))
         for p, v in values.items():
-            if abs(v - middle) > PROBE_OFF_MEDIAN_F:
+            if abs(v - middle) > _probe_limit(p, v > middle, row["solar_altitude_deg"]):
                 far.setdefault(p, []).append(abs(v - middle))
     off = {p: distances for p, distances in far.items() if len(distances) >= 0.9 * judged}
     if judged < PROBE_MIN_ROWS or not off:
