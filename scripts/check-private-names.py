@@ -44,7 +44,6 @@ EXCEPTIONS: dict[str, tuple[set[str], str]] = {
     "db/migrations/291-energy-daily-load-magnitude.sql": ({"device"}, APPLIED),
     "deploy/k8s/base/ingestor-deployment.yaml": ({"host"}, PLACEMENT),
     "deploy/k8s/components/greenhouse-brief/cronjob.yaml": ({"host"}, PLACEMENT),
-    "deploy/k8s/descheduler/policy-configmap.yaml": ({"host"}, PLACEMENT),
     "deploy/k8s/overlays/prod/ha-stateless-spread.patch.yaml": ({"host"}, PLACEMENT),
     "deploy/k8s/overlays/prod/ingestor-resilience.patch.yaml": ({"host"}, PLACEMENT),
     "deploy/k8s/overlays/prod/kustomization.yaml": ({"host"}, PLACEMENT),

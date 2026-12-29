@@ -62,7 +62,7 @@ What grows in the greenhouse, and how it is fed, is in [docs/planner/greenhouse-
 | [`db/`](db) | Migrations, the migration runner, views and functions |
 | [`grafana/`](grafana) | Dashboard sources and provisioning |
 | [`site/`](site) | The Quartz generator of the lab site; its pages are in [`deploy/k8s/lab-content/`](deploy/k8s/lab-content) |
-| [`deploy/k8s/`](deploy/k8s) | Kustomize sources for production, the dashboard, the lab pages and the descheduler |
+| [`deploy/k8s/`](deploy/k8s) | Kustomize sources for production, the dashboard and the lab pages |
 | [`scripts/`](scripts) | Generators, smoke checks, recovery, firmware release and the lab publisher |
 | [`ci/`](ci), [`.github/`](.github) | The CI steps and workflows |
 | [`tests/`](tests) | Python tests: logic, drift guards, manifests, database, and smoke tests of the live system |
@@ -169,7 +169,6 @@ Production runs on Kubernetes, delivered by Argo CD from `main`. A merge builds 
 | Dashboard | Merging its image pull request deploys it | `scripts/dashboard-smoke.sh --expected-web-sha <commit>` |
 | Production services | The maintainer merges the image pull request, then syncs the whole Application by hand. Migrations run first | `scripts/k3s-smoke.sh smoke`, and `device-monitor`, which must show exactly one connection to the controller |
 | Lab pages (text) | Merging puts the text on the site within 70 minutes | The page itself |
-| Descheduler | Merge, then a sync by hand | Its next scheduled run |
 | Firmware | Built, signed, verified and flashed by attended release Jobs. Only commits on `main`, and the flash step runs the preflight itself | The running version, then the checks after the flash in the runbook |
 
 These steps need access to the cluster. The exact procedures are in [AGENTS.md](AGENTS.md), [docs/runbooks/prod-promotion.md](docs/runbooks/prod-promotion.md), [docs/runbooks/dashboard.md](docs/runbooks/dashboard.md), [docs/runbooks/lab-content-pipeline.md](docs/runbooks/lab-content-pipeline.md) and [docs/runbooks/firmware-signed-artifacts.md](docs/runbooks/firmware-signed-artifacts.md).

@@ -1,23 +1,7 @@
-# The manual Argo CD Application verdify-descheduler renders these ten objects:
-# the adopted Namespace, the ServiceAccount, Role and RoleBinding, the policy
-# ConfigMap, the CronJob, the egress NetworkPolicy (the kube-API and DNS only) and the
-# namespace-wide ingress default-deny, and the namespace baseline (one LimitRange and one
-# ResourceQuota).
-# The cluster-scoped ClusterRole and ClusterRoleBinding verdify-descheduler are
-# declared in jvallery/estate-platform, which also declares the Application
-# (it tracks main, with no automatic sync) and the AppProject. Existing namespace labels are preserved.
-# See descheduler-arm.md for delivery, verification, pause and the inverse.
+# Renders nothing: the descheduler is retired. It could evict no pod, and hard spread rules in
+# overlays/prod keep the replicas apart. The Argo CD Application verdify-descheduler still reads
+# this folder, so it stays until that Application is removed.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
-resources:
-  - namespace.yaml
-  - rbac.yaml
-  - policy-configmap.yaml
-  - cronjob.yaml
-  - egress-kube-api.yaml
-  - ingress-default-deny.yaml
-  - namespace-budget.yaml
-
-patches:
-  - path: source-owned-fields-ssa.patch.yaml
+resources: []

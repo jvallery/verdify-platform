@@ -11,9 +11,6 @@
 #     flasher (a preempted flash would leave a device half-written).
 #   estate-batch (-100, Never preempts): rebuildable periodic jobs.
 #   The PreSync hook Jobs run at estate-app: a preempted hook would stall the release.
-# The descheduler's priorityThreshold (100001) is unchanged, so it may evict
-# estate-app and below only; estate-production pods (including the ingestor,
-# setpoint server and verdify-db) are never descheduler candidates.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

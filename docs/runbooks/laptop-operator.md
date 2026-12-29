@@ -375,7 +375,7 @@ often as needed. Overrides need the documented reason-bearing environment values
 | Surface | Current value |
 |---|---|
 | Namespace | `verdify-prod` (plus `verdify-dashboard` for the dashboard web) |
-| Argo CD apps | `verdify-prod-dark` and `verdify-descheduler` (manual sync); `verdify-dashboard` and the one for the lab page texts (automated) |
+| Argo CD apps | `verdify-prod-dark` and `verdify-descheduler` (manual sync; the second renders nothing); `verdify-dashboard` and the one for the lab page texts (automated) |
 | Public URLs | lab, labs, graphs, api, mcp and dashboard (.verdify.ai) |
 | Database | `verdify-db` (TimescaleDB; single writer of device data: the ingestor) |
 | Device | the ingestor is the only controller connection (replicas 1, Recreate); the setpoint server is the second device-affecting writer (Home Assistant grow lights) |
@@ -389,6 +389,6 @@ Edge path: the Cloudflare tunnel (jvallery/network-infra) to the shared apps Tra
 
 - Argo CD Application declarations: kept outside this repository. Four Applications sync its paths:
   `verdify-prod-dark` (`deploy/k8s/overlays/prod`), `verdify-dashboard` (`deploy/k8s/dashboard`),
-  `verdify-descheduler` (`deploy/k8s/descheduler`) and the one for `deploy/k8s/lab-content`; `AGENTS.md` says how each is delivered.
+  `verdify-descheduler` (`deploy/k8s/descheduler`, which renders nothing until that Application is removed) and the one for `deploy/k8s/lab-content`; `AGENTS.md` says how each is delivered.
 - Database dumps: the static PV `verdify-db-dumps-prod` (RWX), which the maintainer declares and copies off site; this repository declares only the PVC
   `verdify-prod/verdify-db-dumps`.
