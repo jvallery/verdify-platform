@@ -197,9 +197,6 @@ patches:
   # changes the sole writer podSpec and needs an attended convergence.
   # HA-3.1 (#239): the sole device writer leaves a dead node after 20 s. See the file's header.
   - path: ingestor-fast-failover.patch.yaml
-  # #113 publish-all: prod re-emits every flushed telemetry row onto the fan-out
-  # bus (verdify-mqtt) so dev/stage subscribers mirror it. prod-only env.
-  - path: publish-all-configmap.yaml
   # #212 HERMES_URL: repoint the ingestor's Hermes gateway POST (the daily review) off the
   # VM-era loopback default (127.0.0.1:8642) onto the in-cluster hermes-iris
   # ClusterIP Service. Env-only override; no ingestor rebuild. See
