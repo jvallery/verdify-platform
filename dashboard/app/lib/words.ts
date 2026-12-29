@@ -409,7 +409,7 @@ const ALERT_ABOUT = {
   relay_counter_mismatch: "Yesterday the controller's own counters and the stored record differed by more than 2 starts or 10 %, or by more than 30 min of run time.",
   utility_out_of_baseline: "Yesterday's electricity, gas or water was over 1.5 times the usual high of the last 30 days, or the meter covered under 70 % of the day.",
   drying_refused_all_day: "Yesterday the house wanted drying, and every time drying was refused because it cost more than the limit.",
-  probes_disagree: "A wall temperature probe was more than 12 °F from the middle value of the four for 2 hours. The south probe may read up to 24 °F warmer while the sun is up.",
+  probes_disagree: "A wall temperature probe was more than 12 °F from the middle value of the four for 2 hours, or the south probe more than 24 °F above it with the sun up.",
   owner_value_changed: "A value the owner set was confirmed, then the controller reported a different value for 15 minutes.",
   outdoor_none_indoor_degraded: "For 10 minutes there was no outdoor reading and fewer than four indoor probes answered.",
   outdoor_intake_only: "The weather station was silent for 30 minutes, so the controller reads outdoor air from the intake probe.",
