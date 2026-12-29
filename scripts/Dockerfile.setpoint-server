@@ -14,7 +14,7 @@
 # PROD-ONLY: because it writes the live grow lights, the workload built from this
 # image is referenced ONLY by overlays/prod (alongside the prod device-egress
 # allow). It is NEVER added to overlays/dev or overlays/staging, and NEVER to the
-# base. Same containment pattern as the prod-only mqtt-broker fan-out source.
+# base.
 #
 # CODE-CHANGE GATE (migration doc §A1, NOT yet landed): scripts/setpoint-server.py
 # today hardcodes get_db_url() -> localhost:5432 (reading /srv/verdify/.env for the

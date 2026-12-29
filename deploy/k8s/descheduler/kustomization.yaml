@@ -1,7 +1,0 @@
-# Renders nothing: the descheduler is retired. It could evict no pod, and hard spread rules in
-# overlays/prod keep the replicas apart. The Argo CD Application verdify-descheduler still reads
-# this folder, so it stays until that Application is removed.
-apiVersion: kustomize.config.k8s.io/v1beta1
-kind: Kustomization
-
-resources: []

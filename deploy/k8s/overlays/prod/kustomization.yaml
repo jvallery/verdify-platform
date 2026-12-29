@@ -79,8 +79,6 @@ resources:
   # The namespace's one ResourceQuota, sized in resourcequota.yaml.
   - resourcequota.yaml
 
-# verdify-mqtt fan-out broker (#113) — referenced as a Component, NOT added to
-# base, so future overlays must opt in explicitly. It runs in PROD ONLY.
 # Reviewed physical-clone projection for the exact atomic 240–248 migration.
 # Argo creates this ConfigMap before the PreSync migrate Job; Kustomize rewrites
 # the Job volume reference to its content-hashed name.
@@ -118,7 +116,6 @@ components:
   # toolchain in a per-Job emptyDir; the unused toolchain-cache PVC was
   # retired on 2026-11-04.
   - ../../components/firmware-builder
-  - ../../components/mqtt-broker
   # #118 verdify-setpoint-server — the grow-light writer + setpoint diagnostics.
   # PROD-ONLY: it is a DEVICE-AFFECTING writer (toggles the live grow lights via
   # HA), so it must stay prod-only.

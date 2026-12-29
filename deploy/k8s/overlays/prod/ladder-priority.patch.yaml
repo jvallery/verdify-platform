@@ -2,8 +2,8 @@
 # ladder. Serving, data-critical and device-writer workloads run at estate-production
 # (ha-serving-resources.yaml, traefik, data-tier-priority.patch.yaml,
 # ingestor-fast-failover.patch.yaml); the workloads below had no class.
-#   estate-production (1000000): the MQTT broker (ESP32 device path), the lab
-#     cache origin (behind the public lab site), the operator API (one replica;
+#   estate-production (1000000): the lab cache origin (behind the public lab
+#     site), the operator API (one replica;
 #     the greenhouse alert feed is its metrics endpoint) and the database's base
 #     backup (it can run on the database's node only, so it makes room there).
 #   estate-app (100000): exporters, render cache, the planner gateway,
@@ -11,15 +11,6 @@
 #     flasher (a preempted flash would leave a device half-written).
 #   estate-batch (-100, Never preempts): rebuildable periodic jobs.
 #   The PreSync hook Jobs run at estate-app: a preempted hook would stall the release.
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: verdify-mqtt
-spec:
-  template:
-    spec:
-      priorityClassName: estate-production
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:

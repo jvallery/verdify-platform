@@ -131,12 +131,10 @@ async def test_unchanged_pass_stores_no_readback_but_confirms_all_and_marks_the_
     await publish(pool, T0 + timedelta(seconds=60))
     assert connection.rows == []
     assert {name for name, _value, _tol in connection.confirmations} == set(values)
-    assert connection.events[:5] == ["begin", "insert", "confirm", "pass", "commit"]
+    assert connection.events == ["begin", "insert", "confirm", "pass", "commit"]
     marker = connection.passes[-1]
     assert marker[0] == T0 + timedelta(seconds=60) and marker[1] == ingestor.READBACK_PASS_ENTITY
     assert marker[2] == f"stored=0 of={len(values)}"
-    # Everything is still fanned out.
-    assert connection.events.count("fanout") == len(values)
 
 
 @pytest.mark.asyncio

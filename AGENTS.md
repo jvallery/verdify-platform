@@ -21,7 +21,7 @@ the older orchids-only inventory and camera guesses about the wall crops.
 Where things are:
 
 - `firmware/` is the controller (`firmware/lib/climate_law.h` is the climate law). `ingestor/`, `api/`, `mcp/`, `dashboard/`, `grafana/` and `site/` are the services. Iris's profile is in `deploy/k8s/components/hermes-iris/`, its prompt in `ingestor/review_prompt.py`. `db/migrations/` and `verdify_schemas/` are the data contract.
-- `deploy/k8s/base`, `components/*` and `overlays/prod` render production; `deploy/k8s/dashboard/` renders the other namespace. `deploy/k8s/descheduler/` renders nothing: the descheduler is retired, and the folder stays until its Application is removed. `deploy/k8s/lab-content/` renders the page texts of the lab site into `verdify-prod`, through a small Application of its own.
+- `deploy/k8s/base`, `components/*` and `overlays/prod` render production; `deploy/k8s/dashboard/` renders the other namespace. `deploy/k8s/lab-content/` renders the page texts of the lab site into `verdify-prod`, through a small Application of its own.
 - [docs/agents/contracts.md](docs/agents/contracts.md) has the control model, the cross-layer contracts, the generated files and the focused commands: read it before changing firmware, schemas, migrations or settings. A code comment or check message that cites "AGENTS.md rule 6" means the readback rule in that file. `docs/CONTROL-ARCHITECTURE.md` and `docs/firmware-control-contract.md` explain the design. The current runbooks are indexed in [docs/runbooks/README.md](docs/runbooks/README.md). The dated reviews, designs and research files that remain are cited by code, a migration or a current document: they are history, not instructions. The other finished records are at [0c957370](https://github.com/jvallery/verdify-platform/tree/0c957370a687cc6ef35c4f1bcf89b0e0f7729870/docs).
 
 ## Build, test, deploy, verify
@@ -56,7 +56,6 @@ These workloads run a single replica by design; do not scale them up:
 - `verdify-db` (StatefulSet) runs a single replica: it is the single-writer database (host-loss figures: #1545).
 - `verdify-ingestor` runs a single replica: it is the only writer to the controller, fenced by its writer Lease; two would double-write device state.
 - `verdify-setpoint-server` runs a single replica: it is a device-affecting writer (grow lights through Home Assistant) and needs one actuator owner.
-- `verdify-mqtt` runs a single replica: the in-namespace broker keeps the controller clients' session state in memory, and a second broker would split subscriptions.
 - `verdify-hermes-iris` runs a single replica: it is the sole planner gateway, with its run state on a ReadWriteOnce claim.
 - `verdify-grafana` runs a single replica: its SQLite state is on a ReadWriteOnce claim; the replicated render cache serves public panels while it restarts.
 - `verdify-operator-api` runs a single replica: it is the operator-only path behind the dashboard backend, and a restart is acceptable.

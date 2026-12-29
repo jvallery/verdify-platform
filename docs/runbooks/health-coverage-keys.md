@@ -4,7 +4,7 @@ Which metric shows that a part of Verdify is up. The rules that read these metri
 
 ## Workload availability
 
-Use `kube_deployment_status_replicas_available{namespace="verdify-prod",deployment="NAME"}`, one rule condition for each Deployment. A rule must catch both zero available replicas and a series that is absent: an `absent()` over a regular expression does not notice one missing member. An HTTP probe of a public endpoint does not cover an internal broker or worker, such as `verdify-mqtt` or `verdify-hermes-iris`.
+Use `kube_deployment_status_replicas_available{namespace="verdify-prod",deployment="NAME"}`, one rule condition for each Deployment. A rule must catch both zero available replicas and a series that is absent: an `absent()` over a regular expression does not notice one missing member. An HTTP probe of a public endpoint does not cover an internal worker, such as `verdify-hermes-iris`.
 
 ## Scheduled work
 

@@ -214,12 +214,6 @@ def context(monkeypatch):
     monkeypatch.setattr(ingestor, "device_value_since", lambda _at, _seen: True)
     connection = Connection()
 
-    def fanout(_table, _row):
-        assert not connection.active and connection.events[-1] in ("commit", "fanout")
-        connection.events.append("fanout")
-
-    monkeypatch.setattr(ingestor, "_fanout_publish", fanout)
-
     # These tests cannot open a real database or create another pool.
     def forbidden(*_args, **_kwargs):
         raise AssertionError("no real connection/pool in snapshot fakes")
@@ -230,7 +224,7 @@ def context(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_snapshot_confirmation_and_fanout_use_one_committed_immutable_map(context):
+async def test_snapshot_and_confirmation_use_one_committed_immutable_map(context):
     values, connection, pool = context
     shared.register_setpoint_snapshot_publisher()
     connection.after_insert = lambda: values.update(mister_water_budget_gal=150.0)
@@ -240,13 +234,12 @@ async def test_snapshot_confirmation_and_fanout_use_one_committed_immutable_map(
     assert snapshot == confirmed and snapshot["mister_water_budget_gal"] == 125.0
     assert snapshot["fallback_window_s"] == 100.0
     assert len({ts for ts, _name, _value in connection.rows}) == 1
-    assert connection.events[:5] == ["begin", "insert", "confirm", "pass", "commit"]
-    assert connection.events[5:] == ["fanout"] * len(snapshot)
+    assert connection.events == ["begin", "insert", "confirm", "pass", "commit"]
     assert not shared.setpoint_snapshot_is_current(3)  # Live values advanced during INSERT.
 
 
 @pytest.mark.asyncio
-async def test_confirmation_failure_rolls_back_and_never_fanouts_or_acknowledges(context):
+async def test_confirmation_failure_rolls_back_and_never_acknowledges(context):
     _values, connection, pool = context
     shared.register_setpoint_snapshot_publisher()
     connection.fail_confirmation = True
@@ -312,7 +305,7 @@ async def test_missing_canonical_field_never_acknowledges_even_if_other_rows_com
 
 
 @pytest.mark.asyncio
-async def test_shadow_publisher_writes_and_fanouts_nothing(context, monkeypatch):
+async def test_shadow_publisher_writes_nothing(context, monkeypatch):
     _values, connection, pool = context
     monkeypatch.setattr(shared, "is_shadow_mode", lambda: True)
     await ingestor._publish_setpoint_snapshot(pool, datetime.now(UTC))
@@ -388,7 +381,6 @@ async def test_flush_loop_confirmation_matches_snapshot_when_callback_arrives_du
     )
     monkeypatch.setattr(ingestor, "_report_spool_health", lambda: None)
     monkeypatch.setattr(ingestor, "_observation_spool_enabled", lambda: False)
-    monkeypatch.setattr(ingestor, "_fanout_publish", lambda *_args: None)
     for name in ("pending_states", "pending_override_events", "pending_setpoints", "pending_logs"):
         monkeypatch.setattr(ingestor.state, name, [])
     for name in (

@@ -475,7 +475,6 @@ def test_controller_intent_on_and_lutron_off_store_separate_keys(env, monkeypatc
     monkeypatch.setattr(ingestor, "state", ingestor.State())
     monkeypatch.setattr(ingestor.shared, "transport_generation", 3)
     monkeypatch.setattr(ingestor, "_equipment_source_now", lambda: observed_at)
-    monkeypatch.setattr(ingestor, "_fanout_publish", lambda *args: None)
     ingestor.state.key_to_object_id[11] = "grow_light_main"
     ingestor.state.key_to_type[11] = "switch"
 
