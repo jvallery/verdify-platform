@@ -276,7 +276,7 @@ images:
     digest: sha256:25dff0401f2b1bbcc5a8391464393e0c5a67b3c425fba6068581b869712f0c3c
   - name: ghcr.io/verdifyconsultancy/verdify-ingestor
     newName: registry.vallery.net/verdifyconsultancy/verdify-ingestor
-    digest: sha256:1806f90f21787afcb76b7b408763538242a055e16945bea08f19d1bef7142a7d
+    digest: sha256:cc1fdf8f992098e136d3d3abc9e1498b6ca4c8f6d32d0365b78e590cfc78ccaf
   - name: ghcr.io/verdifyconsultancy/verdify-migrate
     newName: registry.vallery.net/verdifyconsultancy/verdify-migrate
     digest: sha256:bc57db1641e3fc69e3c8d320095fb9fd30b1cfe3c67a8431afae24b594a3e6af
@@ -286,7 +286,7 @@ images:
   # @sha256 (zot custody copy, #1363) is pinned inline in the component.
   - name: ghcr.io/verdifyconsultancy/verdify-setpoint-server
     newName: registry.vallery.net/verdifyconsultancy/verdify-setpoint-server
-    digest: sha256:c583020759a6371077aebdc091800223a8a87f1e8ead49e6d0e6ba7a64b8d987
+    digest: sha256:f25333fe8c94d94204131c65a8167c17eba9640149db2baddc1ef394464e361d
   - name: ghcr.io/verdifyconsultancy/verdify-lab-publisher-k3s
     newName: registry.vallery.net/verdifyconsultancy/verdify-lab-publisher-k3s
     digest: sha256:119b5eed1b26274aa740b31b8f74df7306c3ff23c151de88a478a7d539d57f0f
