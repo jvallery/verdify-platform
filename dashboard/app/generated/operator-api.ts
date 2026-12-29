@@ -702,7 +702,7 @@ export interface paths {
         };
         /**
          * Wall runs needed a week, from the soil probes and the water meter, beside the runs scheduled
-         * @description For each of the last four metered wall runs and each trusted probe in a wall pot: before is the median of the 15 minutes before the run, after the median of the same minutes a day later, and the daily fall what the pot loses until the next watering. Runs a week = 7 x daily fall / (rise + daily fall), rounded up; the driest pot decides. A run into a pot that still held 50 % gives no rise, since a full pot would confirm any schedule. A proposal: no schedule changes by itself. No MCP tool.
+         * @description For each of the last four metered wall runs and each trusted probe in a wall pot: before is the median of the 15 minutes before the run, after the median of the same minutes a day later, and the daily fall what the pot loses until the next watering. Runs a week = 7 x daily fall / (rise + daily fall), rounded up; the driest pot decides. A run into a pot that still held 50 % gives no rise, since a full pot would confirm any schedule. A run open for less than half of the shortest schedule's time is a test and is not one of the four. A proposal: no schedule changes by itself. No MCP tool.
          */
         readonly get: operations["API-IRR-14"];
         readonly put?: never;
