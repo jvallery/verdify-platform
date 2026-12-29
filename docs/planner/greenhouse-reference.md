@@ -51,6 +51,12 @@ The owner, December 22 and 23, 2026 ([#2162](https://github.com/jvallery/verdify
   ten minutes, measured).
 - **Center: Vanda orchids**, fed by hand once a week with a sprayer. Do not propose another feed on top. The wall
   fertilizer does not reach them.
+- **Hydroponic channels (east rack): mostly lettuce and peppers** (owner, December 29, 2026). Not known: how many, which
+  varieties, their stage and the fertilizer in the tank. The separate seedlings on the east rack are not identified. Both
+  crops share one tank, so the lettuce, which wants the weaker feed, sets the target after a water change: pH 5.8 to 6.2
+  and EC about 1,350 uS/cm, at most 1,400. The alert's range, pH 5.5 to 6.5 and EC 800 to 2,000, fits the mix: our
+  recipes ask for 1,000 to 1,400 for lettuce and 1,750 for growing peppers. Fruiting peppers want 2,250, too strong for
+  the lettuce: give them a tank of their own rather than a wider range.
 - **Summer 2026** was not a good time, and all is well again. The plants on the south wall changed during it. From
   June 10 to November 5 the south soil probe stood in another plant's pot (crop register).
 
