@@ -30,17 +30,23 @@ shut, stay there while it runs, and put the lever back before the controller ret
 
 **The board**
 
-It is a KinCony KC868-E16P, marked "E16P-V2.3": an ESP32 computer and 16 relays on one board. No spare was known on
-December 23, 2026. A spare must be the same model, because the image looks for the relays and the probes where this board
-has them, and it must be the version for 12 volts: there is one for 24, but the power supply in the box gives 12.
+It is a KinCony KC868-E16P, marked "E16P-V2.3": an ESP32 computer and 16 relays on one board.
+
+The owner has a spare. Nobody has confirmed yet that it fits, so read its label before you connect or load it. The label
+must say both:
+
+- **KC868-E16P**, the same model. A KC868-A16 is another board with other pins: our image is wrong for it.
+- **12 volts** (12 V). The same model exists for 24 volts, but the power supply in the box gives 12.
+
+If the label says anything else, or you cannot read it, do not use that board. Ask the maintainer.
 
 The next two parts are work inside the box, for a qualified electrician or controls technician only. Mains voltage is in
 it and in the box above it, and the small breaker does not switch all of it off.
 
 **Load a board**
 
-1. If you load a spare, first switch the old board off at the breaker and pull its network cable. Never run two at once:
-   both use the same network address.
+1. If you load a spare, first check its label, as "The board" says. Then switch the old board off at the breaker and
+   pull its network cable. Never run two at once: both use the same network address.
 2. The board needs its 12 volts while you load it: the USB socket brings data, not power. The old board has them as long
    as the breaker is on. A spare needs a 12-volt supply of its own. If there is none, leave the breaker off and move the
    two supply wires from the old board to the same terminals of the spare, DC+ and GND. Then switch the breaker on.
@@ -89,6 +95,8 @@ of April 7, 2026. The photos confirm relays 12 to 16 by the colors of their wire
 box.
 
 **Not checked yet**
+
+The spare: nobody has confirmed what its label says, or tried the board.
 
 The command: nobody has tried it here. On April 7, 2026 the board was loaded over USB with ESPHome's web installer, and
 the controller was silent for two hours.
