@@ -17,17 +17,6 @@
   ],
   "packageRules": [
     {
-      "description": "Dashboard: propose npm releases only after pnpm's 24-hour minimum release age.",
-      "matchManagers": [
-        "npm"
-      ],
-      "matchFileNames": [
-        "dashboard/**"
-      ],
-      "minimumReleaseAge": "24 hours",
-      "internalChecksFilter": "strict"
-    },
-    {
       "description": "Dashboard: update ESLint and its recommended JavaScript rules together.",
       "matchFileNames": [
         "dashboard/**"
