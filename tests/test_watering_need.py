@@ -51,7 +51,7 @@ class House:
     def __init__(self, at: str, trusted=(SOUTH,)):
         self.at, self.trusted = den(at), trusted
         self.rows, self.deltas, self.levels = [], [], {}
-        self.slots = [{"days": 85, "enabled": True, "updated_at": den("2026-10-01 08:00")}]
+        self.slots = [{"days": 85, "enabled": True, "updated_at": den("2026-10-01 08:00"), "planned_s": 600}]
 
     def run(self, start: str, gal, line_id="L01", minutes=10, klass="meter_attributed"):
         started = den(start)
@@ -62,6 +62,7 @@ class House:
                 "line_id": line_id,
                 "slot_id": 4,
                 "cause": "schedule",
+                "open_s": minutes * 60,
                 "started_at": started,
                 "ended_at": ended,
             }
@@ -178,6 +179,28 @@ def test_a_run_followed_by_another_within_a_day_is_not_measured():
     assert (answer.status, answer.runs_needed) == ("not_measured", None)
 
 
+def test_a_short_test_by_hand_is_no_run_and_never_names_the_emitter():
+    house = House("2026-12-09 12:00")
+    house.watered("2026-12-01 07:00", 42.0, 46.0)
+    house.level(den("2026-12-05 12:00") - wn.WINDOW, 43.0)
+    house.run("2026-12-05 12:00", 4, minutes=1)
+    for moment in (-wn.WINDOW, 46 * MIN, wn.DAY - wn.WINDOW):  # the pot did not notice the minute of water
+        house.level(den("2026-12-05 12:00") + moment, 43.0)
+    answer = need(house)
+    assert [run.gal for run in answer.runs] == [30]
+    assert answer.runs[0].readings[0].fall_pct_per_day == 0.94  # up to the test, which is still a watering
+    assert (answer.status, answer.runs_needed) == ("needs", 2)
+
+
+def test_a_run_counts_from_half_the_shortest_enabled_schedule():
+    def slot(planned_s, enabled):
+        return {"planned_s": planned_s, "enabled": enabled}
+
+    assert wn.shortest_open_s([slot(600, True), slot(960, True), slot(60, False)]) == 300
+    assert wn.shortest_open_s([slot(600, False)]) == 300
+    assert wn.shortest_open_s([]) == 0
+
+
 def test_a_probe_that_was_silent_says_not_measured_and_never_zero():
     house = House("2026-12-05 12:00")
     house.run("2026-12-01 07:00", 30)
@@ -246,7 +269,7 @@ def potted(weekdays: tuple[int, ...], fall: float, level: float, weeks: int) -> 
     start = den("2026-11-30 07:00")  # a Monday
     house = House("2026-11-30 07:00")
     house.at = at = start + weeks * 7 * wn.DAY - timedelta(hours=2)
-    house.slots = [{"days": sum(1 << day for day in weekdays), "enabled": True, "updated_at": start}]
+    house.slots = [{"days": sum(1 << day for day in weekdays), "enabled": True, "updated_at": start, "planned_s": 600}]
     levels: list[tuple[datetime, float]] = [(start - wn.DAY, level + fall)]
 
     def pot(moment: datetime) -> float:
@@ -323,10 +346,10 @@ def test_the_review_hears_of_a_difference_only_after_two_weeks():
     assert difference is not None
     assert (difference.runs_needed, difference.runs_scheduled) == (3, 4)
 
-    house.slots = [{"days": 0b0010101, "enabled": True, "updated_at": den("2026-10-01 08:00")}]
+    house.slots = [{"days": 0b0010101, "enabled": True, "updated_at": den("2026-10-01 08:00"), "planned_s": 600}]
     assert lasting(house) is None  # three scheduled, three needed
-    house.slots = [{"days": 85, "enabled": True, "updated_at": den("2026-10-01 08:00")}]
-    house.slots.append({"days": 42, "enabled": False, "updated_at": den("2026-12-20 08:00")})
+    house.slots = [{"days": 85, "enabled": True, "updated_at": den("2026-10-01 08:00"), "planned_s": 600}]
+    house.slots.append({"days": 42, "enabled": False, "updated_at": den("2026-12-20 08:00"), "planned_s": 600})
     assert lasting(house) is None  # someone switched a schedule off ten days ago
     assert lasting(recorded("2026-11-14 12:00")) is None  # no number, no proposal
 

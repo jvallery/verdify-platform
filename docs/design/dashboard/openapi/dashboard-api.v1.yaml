@@ -873,6 +873,7 @@ paths:
         minutes before the run, after the median of the same minutes a day later, and the daily fall what the pot loses
         until the next watering. Runs a week = 7 x daily fall / (rise + daily fall), rounded up; the driest pot decides.
         A run into a pot that still held 50 % gives no rise, since a full pot would confirm any schedule.
+        A run open for less than half of the shortest schedule's time is a test and is not one of the four.
         A proposal: no schedule changes by itself. No MCP tool.
       responses:
         '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/WateringNeed'}}}}

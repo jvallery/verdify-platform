@@ -18,6 +18,9 @@ rises and the mean of the falls go into it. The number keeps a pot where it is, 
   60 %; the rest runs off. In a full pot the rise only makes up for the fall since the last run, so the formula would
   confirm every schedule. Such a run gives a fall but no rise, and when it is the newest one there is no number: fewer
   runs may do. The number comes back with the first run into a drier pot.
+- A run that was open for less than half of the shortest schedule's time is not one of the four: a short test by hand
+  leaves too little water in the pot to stand for a scheduled run, and would name a good emitter. It still ends the
+  measurement of the run before it, like every watering.
 - A run without a usable reading says ``not_measured``. So does one that is followed by another watering within a day.
 - A run that raised the pot by less than 0.6 points, an hour later and a day later, says ``check_emitter``. When the
   newest usable run does, there is no number: more runs would not reach that pot. A run before a repair no longer counts
@@ -126,6 +129,10 @@ class Watering:
     @property
     def end(self) -> datetime:
         return max(row["ended_at"] for row in self.rows)
+
+    @property
+    def open_s(self) -> int:
+        return sum(row["open_s"] for row in self.rows)
 
 
 def waterings(rows: Sequence[Mapping[str, Any]]) -> list[Watering]:
@@ -241,10 +248,16 @@ def scheduled_runs(slots: Sequence[Mapping[str, Any]]) -> int:
     return sum(int(slot["days"]).bit_count() for slot in slots if slot["enabled"])
 
 
+def shortest_open_s(slots: Sequence[Mapping[str, Any]]) -> float:
+    """Half the open time of the shortest enabled schedule (of any, when none is enabled): a shorter run is a test."""
+    planned = [slot["planned_s"] for slot in slots if slot["enabled"]] or [slot["planned_s"] for slot in slots]
+    return min(planned, default=0) / 2
+
+
 # ── Database (bounded; parameters only) ─────────────────────────────────────
 
 _WATERINGS_SQL = """
-SELECT id, line_id, slot_id, cause, started_at, ended_at
+SELECT id, line_id, slot_id, cause, open_s, started_at, ended_at
   FROM irrigation_ledger
  WHERE greenhouse_id = $1 AND line_id = ANY($2::text[]) AND open_s > 0
    AND started_at > $3::timestamptz - $4::interval AND ended_at <= $3
@@ -258,7 +271,7 @@ SELECT ts, prior_ts, delta_gal, attribution_class
 """
 
 _SCHEDULED_SQL = """
-SELECT days, enabled, updated_at
+SELECT days, enabled, updated_at, prewet_s + on_s * count + flush_s AS planned_s
   FROM irrigation_slot
  WHERE greenhouse_id = $1 AND line_id = ANY($2::text[]) AND NOT degraded_only
 """
@@ -281,10 +294,11 @@ async def _gallons(conn, item: Watering) -> int | None:
     return watering_gallons(item, rows)
 
 
-async def _metered(conn, items: Sequence[Watering]) -> list[tuple[int, int]]:
-    """The places and gallons of the last four waterings that the meter saw, newest first."""
+async def _metered(conn, items: Sequence[Watering], shortest_s: float) -> list[tuple[int, int]]:
+    """The places and gallons of the last four waterings that were long enough and that the meter saw, newest first."""
     out: list[tuple[int, int]] = []
-    for place in range(len(items) - 1, max(len(items) - 1 - CANDIDATES, -1), -1):
+    places = [place for place, item in enumerate(items) if item.open_s >= shortest_s]
+    for place in reversed(places[-CANDIDATES:]):
         gal = await _gallons(conn, items[place])
         if gal:
             out.append((place, gal))
@@ -304,7 +318,8 @@ async def _need_at(conn, at: datetime) -> WateringNeed:
     ids = {f"climate.{probe}": probe for probe in WALL_PROBES}
     trusted = {ids[row["sensor_id"]] for row in await conn.fetch(_TRUSTED_SQL, list(ids))}
     items = waterings(await conn.fetch(_WATERINGS_SQL, GREENHOUSE_ID, list(WALL_LINES), at, LOOKBACK))
-    metered = await _metered(conn, items)
+    slots = await conn.fetch(_SCHEDULED_SQL, GREENHOUSE_ID, list(WALL_LINES))
+    metered = await _metered(conn, items, shortest_open_s(slots))
 
     # The start of each window: before a run, an hour after it, a day later, and before what ends the fall (the next
     # watering, or now).
@@ -349,7 +364,6 @@ async def _need_at(conn, at: datetime) -> WateringNeed:
         status, number = probe_need(by_probe[probe])
         probes.append(ProbeNeed(probe=probe, status=status, runs_needed=number, morning_pct=median(morning, probe)))
     status, number = wall_need(probes)
-    slots = await conn.fetch(_SCHEDULED_SQL, GREENHOUSE_ID, list(WALL_LINES))
     return WateringNeed(
         status=status,
         runs_needed=number,
