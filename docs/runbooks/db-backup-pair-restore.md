@@ -376,7 +376,28 @@ readings are in the Longhorn volume. The `pv` is only the object by which Kubern
   ```sh
   kubectl --context vallery -n verdify-prod describe pvc "$CLAIM" | grep -A9 'Used By'      # pods that name the claim
   kubectl --context vallery -n verdify-prod delete job verdify-db-base-backup-NUMBER        # each Job of these pods
-  kubectl --context vallery -n verdify-prod delete pvc "$CLAIM"                             # if there is one
+  ```
+
+  If there is a claim, delete it by name and UID with `gitops/tools/uid_delete.py`. The tool is in jvallery/estate-platform:
+  `ESTATE` is the path of a checkout of its `main`, and everything else here still runs from this repository. The first call
+  is the check and changes nothing. Give the second one, with `--apply`, only after the check has ended with `PASSED`.
+
+  The tool accepts a claim that is `Lost` or `Pending`. For one that is still `Bound` to another volume, add
+  `--for-volume "$VOLUME"` to both calls, right after `"$CLAIM_UID"`: that is the volume that is to take its place. The tool
+  refuses while a pod names the claim, a finished one too, and says what is missing. It never deletes a volume.
+
+  ```sh
+  ESTATE=../estate-platform                                                                 # the path of that checkout
+  CLAIM_UID=$(kubectl --context vallery -n verdify-prod get pvc "$CLAIM" -o jsonpath='{.metadata.uid}')
+  kubectl --context vallery proxy --address=127.0.0.1 --port=8011 & PROXY=$!; sleep 2
+  python3 "$ESTATE/gitops/tools/uid_delete.py" 8011 --claim "verdify-prod/$CLAIM" "$CLAIM_UID"            # the check
+  python3 "$ESTATE/gitops/tools/uid_delete.py" 8011 --claim "verdify-prod/$CLAIM" "$CLAIM_UID" --apply    # after PASSED
+  kill "$PROXY"
+  ```
+
+  Go on when it has printed `DELETED`, or when there was no claim:
+
+  ```sh
   kubectl --context vallery patch pv "$VOLUME" --type=json \
     -p '[{"op":"remove","path":"/spec/claimRef/uid"},{"op":"remove","path":"/spec/claimRef/resourceVersion"}]'
   kubectl --context vallery create -f "$FILE"
@@ -492,9 +513,9 @@ git diff --cached
 
 It writes the number, every new claim with its volume and its protection (also that of a copy that failed), the new archive name and the base backup's claim.
 The old claim stays in Git. A claim named with `--lost-claim` leaves it: no volume can ever bind it, and the sync would
-wait for it without end. If its object is still there as `Lost`, delete it now, before the sync:
-`kubectl --context vallery -n verdify-prod delete pvc "$CLAIM"`. Merge the pull request, then compare the render at the merge commit with what runs, and sync only when this
-passes:
+wait for it without end. If its object is still there as `Lost`, delete it now, before the sync, with
+`uid_delete.py --claim` as in step 1: first the check, then, after `PASSED`, the same call with `--apply`. Merge the pull
+request, then compare the render at the merge commit with what runs, and sync only when this passes:
 
 ```sh
 recover render --checkout .
