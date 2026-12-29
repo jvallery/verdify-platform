@@ -1192,22 +1192,40 @@ def test_gallons_a_dry_run_reads_0_a_shared_delta_null_and_no_meter_null(databas
     scenario(body)
 
 
-def test_a_ledger_row_with_no_outcome_reads_unknown_and_a_run_with_none_reads_ok(database):
+@pytest.mark.parametrize(
+    "wall_time",
+    [
+        pytest.param(None, id="two-hours-ago"),
+        pytest.param(dt.time(12, 0, 0), id="on-the-minute"),
+        pytest.param(dt.time(12, 0, 30), id="mid-minute"),
+        pytest.param(dt.time(0, 0, 0), id="first-second-of-the-day"),
+        pytest.param(dt.time(23, 59, 59), id="last-second-of-the-day"),
+    ],
+)
+def test_a_ledger_row_with_no_outcome_reads_unknown_and_a_run_with_none_reads_ok(database, wall_time):
+    """The schedule's run opened at ``wall_time`` yesterday (None: two hours before the server's now())."""
+
     async def body(f):
         await f.reporting(water_total_gal=1.0)
-        await f.state("irr_engine", "true", f.at - 3 * D)
-        await f.state("irr_program_id", "h=0000000000000000 src=rom", f.at - 3 * D)
-        started = f.at - 2 * H
-        slot = await f.slot("L01", created=f.at - 3 * D, minute=_local_minute(started))
-        day = support.local_day(started)
+        await f.state("irr_engine", "true", f.at - 4 * D)
+        await f.state("irr_program_id", "h=0000000000000000 src=rom", f.at - 4 * D)
+        opened = f.at - 2 * H
+        if wall_time is not None:
+            yesterday = support.local_day(f.at) - D
+            opened = dt.datetime.combine(yesterday, wall_time, tzinfo=support.DENVER).astimezone(dt.UTC)
+        # The ledger row starts when the controller opened the run, never before the schedule's minute: a row from
+        # before it is an earlier claim of that day, and its occurrence reads blocked. The relay's edge follows.
+        planned = opened.replace(second=0, microsecond=0)
+        slot = await f.slot("L01", created=f.at - 4 * D, minute=_local_minute(planned))
+        day = support.local_day(planned)
         ledger_id = await f.ledger(
-            "L01", "schedule", started - S, started + 10 * MIN, slot_id=slot, open_s=600, pulses=1, local_day=day
+            "L01", "schedule", opened, opened + 10 * MIN, slot_id=slot, open_s=600, pulses=1, local_day=day
         )
-        await f.run("drip_wall", started, started + 10 * MIN)
+        await f.run("drip_wall", opened + S, opened + 10 * MIN)
         await f.run("mister_center", f.at - H, f.at - H + MIN)  # a VPD episode: no ledger row
 
         async def read(conn):
-            return await water.runs(conn, PERSON, f.at - 2 * D, f.at), await water.agenda(
+            return await water.runs(conn, PERSON, f.at - 3 * D, f.at), await water.agenda(
                 conn, PERSON, days=1, past_days=1
             )
 
@@ -1223,6 +1241,7 @@ def test_a_ledger_row_with_no_outcome_reads_unknown_and_a_run_with_none_reads_ok
                 for item in agenda.occurrences
                 if item.slot_id == slot and item.planned_start.astimezone(support.DENVER).date() == day
             )
+            assert _local_minute(due.planned_start) == _local_minute(opened)
             assert (due.status, due.outcome, due.run_id) == ("done", irr.RunOutcome.UNKNOWN, f"ledger-{ledger_id}")
 
     scenario(body)
