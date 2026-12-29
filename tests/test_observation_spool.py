@@ -270,7 +270,7 @@ def test_connection_lost_after_db_commit_keeps_same_uuid_until_false_retry():
     assert len(pool.committed) == 1 and q.queue.rows() == [] and published == []
 
 
-def test_new_insert_fanout_keeps_original_time_and_retry_does_not_repeat():
+def test_new_insert_callback_keeps_original_time_and_retry_does_not_repeat():
     q = ingestor._get_observation_spool()
     q.accept(EVENTS[:1], TS, "old", 7, "vallery")
     pool = Pool()

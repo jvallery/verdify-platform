@@ -49,29 +49,6 @@ def meter_identity() -> tuple[str, str] | tuple[None, None]:
     return mac.upper(), prefix
 
 
-# ── MQTT telemetry fan-out bus (#113 / #114) ──────────────────────
-# The fan-out bus is separate from the Home Assistant MQTT subscriber in
-# occupancy_mqtt: Frigate sightings drive occupancy in real time, with
-# ha_sensor_sync's REST poll as fallback. Production can publish all ingested
-# telemetry to the fan-out broker; subscribe mode consumes that stream without
-# opening a controller connection or starting the occupancy bridge.
-#
-# VERDIFY_MQTT_PUBLISH_ALL=1   -> prod publishes every flushed source to the bus.
-# VERDIFY_INGEST_SOURCE=mqtt-subscribe -> ingest FROM the bus only
-#                              (no ESP32 connect-out, no HA, no occupancy bridge).
-# Default (unset) preserves today's behaviour: device-side ingest, no fan-out.
-#
-# Bus connection. Defaults point at the in-cluster broker Service name (#113).
-# FANOUT_MQTT_USER/PASS belong to the fan-out publisher/subscriber;
-# MQTT_USER/PASS are used separately by occupancy_mqtt.
-FANOUT_MQTT_HOST = os.environ.get("FANOUT_MQTT_HOST", "verdify-mqtt")
-FANOUT_MQTT_PORT = int(os.environ.get("FANOUT_MQTT_PORT", "1883"))
-FANOUT_MQTT_USER = os.environ.get("FANOUT_MQTT_USER", "")
-FANOUT_MQTT_PASS = os.environ.get("FANOUT_MQTT_PASS", "")
-# Topic root. Per-table, per-greenhouse topics hang off this:
-#   {root}/{table}/{greenhouse_id}
-FANOUT_MQTT_TOPIC_ROOT = os.environ.get("FANOUT_MQTT_TOPIC_ROOT", "verdify/fanout")
-
 # ── External services ────────────────────────────────────────────
 LOKI_URL = os.environ.get("LOKI_URL", "")  # Empty = disabled
 

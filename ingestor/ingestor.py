@@ -65,14 +65,6 @@ from entity_map import (
     STATE_MAP,
     normalize_feedback_value,
 )
-from mqtt_fanout import (
-    FanoutPublisher,
-    assert_modes_consistent,
-    decode_payload,
-    publish_all_enabled,
-    subscribe_mode_enabled,
-    subscribe_topic_filter,
-)
 from observation_spool import ObservationSpool
 from occupancy import refresh_latest_occupancy_state
 from occupancy_lights import activity_loop as occupancy_light_activity_loop
@@ -478,13 +470,11 @@ def _get_observation_spool() -> ObservationSpool:
 
 
 async def _drain_observations(pool: asyncpg.Pool) -> None:
-    """Historical INSERT-only replay; retain existing best-effort bus/log sinks."""
+    """Historical INSERT-only replay; retain the existing best-effort log sink."""
     logs = []
 
     def inserted(kind: str, observed_at: datetime, payload: dict[str, Any]) -> None:
-        if kind in {"system_state", "diagnostics"}:
-            _fanout_publish(kind, {"ts": observed_at, **payload})
-        elif kind == "esp32_log":
+        if kind == "esp32_log":
             logs.append(
                 [
                     str(int(observed_at.timestamp() * 1e9)),
@@ -640,28 +630,11 @@ def _restore_source_spool() -> None:
     log.warning("equipment source restored backlog rows=%d", len(spool.rows()))
 
 
-# Telemetry fan-out publisher (#113). None unless VERDIFY_MQTT_PUBLISH_ALL=1
-# (prod-only). Set up in main(); used by the flush path to re-emit every flushed
-# row onto the cross-env bus. Never gates the local DB write.
-_fanout_publisher: FanoutPublisher | None = None
-
 # HA-3.2 single-writer fence (#240). The renew-or-die WriterLease. Constructed in
 # main(), published to shared.writer_lease so the push path can gate on it, and
 # acquired BEFORE the ESP32 connect in esp32_loop. INERT unless
 # VERDIFY_WRITER_LEASE_ENABLED is set (then is_held() is the real gate).
 _writer_lease: WriterLease | None = None
-
-
-def _fanout_publish(table: str, row: dict[str, Any]) -> None:
-    """Best-effort publish of one flushed row to the fan-out bus (#113).
-
-    No-op unless the prod publish-all publisher is active. Bus errors are
-    swallowed inside FanoutPublisher.publish_row — telemetry capture (the local
-    DB write) is Track A and must never be blocked by a bus outage.
-    """
-    if _fanout_publisher is None:
-        return
-    _fanout_publisher.publish_row(table, GREENHOUSE_ID, row)
 
 
 def _note_climate_provenance(column: str, transport: str) -> None:
@@ -781,9 +754,6 @@ async def _insert_climate_row(pool: asyncpg.Pool, row: dict[str, Any]) -> None:
             *values,
         )
     log.debug(f"climate row written ({len(cols)} columns)")
-    # #113: re-emit the exact row we just persisted onto the fan-out bus so
-    # dev/stage subscribers write the same climate row to their own DB.
-    _fanout_publish("climate", {"ts": ts, **{col: row.get(col) for col in cols}})
 
 
 _EQUIPMENT_SOURCE_COLLECTOR_LOGIN = "verdify_experiment_v2_equipment_source_collector_login"
@@ -1044,7 +1014,7 @@ async def _drain_climate_event_spool(pool: asyncpg.Pool) -> None:
         payload = {key: value for key, value in row.items() if key != "ts"}
         try:
             async with pool.acquire() as conn:
-                inserted = await conn.fetchval(
+                await conn.fetchval(
                     "SELECT public.fn_record_climate_source_event($1::uuid,$2::timestamptz,$3::text,$4::uuid,$5::bigint,$6::jsonb,$7::jsonb)",
                     identity,
                     ts,
@@ -1059,10 +1029,8 @@ async def _drain_climate_event_spool(pool: asyncpg.Pool) -> None:
                 continue
             raise
         # Unknown DB commit retains the same UUID and immutable payload. A retry
-        # returns false, so it cannot fan out a second row or grant confirmation.
+        # returns false, so it cannot store a second row or grant confirmation.
         spool.acknowledge([identity])
-        if inserted:
-            _fanout_publish("climate", {"ts": ts, **payload})
 
 
 def _accept_climate_event(ts: datetime, merged: dict[str, Any]) -> None:
@@ -1515,7 +1483,7 @@ async def _store_equipment_receipt(
 def _equipment_receipts_committed(
     receipts: list[PendingEquipmentStateReceipt], generation: int, firmware_revision: str | None
 ) -> None:
-    """Only committed receipts advance host continuity or fan out events."""
+    """Only committed receipts advance host continuity."""
     committed_gap_versions = [receipt.gap_version for receipt in receipts if receipt.gap_requested]
     if committed_gap_versions:
         state.equipment_source_committed_gap_version = max(
@@ -1538,17 +1506,6 @@ def _equipment_receipts_committed(
         event_count,
         len(receipts),
     )
-    # #113: fan-out each equipment event to the bus.
-    for receipt in receipts:
-        for event in receipt.events:
-            _fanout_publish(
-                "equipment_state",
-                {
-                    "ts": event.source_observed_at,
-                    "equipment": event.equipment,
-                    "state": event.state,
-                },
-            )
 
 
 async def write_ordinary_equipment_events(pool: asyncpg.Pool) -> None:
@@ -1582,11 +1539,6 @@ async def write_ordinary_equipment_events(pool: asyncpg.Pool) -> None:
     except BaseException:
         state.pending_ordinary_equipment[0:0] = rows
         raise
-    for observed_at, equipment, equipment_state in rows:
-        _fanout_publish(
-            "equipment_state",
-            {"ts": observed_at, "equipment": equipment, "state": equipment_state},
-        )
 
 
 async def write_legacy_equipment_events(pool: asyncpg.Pool) -> None:
@@ -1619,11 +1571,6 @@ async def write_legacy_equipment_events(pool: asyncpg.Pool) -> None:
     except BaseException:
         state.pending_equipment[0:0] = events
         raise
-    for observed_at, equipment, equipment_state in rows:
-        _fanout_publish(
-            "equipment_state",
-            {"ts": observed_at, "equipment": equipment, "state": equipment_state},
-        )
 
 
 async def write_state_transitions(pool: asyncpg.Pool, ts: datetime) -> set[str]:
@@ -1652,9 +1599,6 @@ async def write_state_transitions(pool: asyncpg.Pool, ts: datetime) -> set[str]:
             validated,
         )
     log.debug(f"system_state: {len(validated)} transitions written")
-    # #113: fan-out each transition to the bus.
-    for row_ts, entity, val in validated:
-        _fanout_publish("system_state", {"ts": row_ts, "entity": entity, "value": val})
     return {entity for _, entity, _ in validated}
 
 
@@ -2541,35 +2485,6 @@ async def write_diagnostics(pool: asyncpg.Pool, ts: datetime) -> None:
             diag.api_client_count,
         )
     log.debug("diagnostics row written")
-    # #113: fan-out the diagnostics row. Use the explicit column list above so the
-    # subscriber's generic INSERT writes the same columns (greenhouse_id excluded —
-    # the subscriber stamps its own).
-    _fanout_publish(
-        "diagnostics",
-        {
-            "ts": ts,
-            "wifi_rssi": diag.wifi_rssi,
-            "heap_bytes": diag.heap_bytes,
-            "heap_min_free_kb": diag.heap_min_free_kb,
-            "heap_largest_free_block_kb": diag.heap_largest_free_block_kb,
-            "uptime_s": diag.uptime_s,
-            "probe_health": diag.probe_health,
-            "reset_reason": diag.reset_reason,
-            "firmware_version": diag.firmware_version,
-            "active_probe_count": diag.active_probe_count,
-            "effective_heat_target_f": diag.effective_heat_target_f,
-            "effective_cool_stage2_delta_f": diag.effective_cool_stage2_delta_f,
-            "effective_vpd_hysteresis_kpa": diag.effective_vpd_hysteresis_kpa,
-            "effective_dehum_aggressive_kpa": diag.effective_dehum_aggressive_kpa,
-            "controller_time_epoch": diag.controller_time_epoch,
-            "controller_local_hour": diag.controller_local_hour,
-            "sntp_valid": diag.sntp_valid,
-            "sntp_miss_count": diag.sntp_miss_count,
-            "last_sntp_sync_age_s": diag.last_sntp_sync_age_s,
-            "band_source": diag.band_source,
-            "zone_wet_granted": diag.zone_wet_granted,
-        },
-    )
 
 
 async def write_daily_summary(pool: asyncpg.Pool) -> None:
@@ -3890,7 +3805,7 @@ async def _restore_confirmed_value_as_newest(conn, params: list[str], ts: dateti
 
 
 async def _publish_setpoint_snapshot(pool: asyncpg.Pool, ts: datetime, *, reason: str = "periodic") -> None:
-    """Commit one immutable cached-readback batch before fanout or admission ACK."""
+    """Commit one immutable cached-readback batch before the admission ACK."""
     if shared.is_shadow_mode():
         shared.fail_setpoint_snapshot_publication()
         return
@@ -3980,10 +3895,6 @@ async def _publish_setpoint_snapshot(pool: asyncpg.Pool, ts: datetime, *, reason
     for _ts, param, val in stored_rows:
         _readback_store.stored[param] = (val, ts, generation)
     _readback_store.device_value_seen = device_at
-    # Both statements have committed. A confirmation failure cannot broadcast
-    # rolled-back snapshots or acknowledge a batch that never became durable.
-    for snap_ts, param, val in snapshot_rows:
-        _fanout_publish("setpoint_snapshot", {"ts": snap_ts, "parameter": param, "value": val})
     published = {param: val for _ts, param, val in snapshot_rows}
     # A writer admission reads the canonical fields back as one stored batch: only a pass that stored all of them
     # can be reused for it (the demand publication stores every readback; dormant, see readbacks_to_store).
@@ -4659,109 +4570,6 @@ async def task_loop(pool: asyncpg.Pool) -> None:
 
 
 # ──────────────────────────────────────────────────────────────
-# MQTT fan-out SUBSCRIBE mode (#114) — dev/stage ingest FROM prod's bus
-# ──────────────────────────────────────────────────────────────
-# Parse-time guard: timestamps arrive as ISO-8601 strings over MQTT.
-def _coerce_fanout_value(key: str, val: Any) -> Any:
-    if key.endswith("ts") or key == "ts":
-        if isinstance(val, str):
-            return datetime.fromisoformat(val)
-    return val
-
-
-async def write_fanout_row(pool: asyncpg.Pool, table: str, greenhouse_id: str, row: dict[str, Any]) -> None:
-    """Write one fan-out row into THIS env's DB (#114 subscribe mode).
-
-    The publisher already validated + persisted the row in prod; here we mirror
-    it into the local per-env DB with a generic column-driven INSERT (same shape
-    as write_climate). greenhouse_id comes from the envelope, not the row, so the
-    subscriber stamps it consistently. NEVER touches any device — subscribe mode
-    carries no ESP32 client.
-    """
-    cols = [c for c in row if c != "greenhouse_id"]
-    if not cols or not state.climate:
-        return
-    values = [_coerce_fanout_value(c, row[c]) for c in cols]
-    # All five fan-out tables carry greenhouse_id (migration 075). Stamp it.
-    all_cols = [*cols, "greenhouse_id"]
-    all_values = [*values, greenhouse_id]
-    cols_sql = ", ".join(all_cols)
-    placeholders = ", ".join(f"${i + 1}" for i in range(len(all_values)))
-    async with pool.acquire() as conn:
-        await conn.execute(
-            f"INSERT INTO {table} ({cols_sql}) VALUES ({placeholders})",
-            *all_values,
-        )
-    log.debug("fan-out subscribe: wrote %s row (%d cols) ghid=%s", table, len(cols), greenhouse_id)
-
-
-async def mqtt_subscribe_loop(pool: asyncpg.Pool) -> None:
-    """Subscribe to prod's fan-out bus and mirror rows into the local DB (#114).
-
-    dev/stage only. No ESP32, no Home Assistant, no occupancy bridge — this is
-    the entire ingest path for a subscriber env. Device writes are independently
-    barred by the #79 gate (VERDIFY_DEVICE_WRITE_ENABLED), which dev/stage leave
-    at 0; subscribe mode additionally carries no client capable of a write.
-    """
-    import paho.mqtt.client as paho_mqtt
-
-    from config import (
-        FANOUT_MQTT_HOST,
-        FANOUT_MQTT_PASS,
-        FANOUT_MQTT_PORT,
-        FANOUT_MQTT_USER,
-    )
-
-    topic_filter = subscribe_topic_filter()
-    event_loop = asyncio.get_event_loop()
-
-    async def _persist(table: str, ghid: str, row: dict[str, Any]) -> None:
-        try:
-            await write_fanout_row(pool, table, ghid, row)
-        except Exception as e:  # noqa: BLE001
-            log.error("fan-out subscribe write failed (%s): %s", table, e)
-
-    def on_connect(client, userdata, flags, rc):
-        if rc == 0:
-            client.subscribe(topic_filter, qos=0)
-            log.info("fan-out subscribe: connected, subscribed to %s", topic_filter)
-        else:
-            log.error("fan-out subscribe: connect failed rc=%d", rc)
-
-    def on_message(client, userdata, msg):
-        try:
-            table, ghid, row = decode_payload(msg.payload.decode(errors="replace"))
-        except (ValueError, json.JSONDecodeError) as e:
-            log.warning("fan-out subscribe: dropping malformed payload: %s", e)
-            return
-        asyncio.run_coroutine_threadsafe(_persist(table, ghid, row), event_loop)
-
-    client = paho_mqtt.Client(client_id="verdify-fanout-sub")
-    client.on_connect = on_connect
-    client.on_message = on_message
-    if FANOUT_MQTT_USER:
-        client.username_pw_set(FANOUT_MQTT_USER, FANOUT_MQTT_PASS)
-
-    while True:
-        try:
-            client.connect(FANOUT_MQTT_HOST, FANOUT_MQTT_PORT, 60)
-            client.loop_start()
-            log.info("fan-out subscribe: connected to %s:%d", FANOUT_MQTT_HOST, FANOUT_MQTT_PORT)
-            while True:
-                await asyncio.sleep(60)
-                if not client.is_connected():
-                    log.warning("fan-out subscribe: disconnected — reconnecting")
-                    client.reconnect()
-        except Exception as e:  # noqa: BLE001
-            log.error("fan-out subscribe: %s — retry in 30s", e)
-            try:
-                client.loop_stop()
-            except Exception:  # noqa: BLE001
-                pass
-            await asyncio.sleep(30)
-
-
-# ──────────────────────────────────────────────────────────────
 # Wake listener (LISTEN/NOTIFY → wake the dispatcher and irrigation_sync)
 # ──────────────────────────────────────────────────────────────
 # #1656: the setpoint_changed handler that pushed a pending setpoint_changes row
@@ -5014,11 +4822,7 @@ async def create_dedicated_mutation_pools() -> asyncpg.Pool | None:
 # Main
 # ──────────────────────────────────────────────────────────────
 async def main() -> None:
-    global _fanout_publisher, _writer_lease
-
-    # Fail loudly if both fan-out modes are set (publisher + subscriber in one
-    # process would re-emit what it consumes — a self-feeding topic storm).
-    assert_modes_consistent()
+    global _writer_lease
 
     pool = await asyncpg.create_pool(DB_DSN, min_size=2, max_size=10, **POOL_OPTIONS)
     try:
@@ -5031,20 +4835,6 @@ async def main() -> None:
     # returns the pool unchanged — zero behavior change to the live writer.
     pool = shared.wrap_pool_for_shadow(pool)
     log.info("DB connection pool ready")
-
-    # ── #114: subscribe mode (dev/stage) — ingest FROM prod's fan-out bus ─────
-    # NO ESP32 loop, NO Home Assistant, NO occupancy bridge, NO setpoint listener.
-    # The only ingest path is the fan-out subscriber writing into THIS env's DB.
-    if subscribe_mode_enabled():
-        log.info(
-            "Verdify ingestor starting in MQTT-SUBSCRIBE mode (greenhouse: %s) — "
-            "read-only telemetry mirror, no device/HA loops",
-            GREENHOUSE_ID,
-        )
-        await asyncio.gather(
-            mqtt_subscribe_loop(pool),
-        )
-        return
 
     if _observation_spool_enabled():
         _get_observation_spool()
@@ -5069,32 +4859,6 @@ async def main() -> None:
     # ── Capture mode (prod, and the legacy VM single-writer) ──────────────────
     log.info("Verdify ingestor starting (greenhouse: %s)...", GREENHOUSE_ID)
     await reconcile_interrupted_device_writes(pool)
-
-    # #113: prod-only publish-all. Set up the bus publisher; the flush path
-    # re-emits every flushed row. Best-effort connect — a bus outage must never
-    # block telemetry capture, so a failed connect leaves _fanout_publisher None
-    # and the loop proceeds DB-only.
-    if publish_all_enabled():
-        from config import (
-            FANOUT_MQTT_HOST,
-            FANOUT_MQTT_PASS,
-            FANOUT_MQTT_PORT,
-            FANOUT_MQTT_USER,
-        )
-
-        pub = FanoutPublisher(
-            FANOUT_MQTT_HOST,
-            FANOUT_MQTT_PORT,
-            user=FANOUT_MQTT_USER,
-            password=FANOUT_MQTT_PASS,
-        )
-        try:
-            pub.connect()
-            _fanout_publisher = pub
-            log.info("Fan-out publish-all ENABLED (#113) — re-emitting flushed rows to the bus")
-        except Exception as e:  # noqa: BLE001
-            log.error("Fan-out publisher connect failed: %s — continuing DB-only", e)
-            _fanout_publisher = None
 
     # HA-3.2 single-writer FENCE (#240). Construct the renew-or-die WriterLease
     # and publish it to shared so the push path (esp32_push.push_to_esp32) and

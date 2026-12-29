@@ -35,7 +35,6 @@ def callers(rendered, workload, port):
         ("verdify-mcp", 8000, {"verdify-traefik", "verdify-hermes-iris", "verdify-ingestor"}),
         ("verdify-grafana", 3000, {"verdify-traefik", "verdify-api"}),
         ("verdify-grafana", 8081, {"verdify-api"}),
-        ("verdify-mqtt", 1883, {"verdify-ingestor"}),
         ("verdify-hermes-iris", 8642, {"verdify-ingestor"}),
     ],
 )

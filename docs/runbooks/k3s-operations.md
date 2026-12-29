@@ -31,7 +31,7 @@ the band-edge law and compiled constants, and the planner is a daily reviewer wi
 
 Every pod runs at one of the cluster's three ladder classes:
 
-- `estate-production`: `verdify-api`, `-mcp`, `-lab`, `-lab-cache-origin`, `-traefik`, `-grafana`, `-mqtt`,
+- `estate-production`: `verdify-api`, `-mcp`, `-lab`, `-lab-cache-origin`, `-traefik`, `-grafana`,
   `-ingestor`, `-setpoint-server`, `-operator-api`, the StatefulSet `verdify-db` and the CronJob `verdify-db-base-backup`.
 - `estate-app`: `verdify-db-exporter`, `-grafana-render-cache`, `-hermes-iris`, `-outbound`, the CronJobs
   `verdify-db-backup` and `verdify-firmware-flasher`, and `verdify-dashboard-web`.

@@ -995,7 +995,7 @@ def test_refused_gap_marker_keeps_archived_receipt_and_ordered_tail(durable_sour
     assert ingestor.state.equipment_source_last_receipt_at is None
 
 
-def test_quarantined_receipt_and_gap_marker_never_fanout_or_confirm(durable_source, monkeypatch):
+def test_quarantined_receipt_and_gap_marker_never_confirm(durable_source, monkeypatch):
     import asyncpg
 
     at = datetime(2000, 1, 1, tzinfo=UTC)
@@ -1012,15 +1012,12 @@ def test_quarantined_receipt_and_gap_marker_never_fanout_or_confirm(durable_sour
     )
     assert ingestor._append_pending_equipment_receipt(receipt)
     ingestor.state.diagnostics["firmware_version"] = "test-fw"
-    published = []
-    monkeypatch.setattr(ingestor, "_fanout_publish", lambda *args: published.append(args))
     pool = _Pool()
     pool.connection = _RejectReceiptConnection(receipt.receipt_id, asyncpg.CheckViolationError("rejected"))
     for _ in range(2):
         with pytest.raises(asyncpg.CheckViolationError):
             asyncio.run(ingestor.write_equipment_events(pool, at))
     asyncio.run(ingestor.write_equipment_events(pool, at))
-    assert published == []
     assert ingestor.state.equipment_source_committed_gap_version == 0
     assert ingestor.state.equipment_source_last_receipt_at is None
     assert ingestor._equipment_source_gap_pending()

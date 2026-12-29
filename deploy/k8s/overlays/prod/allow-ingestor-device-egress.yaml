@@ -39,13 +39,6 @@ spec:
   - to:
     - podSelector:
         matchLabels:
-          app.kubernetes.io/component: mqtt-broker
-    ports:
-    - protocol: TCP
-      port: 1883
-  - to:
-    - podSelector:
-        matchLabels:
           app.kubernetes.io/component: hermes-iris
     ports:
     - protocol: TCP

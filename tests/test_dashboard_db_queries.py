@@ -35,7 +35,6 @@ COLLECTOR = "verdify_experiment_v2_equipment_source_collector_login"
 COLLECTED = re.compile(r"\bfn_record_equipment_(?:counter_sample|state_source_receipt)\(")
 EXEMPT = {
     "source_spool.py": "its queue is a SQLite file",
-    "write_fanout_row": "only a development copy that listens to production's broker runs it",
 }
 # What a function puts in its SQL at run time: one possible value for each name.
 AT_RUN_TIME = {

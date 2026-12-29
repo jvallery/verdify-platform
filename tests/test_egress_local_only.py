@@ -69,7 +69,7 @@ def test_every_pod_is_bounded_and_only_declared_exceptions_reach_the_internet(re
         if any(reaches_public(p) for p in mine):
             public.add(workload)
     assert public <= PUBLIC_BY_DECISION, public - PUBLIC_BY_DECISION
-    assert {"verdify-grafana", "verdify-mqtt", "verdify-traefik", "verdify-db"}.isdisjoint(public)
+    assert {"verdify-grafana", "verdify-traefik", "verdify-db"}.isdisjoint(public)
 
 
 def test_an_unlabeled_pod_is_local_only(rendered):

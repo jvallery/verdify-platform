@@ -248,7 +248,6 @@ if in_part pure-logic; then
     tests/test_mcp_settings_tools.py
     tests/test_mcp_transport_runtime.py
     tests/test_scorecard_realized_dryout.py
-    tests/test_mqtt_fanout.py
     tests/test_no_hosted_runner_workflows.py
     tests/test_six_runtime_role_bootstrap.py
     tests/test_maintenance_runtime_boundaries.py

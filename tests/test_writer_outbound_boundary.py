@@ -29,7 +29,6 @@ def test_writer_has_one_policy_and_exact_in_cluster_peers(rendered):
     blocks = [t["ipBlock"] for rule in p["spec"]["egress"] for t in rule["to"] if "ipBlock" in t]
     assert blocks == [{"cidr": "10.43.0.1/32"}]
     assert allowed(p, "10.43.0.1", 443)
-    assert allowed(p, "10.42.1.2", 1883, pod_labels={"app.kubernetes.io/component": "mqtt-broker"})
 
 
 def test_hydro_reader_secret_is_optional(rendered):

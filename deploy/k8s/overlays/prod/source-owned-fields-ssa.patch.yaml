@@ -70,13 +70,6 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: verdify-mqtt
-  annotations:
-    argocd.argoproj.io/sync-options: ServerSideApply=true
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
   name: verdify-traefik
   annotations:
     argocd.argoproj.io/sync-options: ServerSideApply=true

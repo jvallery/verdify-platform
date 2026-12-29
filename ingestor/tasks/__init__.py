@@ -36,7 +36,6 @@ from ._common import (  # noqa: F401
     _FORECAST_STALE_SENSOR_ID,
     _FORECAST_STALE_THRESHOLD_S,
     _FORECAST_URL,
-    _GL_SQL,
     _HA_STATE_FILE,
     _HYDRO_MAP,
     _LIGHT_ENTITIES,

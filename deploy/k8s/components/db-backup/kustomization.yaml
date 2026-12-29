@@ -3,7 +3,7 @@ kind: Component
 
 # Kustomize COMPONENT: the namespaced prod DB backup substrate (M3.3; refs
 # #84/#28/#130). An env opts in by listing ../../components/db-backup under its
-# overlay `components:` (same pattern as planner/mqtt-broker/www). overlays/prod
+# overlay `components:` (same pattern as setpoint-server). overlays/prod
 # lists it, so it renders into verdify-prod through verdify-prod-dark.
 #
 # Contains the NAMESPACED resources only (they inherit the overlay namespace):

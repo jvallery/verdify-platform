@@ -616,26 +616,6 @@ _FORECAST_URL = (
 )
 
 
-# ═════════════════════════════════════════════════════════════════
-# 10. GROW LIGHT DAILY (every 86400s — runs at ~00:10 UTC)
-# ═════════════════════════════════════════════════════════════════
-_GL_SQL = """
-WITH light_events AS (
-    SELECT ts, equipment, state,
-        LEAD(ts) OVER (PARTITION BY equipment ORDER BY ts) AS next_ts,
-        LEAD(state) OVER (PARTITION BY equipment ORDER BY ts) AS next_state
-    FROM equipment_state
-    WHERE equipment IN ('grow_light_main', 'grow_light_grow')
-      AND date_trunc('day', ts)::date = $1
-)
-SELECT
-    COALESCE(SUM(CASE WHEN state = true AND next_state = false AND next_ts IS NOT NULL
-        THEN EXTRACT(EPOCH FROM (next_ts - ts)) / 60.0 ELSE 0 END), 0) AS runtime_min,
-    COALESCE(SUM(CASE WHEN state = true THEN 1 ELSE 0 END), 0) AS cycles
-FROM light_events;
-"""
-
-
 DEFAULT_ELECTRIC_WATTAGES = {
     "heat1": 1500,
     "fan1": 52,
@@ -807,7 +787,6 @@ __all__ = [
     "_PHYSICS_INVARIANTS",
     "_DENVER",
     "_FORECAST_URL",
-    "_GL_SQL",
     "DEFAULT_ELECTRIC_WATTAGES",
     "THERM_BTU",
     "_FORECAST_STALE_SENSOR_ID",

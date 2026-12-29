@@ -12,7 +12,6 @@ the check. How each part is delivered is in [`AGENTS.md`](../AGENTS.md), and the
 | `verdify-prod` | `verdify-prod-dark` (an old name; it means production) | `deploy/k8s/overlays/prod` | by hand, the whole Application |
 | `verdify-prod` | `verdify-lab-content` | `deploy/k8s/lab-content` (the page texts of the lab site) | automatic |
 | `verdify-dashboard` | `verdify-dashboard` | `deploy/k8s/dashboard` | automatic |
-| `verdify-descheduler` | `verdify-descheduler` | `deploy/k8s/descheduler` (renders nothing: the descheduler is retired) | by hand |
 
 Production is the only environment. The Application manifests are kept outside this repository.
 
@@ -42,13 +41,12 @@ copies in the same registry. The versions are in the manifests, not here.
 | Workload | Manifest | Image | What it does | Port, data and neighbours |
 |---|---|---|---|---|
 | `verdify-db` | `deploy/k8s/base/db-statefulset.yaml` | `verdify-timescaledb` (`db/Dockerfile.timescaledb`) | StatefulSet: the only database, PostgreSQL 16 with TimescaleDB. | `5432`, headless Service. Claim `db-data-verdify-db-0`. Sends its WAL to the archive bucket. Schema: `db/migrations/`. |
-| `verdify-ingestor` | `deploy/k8s/base/ingestor-deployment.yaml` | `verdify-ingestor` | `ingestor/ingestor.py`: the only writer to the controller. One replica, `Recreate`, fenced by its writer Lease. | No inbound service. Controller `6053` (it also carries the outdoor weather station's values), Home Assistant `8123` (REST reads only: lamp readback, occupancy, hydroponic probe), YINMIK hydroponic meter `6668` (reads), power meter over Modbus, the Home Assistant MQTT broker `1883` (reads occupancy), `verdify-mqtt`, `verdify-hermes-iris`, `verdify-outbound`, database. |
+| `verdify-ingestor` | `deploy/k8s/base/ingestor-deployment.yaml` | `verdify-ingestor` | `ingestor/ingestor.py`: the only writer to the controller. One replica, `Recreate`, fenced by its writer Lease. | No inbound service. Controller `6053` (it also carries the outdoor weather station's values), Home Assistant `8123` (REST reads only: lamp readback, occupancy, hydroponic probe), YINMIK hydroponic meter `6668` (reads), power meter over Modbus, the Home Assistant MQTT broker `1883` (reads occupancy), `verdify-hermes-iris`, `verdify-outbound`, database. |
 | `verdify-api` | `deploy/k8s/base/api-deployment.yaml` | `verdify-api` | `api/main.py`: the public API with health, pictures and the contact form. | `8080`, `api.verdify.ai`. Database, the camera proxy, the Grafana renderer, a mail host on `587`. |
 | `verdify-operator-api` | `deploy/k8s/components/operator-api/deployment.yaml` | `verdify-api` | `api/operator_api.py`: everything that the dashboard reads and writes, and the product metrics at `/metrics`. | `8090`, reached by the dashboard web and the metrics scrape. Database, `verdify-setpoint-server`. |
 | `verdify-mcp` | `deploy/k8s/base/mcp-deployment.yaml` | `verdify-mcp` | `mcp/server.py`: the tools of Iris and of named agents. | `8000`, `mcp.verdify.ai`. Database. |
 | `verdify-hermes-iris` | `deploy/k8s/components/hermes-iris/hermes-iris.yaml` | upstream `nousresearch/hermes-agent` | Iris, the daily reviewer: `gateway run`. | `8642`. Secret `verdify-hermes`, claim `verdify-hermes-iris-data-portable-20260801`, `verdify-mcp`, the OpenAI API. |
 | `verdify-setpoint-server` | `deploy/k8s/components/setpoint-server/setpoint-server.yaml` | `verdify-setpoint-server` | `scripts/setpoint-server.py`: `/lights/{main,grow}/{on,off}` switches the two lamp circuits through Home Assistant and confirms the state. | `8200`, from the operator API. Home Assistant `8123`, database. One `Recreate` pod. |
-| `verdify-mqtt` | `deploy/k8s/components/mqtt-broker/mqtt-broker.yaml` | upstream `eclipse-mosquitto` | Broker for the telemetry copy inside the cluster. It is not the Home Assistant broker and not a control path. | `1883`. Keeps nothing. |
 | `verdify-outbound` | `deploy/k8s/overlays/prod/verdify-outbound.yaml` | upstream `nginx` | Relay with one fixed public destination, the Open-Meteo forecast. | `8083`, from the ingestor. |
 | `verdify-traefik` | `deploy/k8s/overlays/prod/traefik/verdify-traefik-deployment.yaml` | upstream `traefik` | The inner proxy of the public names. | Service ports `80` and `81`. |
 | `verdify-lab` | `deploy/k8s/components/lab-site/lab-site.yaml` | upstream `nginx`, with `verdify-lab-publisher-k3s` beside it | The public site. Each pod serves its own checked copy of the last publication. | `8080`, the lab names. Reads from `verdify-lab-cache-origin`. |
@@ -133,7 +131,7 @@ the drift guards in `verdify_schemas/tests/`.
 | ESP32 greenhouse controller, port `6053` | Ingestor, firmware validation | ESPHome native API with Noise PSK; live device writes are gated. |
 | Home Assistant, port `8123` | Ingestor REST reads (`ha_sensor_sync`: Lutron readback, Frigate occupancy, YINMIK hydro probe until #1183), setpoint server (Lutron switch service calls) | Token from `verdify-ha-token`; service calls can be device-affecting. |
 | YINMIK hydroponic meter, port `6668` | Ingestor `hydro_probe_sync` (VD-70) | Tuya local protocol, read-only `status()` every 300 s onto the newest `climate` row's `hydro_*` columns; keys from the optional `verdify-hydro-probe` Secret, idle while it is absent. Home Assistant's YINMIK read (`_HYDRO_MAP`) stays until the direct rows pass the live check. |
-| MQTT | Ingestor (fan-out publish), fan-out broker | In-cluster `verdify-mqtt` only; telemetry fan-out is not a device control path. The ingestor also subscribes, read-only, to Frigate's greenhouse person count on the HAOS broker with its `MQTT_USER`/`MQTT_PASS` login (#1370); that feeds the occupancy latch, not a device. |
+| MQTT | Ingestor | The ingestor subscribes, read-only, to Frigate's greenhouse person count on the HAOS broker with its `MQTT_USER`/`MQTT_PASS` login (#1370); that feeds the occupancy latch, not a device. |
 | OpenAI API | Iris (`verdify-hermes-iris`) | The model of the daily review. Without it there is no review, and the greenhouse runs on. |
 | Open-Meteo | Ingestor forecast sync | Hourly weather forecast source. |
 | S3-compatible object storage | Lab publisher | The photos of the site in the prefix `lab/photos` (read) and the published bundle in the public bucket (write); credentials come from `verdify-lab-publisher-s3`. |

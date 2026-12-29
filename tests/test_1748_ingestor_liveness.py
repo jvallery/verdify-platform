@@ -95,7 +95,7 @@ def test_a_stopped_task_supervisor_fails(tmp_path):
 
 def test_beats_are_wired_into_the_event_loop_and_the_task_supervisor():
     source = (INGESTOR / "ingestor.py").read_text()
-    task_loop = source[source.index("async def task_loop(") : source.index("# MQTT fan-out SUBSCRIBE mode")]
+    task_loop = source[source.index("async def task_loop(") : source.index("# Wake listener (LISTEN/NOTIFY")]
     assert "process_liveness.beat(process_liveness.TASK_SUPERVISOR)" in task_loop.split("while True:", 1)[1]
     main_gather = source[source.index("    main_tasks = asyncio.gather(") :]
     assert "process_liveness.event_loop_heartbeat()," in main_gather[: main_gather.index(")\n\n")]

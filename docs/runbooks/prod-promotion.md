@@ -54,7 +54,7 @@ image outside `build.yml` has no build path; add a `build.yml` profile before yo
    `laptop-operator.md` section 2 (Exclusive-lock windows) describes.
 3. Delete, by kind and exact name, the live objects that the pull requests in the release list as removed: the app
    syncs with prune off, so a removed manifest leaves its object behind.
-4. Restart what reads a changed ConfigMap whose name has no hash, for example `verdify-mqtt-config`: the sync does not
+4. Restart what reads a changed ConfigMap whose name has no hash: the sync does not
    roll it. A changed image digest, pod spec or `verdify-config` (`scripts/gen-config-revision.sh`) rolls its workloads
    by itself.
 

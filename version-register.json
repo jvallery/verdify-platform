@@ -276,27 +276,6 @@
       }
     },
     {
-      "component": "eclipse-mosquitto",
-      "kind": "service",
-      "notes": "Exact upstream release tag (linux/amd64 child of its index), so that a newer release can be compared with it.",
-      "installed": {
-        "version": "2.1.4",
-        "digest": "sha256:339bc867f81aff6a22c106563858b2b52612b38e4aa783d8a8e018202168d984",
-        "image": "jvallery/mirror-docker-io-library-eclipse-mosquitto",
-        "source": "deploy/k8s/components/mqtt-broker/mqtt-broker.yaml (Deployment verdify-mqtt)",
-        "read_at": "2026-12-21"
-      },
-      "upstream": {
-        "project": "https://github.com/eclipse/mosquitto/tags",
-        "latest": "2.1.4",
-        "checked": "2026-12-21"
-      },
-      "support": {
-        "policy": "rolling",
-        "source": "https://mosquitto.org/download/"
-      }
-    },
-    {
       "component": "postgres-exporter",
       "kind": "service",
       "installed": {

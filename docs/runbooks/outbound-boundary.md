@@ -14,7 +14,7 @@ port and passes on one thing: `GET` or `HEAD` of `/v1/forecast` to Open-Meteo. I
 **MCP** reaches the database and DNS, and not the relay ([mcp-network-boundary.md](mcp-network-boundary.md)).
 
 **The ingestor** reaches what its policies name: the controller, the power meters, Home Assistant and its MQTT broker, the
-database, the MQTT fan-out, Hermes, MCP, the cameras, the relay and the Kubernetes API for its writer Lease. There is no
+database, Hermes, MCP, the cameras, the relay and the Kubernetes API for its writer Lease. There is no
 rule for the internet and none for a whole network. A new destination is a change of the policy in this repository.
 
 **Where they run.** The gateway in front of the controller's network also has a rule, by the address of the node. The

@@ -205,7 +205,7 @@ The receipt drain therefore archives with `acknowledge=False`, retaining the
 active head until PostgreSQL accepts a gap-only receipt. Its UUID is
 `uuid5(UUID(original.receipt_id), 'quarantine-gap-v1')`; it has the original
 barrier and lineage, an empty event list and `gap_requested=true`. This marker
-produces neither event fanout nor current-source freshness. Unknown commits retry
+does not produce current-source freshness. Unknown commits retry
 the same marker UUID. Once committed, the original active receipt can be
 acknowledged and the ordered tail drained. If the marker is refused, the original
 remains both archived and active, blocking the tail, with the log:

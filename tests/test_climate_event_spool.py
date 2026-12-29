@@ -59,7 +59,6 @@ def isolated(monkeypatch, tmp_path):
     monkeypatch.setattr(ingestor, "_climate_event_spool", None)
     monkeypatch.setattr(ingestor, "state", ingestor.State())
     monkeypatch.setattr(ingestor.shared, "transport_generation", 7)
-    monkeypatch.setattr(ingestor, "_fanout_publish", lambda *args: None)
     yield
     if ingestor._climate_event_spool is not None:
         ingestor._climate_event_spool.close()
@@ -98,26 +97,20 @@ def test_disk_full_acceptance_keeps_fresh_and_oldest(monkeypatch):
     assert ingestor._get_climate_event_spool().rows() == original
 
 
-def test_unknown_commit_retries_same_uuid_and_fans_out_once(monkeypatch):
+def test_unknown_commit_retries_same_uuid_and_stores_once(monkeypatch):
     ts = datetime(2000, 1, 1, tzinfo=UTC)
     ingestor.state.climate["temp_avg"] = 72
     spool = ingestor._get_climate_event_spool()
     real_ack = spool.acknowledge
     monkeypatch.setattr(spool, "acknowledge", lambda _: (_ for _ in ()).throw(OSError("ack interrupted")))
-    published = []
-    monkeypatch.setattr(ingestor, "_fanout_publish", lambda *args: published.append(args))
     pool = Pool()
     asyncio.run(ingestor.write_climate(pool, ts))
     assert len(pool.events) == 1
     assert len(spool.rows()) == 1
-    assert published == []
     monkeypatch.setattr(spool, "acknowledge", real_ack)
     asyncio.run(ingestor._drain_climate_event_spool(pool))
     assert pool.calls[0] == pool.calls[1]
     assert spool.rows() == []
-    # Fanout is best-effort, not exactly-once. Unknown commits do not fanout
-    # a duplicate or reconstruct confirmation from a replayed climate row.
-    assert published == []
 
 
 def test_cancelled_db_write_retains_event_for_restart():
