@@ -43,6 +43,7 @@
     "tests/test_dashboard_db_metrics_312.py": 4,
     "tests/test_dashboard_db_metrics_health.py": 5,
     "tests/test_dashboard_db_next_reads.py": 7,
+    "tests/test_dashboard_db_planting_name_360.py": 5,
     "tests/test_dashboard_db_probe_band_326.py": 6,
     "tests/test_dashboard_db_projections_320.py": 4,
     "tests/test_dashboard_db_queries.py": 10,
