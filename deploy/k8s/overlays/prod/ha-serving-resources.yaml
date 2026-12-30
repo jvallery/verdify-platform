@@ -88,9 +88,11 @@ spec:
               memory: 1Gi     # raise 768Mi->1Gi to match observed working set
         - name: renderer
           resources:
+            # One chart keeps a core busy for 20 seconds. With one core, three charts at once all ran into the 45
+            # seconds that a picture may take, and the memory reached 920 MB.
             requests:
-              cpu: 50m
-              memory: 256Mi
+              cpu: 500m
+              memory: 512Mi
             limits:
-              cpu: "1"
-              memory: 1Gi
+              cpu: "3"
+              memory: 1536Mi

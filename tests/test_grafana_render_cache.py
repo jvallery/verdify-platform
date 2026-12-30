@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from conftest import rendered_objects
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPONENT = ROOT / "deploy/k8s/components/grafana"
@@ -282,8 +283,12 @@ def test_render_cache_runtime_is_pinned_unprivileged_and_credential_free():
 
 
 def test_the_renderer_has_a_core_for_each_picture_of_one_visitor():
-    """Without its own CPU limit it gets the namespace's default of one core, and pictures drawn together time out."""
-    deployment = next(document for document in _documents("grafana.yaml") if document["kind"] == "Deployment")
+    """In the production render, where a patch sets the limits: with one core, pictures drawn together time out."""
+    deployment = next(
+        document
+        for document in rendered_objects()
+        if document["kind"] == "Deployment" and document["metadata"]["name"] == "verdify-grafana"
+    )
     (renderer,) = [c for c in deployment["spec"]["template"]["spec"]["containers"] if c["name"] == "renderer"]
     config = (COMPONENT / "nginx-render-cache.conf").read_text(encoding="utf-8")
     together = int(re.search(r"limit_conn render_visitor_open (\d+);", config)[1])
