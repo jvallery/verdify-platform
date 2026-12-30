@@ -20,8 +20,9 @@ const settingOf = (items: readonly Setting[] | undefined, param: string) => item
 
 /**
  * Lights → Lights (`/lights`, screens section 4.1, parity L-01 to L-09): are the lights doing what the owner wants?
- * The answer in one sentence, then each circuit as its switch reports it against what the controller wants and why, then By hand (operators), how the
- * lights are switched and whether each switch confirmed, the twelve settings of each circuit and the last seven days.
+ * The answer in one sentence, then each circuit as its switch reports it against what the controller wants and why, then
+ * By hand (operators), how the lights are switched, by which light and whether each switch confirmed, the twelve settings
+ * of each circuit and the last seven days.
  * No greenhouse data renders in SSR: every block waits for its read.
  */
 export default function Lights() {
@@ -62,11 +63,11 @@ export default function Lights() {
       </OperatorOnly>
       <div className={operator ? "span-4" : undefined}>
         <PanelErrorBoundary thing="the switches" onRetry={equipment.retry}>
-          <SwitchingPanel items={items} equipment={equipment} now={now} />
+          <SwitchingPanel items={items} source={equipment.data?.light_source} equipment={equipment} now={now} />
         </PanelErrorBoundary>
       </div>
       <PanelErrorBoundary thing="the light settings" onRetry={settings.retry}>
-        <SettingsPanel items={settingItems ?? null} read={settings} />
+        <SettingsPanel items={settingItems ?? null} circuits={circuits} read={settings} />
       </PanelErrorBoundary>
       <PanelErrorBoundary thing="the light days" onRetry={week.retry}>
         <WeekPanel circuits={circuits} read={week} />
