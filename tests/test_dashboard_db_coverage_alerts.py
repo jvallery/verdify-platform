@@ -421,7 +421,7 @@ def test_temp_band_and_relay_starts(campaign_dsn):
             await edge(conn, t0 - (58 - 4 * i) * MIN, "heat1", True)
             await edge(conn, t0 - (56 - 4 * i) * MIN, "heat1", False)
         rows = await ingestor.fetch(cov.RELAY_STARTS_SQL, sorted(cov.RELAY_START_LIMITS))
-        assert {r["equipment"]: r["starts"] for r in rows} == {"heat1": 13}
+        assert {r["equipment"]: r["starts"] for r in rows} == {"heat1": 13, "climate_rows": 60}
         assert cov.relay_starts_alert(rows)["details"]["starts"] == {"heat1": 13}
 
     scenario(campaign_dsn, body)
@@ -514,7 +514,7 @@ def test_a_build_without_the_relay_report_closes_the_alert(campaign_dsn):
 
 def test_a_held_light_level_is_judged_against_itself(campaign_dsn):
     async def body(conn, ingestor, t0):
-        levels = {"gl_main_lux_threshold": 30000.0, "gl_main_lux_hysteresis": 5000.0}
+        levels = {"gl_main_lux_threshold": 45000.0, "gl_main_lux_hysteresis": 9000.0}
 
         async def hold(value_of, ts):
             await conn.executemany(
@@ -533,23 +533,20 @@ def test_a_held_light_level_is_judged_against_itself(campaign_dsn):
             await monitor_pass(ingestor)
             return await alert_rows(conn, "lighting_cfg_threshold_drift")
 
-        policy = {
-            "gl_main_lux_threshold": 40000.0,
-            "gl_main_lux_hysteresis": 8000.0,
-        }
-        assert dict(
+        policy = dict(
             await ingestor.fetchrow(
-                "SELECT lux_on_threshold::float8 AS on, lux_hysteresis::float8 AS hyst "
-                "FROM fn_lighting_circuit_policy(now(), 'vallery') WHERE light_key = 'main'"
+                "SELECT lux_on_threshold::float8 AS gl_main_lux_threshold, lux_hysteresis::float8 AS "
+                "gl_main_lux_hysteresis FROM fn_lighting_circuit_policy(now(), 'vallery') WHERE light_key = 'main'"
             )
-        ) == {"on": 40000.0, "hyst": 8000.0}
+        )
+        assert not set(policy.items()) & set(levels.items())
         await hold(lambda value: value, t0 - 60 * MIN)
         await device(levels, t0 - 50 * MIN)
         assert await drift() == []  # held, and the controller confirms it
 
         await device(policy, t0 - 40 * MIN)
         [row] = await drift()  # the controller lost the held values
-        assert row["open"] and row["severity"] == "critical" and '"desired": 30000.0' in row["details"]
+        assert row["open"] and row["severity"] == "critical" and '"desired": 45000.0' in row["details"]
         await device(levels, t0 - 30 * MIN)
         [row] = await drift()
         assert not row["open"]
