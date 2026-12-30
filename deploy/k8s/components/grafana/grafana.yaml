@@ -376,14 +376,12 @@ spec:
             capabilities:
               drop: ["ALL"]
           resources:
-            # One chart keeps a core busy for 20 seconds. Without a limit of its own the namespace's default of one core
-            # applied, and three charts at once all ran into the 45 seconds that a picture may take.
+            # Production sets its own in overlays/prod/ha-serving-resources.yaml.
             requests:
-              cpu: "500m"
-              memory: "512Mi"
+              cpu: "50m"
+              memory: "256Mi"
             limits:
-              cpu: "3"
-              memory: "1536Mi"
+              memory: "1Gi"
           volumeMounts:
             - name: renderer-tmp
               mountPath: /tmp
