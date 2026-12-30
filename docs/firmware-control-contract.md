@@ -166,7 +166,9 @@ The irrigation engine (`firmware/lib/irrigation_program.h`) is unchanged by the 
   water charged to the old day during that boundary is cleared on rollover. A restart rebases the
   meter and discards pending acquisitions. Nominal watch state, its uncredited backlog and recovery credit
   are RAM-only; reconciliation does not span a reboot, and sub-gallon residual attribution remains uncertain.
-  The existing RTC rules retain the daily count on a warm restart and clear it on a power-on reset.
+  The existing RTC rules retain the daily count on a warm restart and clear it on a power-on reset. A clock that
+  jumps ahead and returns gives the day its counts and latches back, plus what ran meanwhile; one that steps back
+  keeps them, also when it returns (`irr_roll_day()`). It remembers one such day, in RAM only.
   The soft budget holds the law's fog and the
   misters except in a VPD emergency (2.5 kPa, compiled).
 - **Leak.** `leak_detected` raises the leak alert and nothing else.
@@ -174,8 +176,14 @@ The irrigation engine (`firmware/lib/irrigation_program.h`) is unchanged by the 
   plus 30 s (300 s when no length is known), is forced off. Per zone per local day a VPD member backs off 10 minutes,
   then 30, and latches on its third fault; a schedule-only zone, L08 or L10 latches on its first. A latch holds until
   local midnight or `clear_fault`; `irr_state` publishes each end time.
-- **Long pause.** 100 F or a VPD emergency pauses a clean drip. Pauses of 60 minutes in all end the run `short`, so
-  the next one gets the water (`kDripPauseMaxMs`). A restart begins the hour again.
+- **Long pause.** 100 F, a VPD emergency or a relay fault pauses a clean drip. Pauses of 60 minutes in all end the run
+  `short`, so the next one gets the water (`kDripPauseMaxMs`). A restart begins the hour again.
+- **Relay fault in a clean run.** A failed write or a down chip closes a clean drip, mist window or fog run at once and
+  pauses it (`w=<line>,flt`; a fog run keeps its token). It goes on when both chips answer; a fog run needs only the
+  master's chip. Water since the engine's last tick is not confirmed and is given again; a drip counts that time as
+  paused, so repeated water has the same 60-minute bound. A window or fog run keeps its own deadline. Past the bound
+  the run ends `short` with `flt`. A slot due in a fault is not claimed: it waits, at most its 60 minutes, then ends
+  `missed` with `flt`. A run-now is refused.
 - **Stop.** It writes OFF to every wet relay of its scope inside the call, also to one that already reads OFF, because a
   lost OFF reads the same.
 - **Fertilizer exclusion.** The master L03 opens only after all clean lines and fog are commanded OFF and both

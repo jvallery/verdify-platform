@@ -78,7 +78,9 @@ FURNACE_BOOT_WAIT_S = law_constants.HEAT_MIN_OFF_S
 # The fogger keeps its minimum times at a protection limit (ruling G1a); the other relays do not (G1).
 KEEPS_MIN_TIMES_AT_LIMITS = frozenset({"fog"})
 
-# The equipment_state keys of the relays the law drives. mister_any is the controller's "any mister running" flag.
+# The relays the law drives, by equipment_state key. mister_any is no relay: it is read from the clean mister relays
+# (any_mister), because the controller's own "Mister Running" flag was never true before the release that repairs it.
+MISTER_RELAYS = ("mister_south", "mister_west", "mister_center")
 LAW_RELAYS = ("heat1", "heat2", "vent", "fan1", "fan2", "fog", "mister_any")
 # A manual run holds relays outside the law (docs/firmware-fsm-spec.md section 5, climate_law_glue.h relay_pass()):
 # a fan run (vent open or kept closed) runs the fans, keeps the vent where it puts it and stops both heaters; a fogger
@@ -89,6 +91,8 @@ MANUAL_RUN_RELAYS: Mapping[str, tuple[str, ...]] = {
     "fog_burst_active": ("fog",),
 }
 assert set(MANUAL_RUN_RELAYS) == set(reads.BURSTS), MANUAL_RUN_RELAYS
+# What the view reads: every relay key but mister_any, the misters it stands for, and the manual runs' flags.
+LAW_TRACKS = (*(key for key in LAW_RELAYS if key != "mister_any"), *MISTER_RELAYS, *MANUAL_RUN_RELAYS)
 # The fog_block_reason word the controller publishes while the fogger waits out its minimum off time; any other hold
 # (occupancy, the drips, the budgets, the dew margin) keeps the fogger off for its own reason.
 FOG_MIN_OFF_REASON = "relay_min_off"
@@ -640,6 +644,18 @@ def relay_now(track: reads.Track | None) -> RelayNow:
     return RelayNow(on=None if state is None else bool(state), since=reads.run_since(spans), before=before)
 
 
+def any_mister(misters: Sequence[RelayNow]) -> RelayNow:
+    """The mist rule's relay: on while a mister sprays, from the first one still on; off since the last one closed;
+    unknown while none is on and one is not known."""
+    on = [relay for relay in misters if relay.on]
+    if on:
+        starts = [relay.since for relay in on]
+        return RelayNow(on=True, since=None if None in starts else min(starts))
+    if not misters or any(relay.on is None for relay in misters):
+        return RelayNow(on=None, since=None)
+    return RelayNow(on=False, since=max((relay.since for relay in misters if relay.since), default=None))
+
+
 def manual_held(bursts: Mapping[str, RelayNow]) -> frozenset[str]:
     """The relays a manual run holds now, or may hold because its flag is not known (``MANUAL_RUN_RELAYS``)."""
     held: set[str] = set()
@@ -881,6 +897,7 @@ def law_view(
 
     lead = lead_fan(row["lead_fan"])
     relays = {key: relay_now(tracks.get(key)) for key in LAW_RELAYS}
+    relays["mister_any"] = any_mister([relay_now(tracks.get(key)) for key in MISTER_RELAYS])
     uptime, uptime_at = _finite(row["uptime_s"]), row["uptime_at"]
     booted_at = uptime_at - timedelta(seconds=uptime) if uptime is not None and uptime_at is not None else None
     held = manual_held({flag: relay_now(tracks.get(flag)) for flag in MANUAL_RUN_RELAYS})
@@ -1244,7 +1261,7 @@ async def law(conn: asyncpg.Connection) -> LawView:
         )
         today = await conn.fetchrow(TODAY_SQL, reads.GREENHOUSE_ID)
         limit_row = await conn.fetchrow(LIMIT_SQL, reads.GREENHOUSE_ID, DRY_COST_LIMIT_PARAM)
-        tracks = await reads.equipment_tracks(conn, (*LAW_RELAYS, *MANUAL_RUN_RELAYS))
+        tracks = await reads.equipment_tracks(conn, LAW_TRACKS)
     snapshot = {**dict(row), "today": today}
     return law_view(snapshot, tracks, limit_row["value"] if limit_row else None, limit_row is not None)
 

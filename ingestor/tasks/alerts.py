@@ -1022,11 +1022,14 @@ SELECT equipment,
  WHERE ts >= now() - interval '1 day' AND equipment = ANY($2::text[])
  GROUP BY equipment
 """
-# The ledger's misses and its ended runs, newest first. A feed's rinse is no run of the clean line.
+# The ledger's misses and its ended runs, newest first. A feed's rinse is no run of the clean line. A relay fault that
+# kept the valve shut ends the occurrence short: that is a miss too, once its row is closed (``open_s`` is 0 until then).
 _IRR_LEDGER_SQL = """
-SELECT id, line_id, slot_id, local_day, outcome, reason, started_at, ended_at, recorded_at
+SELECT id, line_id, slot_id, local_day, outcome, reason, started_at, ended_at, recorded_at, open_s
   FROM irrigation_ledger
  WHERE (outcome = 'missed' AND slot_id IS NOT NULL AND recorded_at <= $1)
+    OR (outcome = 'short' AND reason = 'flt' AND open_s = 0 AND slot_id IS NOT NULL AND recorded_at <= $1
+        AND (started_at IS NULL OR ended_at IS NOT NULL) AND cause NOT IN ('prewet', 'flush'))
     OR (open_s > 0 AND ended_at IS NOT NULL AND cause NOT IN ('prewet', 'flush'))
  ORDER BY local_day DESC, id DESC
 """
@@ -1115,7 +1118,7 @@ class _IrrigationLedger:
         for run in self.rows:
             if (
                 run["line_id"] == line_id
-                and run["outcome"] != "missed"
+                and run["open_s"] > 0
                 and (since is None or (run["local_day"], run["started_at"]) >= since)
                 and (await self.water(run, slot_id))["delivered"]
             ):
@@ -1255,18 +1258,20 @@ def _irrigation_watched(
 
 
 async def _irrigation_ledger_missed(conn, ledger: _IrrigationLedger) -> list[_MissedOccurrence]:
-    """The ledger's misses without a later run that brought its water: what the controller reported missed, and each
-    scheduled drip or feed run whose valve opened while the meter showed too little water (a shut tap, an empty pipe).
+    """The ledger's misses without a later run that brought its water: what the controller reported missed or ended on a
+    relay fault with no second open, and each scheduled drip or feed run whose valve opened while the meter showed too
+    little water (a shut tap, an empty pipe). A feed that a relay fault ended in its prewet has no row and is not seen.
 
     A run that a person stopped, one with an unknown outcome and one the meter did not follow are not judged, and mist
     never is: on some summer days the fogger runs so often that no reading would count. Reconnects, disabled/deleted
-    schedules and elapsed time do not erase a miss. The fallback timestamp for a deleted slot is labelled by its
-    controller day; it does not infer a new missed occurrence.
+    schedules and elapsed time do not erase a miss, but a relay fault without a run token needs its schedule and an
+    unbroken watch. The fallback timestamp for a deleted slot is labelled by its controller day; it does not infer a new
+    missed occurrence.
     """
     rows = []
     for row in ledger.rows:
         rule, moment = "reported_missed", row["recorded_at"]
-        if row["outcome"] != "missed":
+        if row["open_s"] > 0:
             if (
                 row["slot_id"] is None
                 or row["outcome"] not in ("ok", "short", "preempted", "cap")
@@ -1289,6 +1294,15 @@ async def _irrigation_ledger_missed(conn, ledger: _IrrigationLedger) -> list[_Mi
     for row, rule, moment in rows:
         slot = by_id.get(row["slot_id"])
         start = occurrence_start(slot.start, row["local_day"]) if slot is not None else moment
+        if row["outcome"] == "short" and row["started_at"] is None:
+            # No run token was seen: the valve stayed shut only if the ingestor watched all the time.
+            # Without its schedule, or with one moved past the report, that time is not known.
+            known = slot is not None and start < moment
+            watch = await conn.fetchrow(_IRR_WATCH_SQL, start, moment) if known else None
+            if watch is None or not _irrigation_watched(
+                start, moment, climate=watch["climate"] or [], reconnects=watch["reconnects"] or []
+            ):
+                continue
         found.append(
             _MissedOccurrence(row["line_id"], row["slot_id"], row["local_day"], start, moment, rule, row["reason"])
         )

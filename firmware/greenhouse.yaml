@@ -516,7 +516,7 @@ binary_sensor:
   - platform: template
     id: bs_mister_running
     name: "Mister Running"
-    lambda: "return id(mister_state) > 0 && id(mister_duty_phase) == 1;"
+    lambda: "return id(south_wall_mister).state || id(west_wall_mister).state || id(center_mister).state;"
     device_class: running
 
   - platform: template

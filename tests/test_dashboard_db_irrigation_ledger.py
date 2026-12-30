@@ -1202,6 +1202,8 @@ def test_a_run_a_relay_fault_kept_dry_counts_as_missed(replay, task, alerts):
         rows = of_type(engine_alerts(alerts), "irrigation_run_missed")
         return [(row["severity"], row["details"]["reason"], row["details"]["consecutive_misses"]) for row in rows]
 
+    assert missed() == []  # nobody watched: the run may have watered unseen
+    climate_rows(planned - timedelta(minutes=10), now())
     assert missed() == [("warning", "flt", 1)]
     # The outcome comes before the row is closed: until then its 0 says nothing.
     execute("UPDATE public.irrigation_ledger SET started_at = $1", planned)

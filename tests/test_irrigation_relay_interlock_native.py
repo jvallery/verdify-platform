@@ -525,12 +525,36 @@ static void clock_scene(const std::string& scene) {
     irr_count_water(h.sim.eng, 700);
     jump(-1);
     assert(b.local_day == today && b.water_centigal == 5700);
+    assert(h.sim.eng.in.latch_mask & irr_bit(kL07));  // it holds in this very tick
     assert(b.line_on_s[kL01] == 300 && b.zone_pulse_s[1] == 120 && b.fault[1].latched && b.fault[1].count == 3);
     jump(1);  // the real next day starts at zero
     assert(b.local_day == today + 1 && b.water_centigal == 0 && b.line_on_s[kL01] == 0 && !b.fault[1].latched);
   } else if (scene == "back_only") {
     jump(-1);
     assert(b.local_day == today - 1 && b.water_centigal == 5000 && b.fault[1].latched);
+    jump(1);
+    assert(b.local_day == today && b.water_centigal == 5000 && b.line_on_s[kL01] == 300 && b.fault[1].latched);
+  } else if (scene == "slow") {
+    jump(-1);
+    jump(-1);
+    jump(2);
+    assert(b.local_day == today && b.water_centigal == 5000 && b.fault[1].latched);
+    h.sim.epoch -= 43200;
+    for (int i = 0; i < 400 && b.local_day >= today; ++i) h.sim.epoch -= 3600, h.tick();
+    while (b.local_day != today) h.tick(600);  // the slow clock runs through a midnight that is none
+    assert(b.water_centigal == 5000 && b.line_on_s[kL01] == 300 && b.fault[1].latched);
+    while (b.local_day == today) h.tick(600);
+    assert(b.water_centigal == 0);
+  } else if (scene == "midnight") {
+    while (b.local_day == today) h.tick(600);  // the clock runs into the next day
+    assert(b.water_centigal == 0 && b.line_on_s[kL01] == 0 && !b.fault[1].latched);
+    irr_count_water(h.sim.eng, 700);
+    jump(-1);  // yesterday's counts are not today's
+    assert(b.water_centigal == 700);
+    jump(1);
+    assert(b.local_day == today + 1 && b.water_centigal == 700);
+    while (b.local_day == today + 1) h.tick(600);
+    assert(b.water_centigal == 0);
   } else assert(false);
 }
 
@@ -868,7 +892,7 @@ def test_a_person_overrules_a_paused_run_and_a_faulted_chip_refuses_one(interloc
     interlock(f"run_{scene}", run)
 
 
-@pytest.mark.parametrize("scene", ("returns", "back_only"))
+@pytest.mark.parametrize("scene", ("returns", "back_only", "slow", "midnight"))
 def test_the_days_water_count_survives_a_clock_jump(interlock, scene):
     interlock(f"clock_{scene}")
 

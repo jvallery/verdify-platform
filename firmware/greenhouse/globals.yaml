@@ -802,12 +802,6 @@ globals:
     initial_value: '0'
     # 0=none, 1=south_wall, 2=west_wall, 3=center
 
-  - id: mister_duty_phase
-    type: int
-    restore_value: no
-    initial_value: '0'
-    # 0=idle, 1=ON, 2=OFF (evaporation dwell)
-
   - id: mister_duty_timer_ms
     type: uint32_t
     restore_value: no

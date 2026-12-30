@@ -91,7 +91,7 @@ interval:
             update_runtime(r);
             if(want && !r.sw->state){
               r.sw->turn_on();
-              r.on_stamp_ms = now_ms;
+              if(r.sw->state) r.on_stamp_ms = now_ms;  // an interlock can refuse the start: no runtime then
             }else if(!want && r.sw->state){
               r.sw->turn_off();
               update_runtime(r);
@@ -961,18 +961,28 @@ interval:
               // opens and mister_step asks again one pulse length later.
               close_climate_misters();
               if (irr_vpd_grant(zone_line, mister_cmd.pulse_ms)) {
-                if (legacy_zone == 1)      { id(south_wall_mister).turn_on(); id(last_fire_south_ms)  = now_ms; id(cnt_mister_south_today)  += 1; }
-                else if (legacy_zone == 2) { id(west_wall_mister).turn_on();  id(last_fire_west_ms)   = now_ms; id(cnt_mister_west_today)   += 1; }
-                else                       { id(center_mister).turn_on();     id(last_fire_center_ms) = now_ms; id(cnt_mister_center_today) += 1; }
-                climate_law::mister_opened(mister_law, z, mister_cmd.pulse_ms);
-                // I6: a pulse the fairness rule picked (an overdue stressed zone) is counted.
-                if (climate_law::mister_fairness_zone(mister_in) == z) id(cnt_mister_fairness_overrides_today) += 1;
-                mister_since_fire_ms[z] = 0;
-                id(mister_pulse_zone) = legacy_zone;
-                id(mister_selected_zone) = legacy_zone;
-                id(mister_vpd_at_start) = avg_vpd;
-                ESP_LOGI("mister", "PULSE zone=%d %ums (VPD=%.2f, high=%.2f)", legacy_zone,
-                         (unsigned) mister_cmd.pulse_ms, avg_vpd, law_band.vpd_high);
+                auto *zone_mister = legacy_zone == 1 ? id(south_wall_mister) : legacy_zone == 2 ? id(west_wall_mister) : id(center_mister);
+                zone_mister->turn_on();
+                if (zone_mister->state) {
+                  if (legacy_zone == 1)      { id(last_fire_south_ms)  = now_ms; id(cnt_mister_south_today)  += 1; }
+                  else if (legacy_zone == 2) { id(last_fire_west_ms)   = now_ms; id(cnt_mister_west_today)   += 1; }
+                  else                       { id(last_fire_center_ms) = now_ms; id(cnt_mister_center_today) += 1; }
+                  climate_law::mister_opened(mister_law, z, mister_cmd.pulse_ms);
+                  // I6: a pulse the fairness rule picked (an overdue stressed zone) is counted.
+                  if (climate_law::mister_fairness_zone(mister_in) == z) id(cnt_mister_fairness_overrides_today) += 1;
+                  mister_since_fire_ms[z] = 0;
+                  id(mister_pulse_zone) = legacy_zone;
+                  id(mister_selected_zone) = legacy_zone;
+                  id(mister_vpd_at_start) = avg_vpd;
+                  ESP_LOGI("mister", "PULSE zone=%d %ums (VPD=%.2f, high=%.2f)", legacy_zone,
+                           (unsigned) mister_cmd.pulse_ms, avg_vpd, law_band.vpd_high);
+                } else {
+                  // The relay's interlock refused the start: no pulse to count. Hand the manifold back;
+                  // mister_step asks again one pulse length later, as without a grant.
+                  close_climate_misters();
+                  id(mister_pulse_zone) = 0;
+                  ESP_LOGW("mister", "START-REFUSED zone=%d", legacy_zone);
+                }
               } else {
                 id(mister_pulse_zone) = 0;
                 ESP_LOGI("mister", "MANIFOLD-HOLD zone=%d", legacy_zone);

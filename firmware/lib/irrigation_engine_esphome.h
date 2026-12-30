@@ -391,6 +391,9 @@ inline void irr_esp_command(const std::string& cmd, int32_t line, int32_t on_s, 
         return;
       }
       const bool cleared = verdify_irr::irr_fault_clear(*g.eng.rtc, all ? verdify_irr::kAllLines : uint8_t(line));
+      for (uint8_t z = 0; z < verdify_irr::kZoneCount; ++z) {  // nor may a clock that returns bring it back
+        if (all || verdify_irr::kMistZone[line] == z) g.eng.left_day.fault[z] = verdify_irr::IrrRtcFault{};
+      }
       verdify_irr::detail::esp_faults_changed(g, 0, now_ms);
       ESP_LOGW("irrig", "irr_command clear_fault line=%d: %s", int(line), cleared ? "cleared" : "nothing to clear");
       return;
