@@ -208,6 +208,7 @@ __all__ = [
     "Agenda",
     "AgendaOccurrence",
     "Command",
+    "StopReading",
     "CommandActor",
     "CommandKind",
     "CommandStatus",
@@ -2412,12 +2413,27 @@ class IrrigationCommandRow(BaseModel):
         return cls.model_validate(dict(row))
 
 
+class StopReading(BaseModel):
+    """One valve, or one run by hand, in a Stop's scope, as API-IRR-15 reads it after the Stop.
+
+    ``off`` is proof for this Stop, never only the last stored state; without proof the state is ``unknown``.
+    """
+
+    model_config = _FROZEN
+
+    equipment: str
+    line_id: LineId | None
+    state: Literal["on", "off", "unknown"]
+    observed_at: AwareDatetime | None
+
+
 class Command(BaseModel):
     """The OpenAPI ``Command``: the accepted request and API-IRR-15's current dispatch status.
 
     ``sent_at`` is committed before the device call, not a controller acknowledgement.
     ``delivered_at`` records an ordered response on the sending connection, when available.
     Relay edges and ``irr_state``, never this row, show whether water started or stopped.
+    ``stop_readings`` is served by API-IRR-15 for a sent Stop, from those edges; null everywhere else.
     """
 
     model_config = _FROZEN
@@ -2433,6 +2449,7 @@ class Command(BaseModel):
     created_at: AwareDatetime
     sent_at: AwareDatetime | None = None
     delivered_at: AwareDatetime | None = None
+    stop_readings: tuple[StopReading, ...] | None = None
 
     @field_validator("delivered_at", mode="before")
     @classmethod

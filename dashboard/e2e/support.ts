@@ -214,7 +214,7 @@ export const toastLines = (page: Page, role = "status") => page.locator(`.toasts
 export const STOPPED = "Stopped every running valve.";
 /** The same when nothing was seen running. */
 export const NONE_OPEN = "No valve reads open. If water still flows, close the spigot.";
-export const CAN_STILL_START = "VPD misting, fog and the next scheduled run can still start on their own; to keep a line off, disable it.";
+export const CAN_STILL_START = "Stop does not end fog for the climate. VPD misting, fog, the next scheduled run and the clean-water flush after fertilizer can still start on their own; to keep a line off, disable it.";
 export const STOP_UNKNOWN = ["It is not known whether the water stopped.", "Close the spigot to stop water now, or press Stop again."];
 
 // ---------------------------------------------------------------------------------------------------- roles

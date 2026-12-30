@@ -126,14 +126,16 @@ test("after API-IRR-07 every running line reads OFF from the next API-IRR-01 rea
   expect((get(api, "/v1/equipment").items as Body[]).find((item) => item.equipment === "drip_wall")).toMatchObject({ state: "off" });
 });
 
-test("a pinned-clock Stop fixture separates receipt from the following controller report", () => {
+test("a Stop's receipt brings each valve's reading and no climate row: those keep their 60 s", () => {
   const api = handler("l01-running");
   const accepted = at(api, "POST", "/v1/irrigation/stop", {}).body;
   const command = get(api, `/v1/irrigation/commands/${accepted.command_id}`);
   const now = get(api, "/v1/now");
   expect(command.status).toBe("sent");
-  expect(Date.parse(command.delivered_at)).toBeLessThan(Date.parse(now.freshness.climate.observed_at));
-  expect(Date.parse(now.freshness.climate.observed_at)).toBeLessThanOrEqual(Date.parse(now.server_time));
+  expect(accepted.stop_readings).toBeNull();
+  expect(command.stop_readings).toHaveLength(11);
+  expect(command.stop_readings.every((item: Body) => item.state === "off")).toBe(true);
+  expect(Date.parse(now.server_time) - Date.parse(now.freshness.climate.observed_at)).toBe(20_000);
   expect(now.running).toEqual([]);
 });
 

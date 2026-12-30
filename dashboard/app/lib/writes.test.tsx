@@ -23,6 +23,7 @@ import { NOW, UUID, advance, renderWithApi, requests, sentAt, startFixtureApi, s
 import { usePolledQuery } from "./use-current";
 import { words } from "./words";
 import {
+  confirmedOff, stopEquipment,
   COMMAND_WINDOW_MS, MANUAL_DEFAULT, NOT_STARTED, STOP_NOT_KNOWN, defaultReadback, errorFor, formError, newestNow, problemMessage, programBody, programSyncText, readAfterStop, readback, runningLines, settingToast, stopResult,
   useCommand, useProgramWrite, useRecordWrite, useSettingWrite, useStop,
 } from "./writes";
@@ -555,7 +556,7 @@ test("Stop: one tap sends one API-IRR-07 request with {} and no manual; the resu
   expect(writes(api)[0].idempotency_key).toMatch(UUID);
   expect(toasts("status")).toEqual([]);
   await advance(5000);
-  const stopped = "Stopped every running valve. VPD misting, fog and the next scheduled run can still start on their own; to keep a line off, disable it.";
+  const stopped = "Stopped every running valve. Stop does not end fog for the climate. VPD misting, fog, the next scheduled run and the clean-water flush after fertilizer can still start on their own; to keep a line off, disable it.";
   expect(toasts("status")).toEqual([stopped]);
   await advance(120_000);
   expect(toasts("status")).toEqual([stopped]);
@@ -603,7 +604,7 @@ test("Stop with API-IRR-01 failing (as at R1): one request, the engine unknown, 
   await pressStop();
   await advance(5000);
   expect(requests(api, "API-IRR-07")).toHaveLength(1);
-  expect(toasts("status")).toEqual(["Stopped every running valve. VPD misting, fog and the next scheduled run can still start on their own."]);
+  expect(toasts("status")).toEqual(["Stopped every running valve. Stop does not end fog for the climate. VPD misting, fog, the next scheduled run and the clean-water flush after fertilizer can still start on their own."]);
   expect(screen.queryByRole("button", { name: /^Disable/ })).toBeNull();
   view.unmount();
   stopFixtureApi();
@@ -648,7 +649,7 @@ test("Stop notes what was running from the shell's own API-02 poll, so a screen 
   await pressStop();
   expect(writes(api)).toEqual([expect.objectContaining({ operationId: "API-IRR-07", body: {} })]);
   await advance(5000);
-  expect(toasts("status")).toEqual(["Stopped every running valve. VPD misting, fog and the next scheduled run can still start on their own; to keep a line off, disable it."]);
+  expect(toasts("status")).toEqual(["Stopped every running valve. Stop does not end fog for the climate. VPD misting, fog, the next scheduled run and the clean-water flush after fertilizer can still start on their own; to keep a line off, disable it."]);
   expect(screen.getByRole("button", { name: "Disable Wall drip" })).toBeTruthy();
 });
 
@@ -675,8 +676,8 @@ test("the Stop result is the first rule that holds; L03 and fog are never offere
   expect(stopResult({ ...base, line: "L01", others: ["L04"] })).toMatchObject({ kind: "success", message: "Stopped Wall drip. Still running: Center mister." });
   expect(stopResult({ ...base, freshness: { ...fresh, climate: { ...fresh.climate, age_s: 301 } } })).toEqual(STOP_NOT_KNOWN);
   expect(stopResult({ ...base, confirmed: false, freshness: { ...fresh, ingestor: { ...fresh.ingestor, age_s: 181 } } })).toEqual(STOP_NOT_KNOWN);
-  expect(stopResult({ ...base, engine: false })).toMatchObject({ detail: "VPD misting and fog can still start on their own.", disable: [] });
-  expect(stopResult({ ...base, engine: null })).toMatchObject({ detail: "VPD misting, fog and the next scheduled run can still start on their own.", disable: [] });
+  expect(stopResult({ ...base, engine: false })).toMatchObject({ detail: "Stop does not end fog for the climate. VPD misting and fog can still start on their own.", disable: [] });
+  expect(stopResult({ ...base, engine: null })).toMatchObject({ detail: "Stop does not end fog for the climate. VPD misting, fog, the next scheduled run and the clean-water flush after fertilizer can still start on their own.", disable: [] });
 });
 
 // ---------------------------------------------------------------------------------------------------- Stop when something fails
@@ -830,7 +831,79 @@ test("Stop: an older API without command reads cannot confirm empty relays", asy
   expect(toasts("alert")).toEqual([NOT_KNOWN]);
 });
 
-test.each([-20_000, 0, 60_000])("Stop: a controller report at receipt %+d ms is not proof when before receipt or future-dated", async (offset) => {
+/** What each valve reads in the Stop's own answer, changed by `change`; the rest of the fixture's answers stand. */
+type StopReadings = { equipment: string; line_id: string | null; state: string; observed_at: string | null }[];
+const withReadings = (change: (readings: StopReadings) => StopReadings | null) => interceptFetch((input, init, next) => input.includes("/irrigation/commands/")
+  ? replaceJson(next(input, init), (body) => ({ ...body, stop_readings: change(body.stop_readings as StopReadings) })) : null);
+
+test.each([0, 1, 14, 25, 39, 40, 41, 59])("Stop %i s past the minute, with a climate row every 60 s: prompt OFF readings read \"stopped\" within 20 s", async (phase) => {
+  const api = startFixtureApi({ fixture: "l01-running" });
+  renderWithApi(<Stop />);
+  await advance(phase * 1000);
+  const rowAt = () => api.respond({ url: "/api/v1/now" }).body.freshness.climate.observed_at as string;
+  const before = rowAt();
+  await pressStop();
+  await advance(5000);
+  // The fixture keeps the ingestor's cadence: a new climate row only when its own minute comes round.
+  expect(Date.parse(rowAt()) - Date.parse(before)).toBe(phase >= 35 && phase < 40 ? 60_000 : 0);
+  expect(toasts("alert")).toEqual([]);
+  expect(toasts("status")[0]).toMatch(/^Stopped every running valve\./);
+});
+
+test.each<[string, (readings: StopReadings) => StopReadings | null]>([
+  ["one valve is unknown", (all) => all.map((item) => (item.line_id === "L07" ? { ...item, state: "unknown" } : item))],
+  ["one valve is missing", (all) => all.filter((item) => item.line_id !== "L07")],
+  ["one valve still reads on", (all) => all.map((item) => (item.line_id === "L07" ? { ...item, state: "on" } : item))],
+  ["fog is unknown", (all) => all.map((item) => (item.line_id === "L11" ? { ...item, state: "unknown" } : item))],
+  ["a state is new to this page", (all) => all.map((item) => (item.line_id === "L07" ? { ...item, state: "closing" } : item))],
+  ["there is no reading", () => []],
+  ["the API is older", () => null],
+])("Stop: with an empty running list the result is not known when %s", async (_name, change) => {
+  startFixtureApi();
+  withReadings(change);
+  renderWithApi(<Stop />);
+  await advance(0);
+  await pressStop();
+  await advance(20_000);
+  expect(toasts("status")).toEqual([]);
+  expect(toasts("alert")).toEqual([NOT_KNOWN]);
+});
+
+test.each([[12_000, "status"], [30_000, "alert"]] as const)("Stop: an equipment write that is %i ms late is confirmed only once it is there", async (late, role) => {
+  startFixtureApi({ fixture: "l01-running" });
+  withReadings((all) => all.map((item) => (Date.now() < NOW + late && item.line_id === "L01" ? { ...item, state: "unknown" } : item)));
+  renderWithApi(<Stop />);
+  await advance(0);
+  await pressStop();
+  await advance(20_000);
+  expect(toasts(role)).toHaveLength(1);
+  expect(toasts(role === "status" ? "alert" : "status")).toEqual([]);
+});
+
+test("Stop of one line needs that line's valve alone", async () => {
+  startFixtureApi({ fixture: "l01-running" });
+  renderWithApi(<Stop line="L01" />);
+  await advance(0);
+  await pressStop("Stop L01");
+  await advance(5000);
+  // One line's Stop says nothing of fog, and names the flush that follows a stopped fertilizer run.
+  expect(toasts("status")[0]).toMatch(/^Stopped every running valve\. VPD misting, fog, the next scheduled run and the clean-water flush after fertilizer /);
+});
+
+test("confirmedOff wants an explicit off for every name, and nothing else in the answer that is not off", () => {
+  const off = (equipment: string, state = "off") => ({ equipment, line_id: null, state, observed_at: null });
+  expect(stopEquipment(null)).toHaveLength(11);
+  expect(stopEquipment("L04")).toEqual(["mister_center"]);
+  expect(stopEquipment("L99")).toEqual([]);
+  expect(confirmedOff({ stop_readings: [off("a"), off("b")] }, ["a", "b"])).toBe(true);
+  expect(confirmedOff({ stop_readings: [off("a")] }, ["a", "b"])).toBe(false);
+  expect(confirmedOff({ stop_readings: [off("a"), off("b", "on")] }, ["a"])).toBe(false);
+  expect(confirmedOff({ stop_readings: [off("a")] }, [])).toBe(false);
+  expect(confirmedOff({ stop_readings: null }, ["a"])).toBe(false);
+});
+
+test("Stop: a controller report from the future is no current data", async () => {
+  const offset = 60_000;
   startFixtureApi();
   interceptFetch((input, init, next) => input === "/api/v1/now" ? replaceJson(next(input, init), (body) => {
     const freshness = body.freshness as { climate: Record<string, unknown> };
@@ -863,8 +936,9 @@ test.each([false, true])("Stop: every command in a multi-command scope must have
   const ids = ["00000000-0000-4000-8000-000000000015", "00000000-0000-4000-8000-000000000016"];
   interceptFetch((input, init, next) => input.includes("/irrigation/commands/") ? replaceJson(next(input.replace(ids[1], ids[0]), init), (body) => ({
     ...body, command_id: input.split("/").at(-1), status: allReceived || input.endsWith(ids[0]) ? "sent" : "pending", delivered_at: new Date(NOW - 60_000).toISOString(),
+    stop_readings: stopEquipment(null).map((equipment) => ({ equipment, line_id: null, state: "off", observed_at: null })),
   })) : null);
-  const result = readAfterStop(new QueryClient(), ids, (now) => runningLines(now).length === 0, NOW + 20_000);
+  const result = readAfterStop(new QueryClient(), ids, stopEquipment(null), (now) => runningLines(now).length === 0, NOW + 20_000);
   await advance(20_000);
   expect((await result).confirmed).toBe(allReceived);
 });

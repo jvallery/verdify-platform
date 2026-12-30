@@ -112,12 +112,14 @@ never refetches.
   ends the feed, that the run's flush, if it has one, follows with clean water for up to 30 min, and that a second Stop
   ends it. Now and Water know the run also between two mist pulses; the other pages know it while a valve is open. A run that still
   waits to open is not shown.
-- **Stop result.** Stop and Stop all water leave one toast until dismissed: "Stopped every running valve. VPD misting,
-  fog and the next scheduled run can still start on their own; to keep a line off, disable it", with Disable for each
-  line that was running (never L03 or fog L11, which have no enable on the board). Before the irrigation firmware it reads "Stopped every running valve. VPD misting and fog can
-  still start on their own", with no Disable (a disable applies only with that firmware). While the firmware state is
-  unknown (water status not served yet, as at R1, or failing), the toast reads "Stopped every running valve. VPD
-  misting, fog and the next scheduled run can still start on their own", also with no Disable. Verdify has no main shutoff:
+- **Stop result.** Stop and Stop all water leave one toast until dismissed: "Stopped every running valve. Stop does not
+  end fog for the climate. VPD misting, fog, the next scheduled run and the clean-water flush after fertilizer can still
+  start on their own; to keep a line off, disable it", with Disable for each line that was running (never L03 or fog L11,
+  which have no enable on the board). The Stop of one line leaves the sentence about fog out. Before the irrigation
+  firmware it names VPD misting and fog alone, and while the firmware state is unknown (water status failing) it names
+  all four, both with no Disable (a disable applies only with that firmware). It says so only when the controller
+  received the Stop and API-IRR-15 reads every valve in its scope off (`stop_readings`); a valve that is unknown or
+  missing makes the result "It is not known whether the water stopped", at most 20 s after the press. Verdify has no main shutoff:
   a hose, sink or break upstream needs the spigot. If the relays have not read OFF within 30 s, or the controller is
   not reporting, it reads "The controller hasn't confirmed the stop. Close the spigot to stop water now". While the
   ingestor is not running, Stop still saves (202) and reads "Stop saved but not sent: ingestor not running since 03:12.

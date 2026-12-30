@@ -28,7 +28,7 @@ vi.mock("uplot", async () => ({ default: (await import("../charts/fixtures/uplot
 
 const BUILD = "fedcba9876543210fedcba9876543210fedcba98";
 const VIEWS = ["/water", "/water/schedules", "/water/history"] as const;
-const STOPPED = "Stopped every running valve. VPD misting, fog and the next scheduled run can still start on their own; to keep a line off, disable it.";
+const STOPPED = "Stopped every running valve. Stop does not end fog for the climate. VPD misting, fog, the next scheduled run and the clean-water flush after fertilizer can still start on their own; to keep a line off, disable it.";
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 function Where() {
@@ -724,7 +724,7 @@ test("Stop on a running row is filled and is its primary: one API-IRR-07 {line_i
   await advance(1);
   expect(row("L01").getAttribute("data-state")).toBe("idle");
   expect(row("L01").querySelector(".btn-stop")).toBeNull();
-  expect(toasts("status")).toEqual([STOPPED]);
+  expect(toasts("status")).toEqual([STOPPED.replace("Stop does not end fog for the climate. ", "")]);
   expect(screen.getByRole("button", { name: "Disable Wall drip" })).toBeTruthy();
 });
 

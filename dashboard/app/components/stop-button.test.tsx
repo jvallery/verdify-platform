@@ -14,7 +14,7 @@ import { text } from "./test-render";
 
 afterEach(() => { cleanup(); stopFixtureApi(); });
 
-const STILL_START = "Stopped every running valve. VPD misting, fog and the next scheduled run can still start on their own; to keep a line off, disable it.";
+const STILL_START = "Stopped every running valve. VPD misting, fog, the next scheduled run and the clean-water flush after fertilizer can still start on their own; to keep a line off, disable it.";
 
 /** The line's state over the shared API-IRR-01 read, and API-02 as the shell polls it, from which Stop notes what runs. */
 function Card({ lineId }: { lineId: string }) {

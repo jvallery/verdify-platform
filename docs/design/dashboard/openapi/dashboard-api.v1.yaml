@@ -810,6 +810,7 @@ paths:
         sent_at is committed before the device call: sent is not a controller acknowledgement. Relay edges and
         irr_state are needed to establish whether the controller applied the request. delivered_at, when present,
         records an ordered response on the sending connection; it is not proof of the resulting relay state.
+        stop_readings is that proof for a sent Stop, one entry for each valve or run by hand in its scope.
         Unknown UUIDs return not_found.
       parameters:
         - {name: command_id, in: path, required: true, schema: {type: string, format: uuid}}
@@ -2453,6 +2454,26 @@ components:
           type: [string, 'null']
           format: date-time
           description: Ordered response on the sending connection; null when unavailable or the stored marker is invalid
+        stop_readings:
+          type: [array, 'null']
+          description: >-
+            API-IRR-15 only, for a sent Stop (stop, or override with kind clear): every valve or run by hand in its
+            scope. Null for any other command, before it is sent, and in a 202
+          items: {$ref: '#/components/schemas/StopReading'}
+    StopReading:
+      type: object
+      description: >-
+        One valve or run by hand after a Stop. off is proof for this Stop: an OFF row since sent_at, or the valve read
+        OFF on the live connection as the Stop was sent and nothing newer; for a run by hand, its newest row with the
+        receipt of the clear, which ends every run. Fog in a Stop of every line is the exception: no Stop switches it,
+        so its off is only its newest row. No row, an old OFF without that proof, or a
+        controller that is not reporting is unknown
+      required: [equipment, line_id, state, observed_at]
+      properties:
+        equipment: {type: string}
+        line_id: {type: [string, 'null'], pattern: '^L(0[1-9]|1[01])$'}
+        state: {type: string, enum: ['on', 'off', unknown]}
+        observed_at: {type: [string, 'null'], format: date-time, description: The newest stored row}
     CircuitId: {type: string, enum: [wall_drip, center_drip, center_mister, south_mister, west_mister]}
     Variant: {type: string, enum: [clean, fertilized]}
     CircuitVariant:

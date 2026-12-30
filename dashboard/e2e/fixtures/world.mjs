@@ -198,13 +198,16 @@ function inBand(now) {
     equipment, label, group, line_id: null, state: "off", since: iso(since), runtime_today_s: 0, cycles_today: 0, observed_at: iso(since), ...fields,
   });
   const water = (id, since, fields = {}) => item(lineInfo(id).equipment, lineInfo(id).label, "water", since, { line_id: id, ...fields });
+  // One climate row a minute, 40 s past it, as the ingestor writes them: 20 s old on the whole minute, up to 60 s old later.
+  const climateAge = (Math.floor(now / 1000) + 20) % 60;
+  const climateAt = now - climateAge * 1000;
   return {
     now,
     flags: { apiDown: false, progress: false, confirm: true, flowAfterStop: false, stopUnconfirmed: false, lateOverride: false, lightResult: null, mistNeedsSchedule: false },
     me: { username: "jason", display_name: "Jason", role: "operator", writes_enabled: true, source_revision: REVISION },
     // Crops (#1330): the location tree and the plantings, crops.mjs.
     crops: baseCrops(now),
-    indoor: { temp_f: reading(64.8, now - 20_000), rh_pct: reading(71.0, now - 20_000), vpd_kpa: reading(0.62, now - 20_000) },
+    indoor: { temp_f: reading(64.8, climateAt), rh_pct: reading(71.0, climateAt), vpd_kpa: reading(0.62, climateAt) },
     outdoor: { temp_f: reading(41.2, now - 2 * MINUTE), rh_pct: reading(58.0, now - 2 * MINUTE) },
     // The newest weather_forecast issue (#1138); null: no forecast row in any window (no-forecast).
     forecast: { issued_at: iso(at("07:00")) },
@@ -213,7 +216,7 @@ function inBand(now) {
     band: { temp_f: { low: 62.0, high: 70.0, verdict: "in" }, vpd_kpa: { low: 0.45, high: 0.8, verdict: "in" }, rh_pct: null, observed_at: iso(now - 4 * MINUTE) },
     overrides: [],
     leak: { active: false, since: null, flow_gpm: 0, gal_last_10min: 0, alert_id: null, stopped_at: null },
-    freshness: { climate: freshness(now, 20, 60), diagnostics: freshness(now, 45, 60), readback: freshness(now, 30, 60), ingestor: freshness(now, 20, 60, 180) },
+    freshness: { climate: freshness(now, climateAge, 60), diagnostics: freshness(now, 45, 60), readback: freshness(now, 30, 60), ingestor: freshness(now, 20, 60, 180) },
     writer: { last_at: iso(now - 41 * MINUTE), age_s: 2460, stuck: false, differing: 0, oldest_since: null },
     controller: {
       firmware_version: "2026.10.30.1412.3240714", uptime_s: 271_840, reset_reason: "Software reset", heap_free_kb: 38.2, heap_largest_block_kb: 22.4,

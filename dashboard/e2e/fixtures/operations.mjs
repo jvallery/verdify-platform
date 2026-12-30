@@ -145,7 +145,7 @@ function nowBody(world) {
   // Dashboard v2: the law while it is fresh, today's review and the outdoor source (law.mjs).
   const { law, review, outdoorSource } = nowAdditions(world);
   return {
-    server_time: iso(Math.max(world.now, world.receiptReportAt ?? world.now)), indoor: world.indoor, outdoor: { ...world.outdoor, source: outdoorSource }, band: world.band,
+    server_time: iso(world.now), indoor: world.indoor, outdoor: { ...world.outdoor, source: outdoorSource }, band: world.band,
     alerts: { open: open.length, critical: count("critical"), warning: count("warning"), info: count("info") }, running, overrides: world.overrides,
     leak: world.leak, freshness: world.freshness, writer: world.writer, controller: world.controller, snapshot: world.snapshot ?? null, hydroponics: world.hydroponics ?? null,
     law, review,
@@ -975,7 +975,7 @@ const READS = {
   "API-IRR-14": (world) => world.wateringNeed,
   "API-IRR-15": (world, { params }) => {
     const stored = world.commands?.[params.command_id];
-    if (stored) return stored;
+    if (stored) return { ...stored, stop_readings: stopReadings(world, stored) };
     if (params.command_id === EXAMPLE_COMMAND_ID) return { ...command(world, "stop", null, {}, null), command_id: EXAMPLE_COMMAND_ID };
     throw refuse(404, "not_found", "Not found", "No such command");
   },
@@ -1183,20 +1183,27 @@ const EXAMPLE_COMMAND_ID = "00000000-0000-4000-8000-000000000015";
 function command(world, kind, lineId, args, key) {
   return {
     command_id: uuidFrom(`${kind}:${lineId}:${world.now}:${key ?? JSON.stringify(args)}`), kind, line_id: lineId, args, status: "pending",
-    actor: actorOf(world), reason: args.reason ?? null, created_at: iso(world.now), sent_at: null, delivered_at: null, fail_reason: null,
+    actor: actorOf(world), reason: args.reason ?? null, created_at: iso(world.now), sent_at: null, delivered_at: null, fail_reason: null, stop_readings: null,
   };
 }
-/** Simulated receipt and subsequent telemetry are distinct from the accepted (pending) response. */
+const RUN_FLAGS = { fans: "fan_burst_active", humidify: "fog_burst_active", vent_bypass: "vent_bypass_active" };
+/** A sent Stop's `stop_readings`: each valve or run by hand in its scope as the world has it now; null for the rest. */
+function stopReadings(world, sent) {
+  if (sent.status !== "sent") return null;
+  if (sent.kind === "override" && sent.args.kind === "clear") {
+    return Object.entries(RUN_FLAGS).map(([kind, equipment]) => ({ equipment, line_id: null, state: world.overrides.some((run) => run.kind === kind) ? "on" : "off", observed_at: sent.sent_at }));
+  }
+  if (sent.kind !== "stop") return null;
+  return LINES.filter((line) => sent.line_id === null || line.line_id === sent.line_id).map(({ equipment, line_id }) => {
+    const item = world.equipment.find((row) => row.equipment === equipment);
+    return { equipment, line_id, state: item?.state ?? "unknown", observed_at: item?.observed_at ?? null };
+  });
+}
+/** The receipt is distinct from the accepted (pending) response. No climate row comes with it: those keep their minute. */
 function receivedCommand(next, sent) {
   const received = next.engine && !next.freshness.ingestor.stale && !next.freshness.climate.stale;
   next.commands ??= {};
   next.commands[sent.command_id] = { ...sent, status: received ? "sent" : "pending", sent_at: received ? sent.created_at : null, delivered_at: received ? sent.created_at : null };
-  if (received) {
-    // Browser fixtures pin their server clock. Model a subsequent report explicitly,
-    // rather than making receipt and observation simultaneous under that clock.
-    next.receiptReportAt = Math.max(next.now, Date.parse(sent.created_at) + 1);
-    next.freshness.climate = { ...next.freshness.climate, observed_at: iso(next.receiptReportAt), age_s: 0 };
-  }
 }
 const durationMs = (kind, args) => (manifold(kind) === "mister" ? (args.on_s * args.count + args.gap_s * (args.count - 1)) * 1000 : args.minutes * MINUTE);
 /** API-IRR-06: starts at once or is refused; before the engine only L01 runs, through the btn_wall_clean bridge. */

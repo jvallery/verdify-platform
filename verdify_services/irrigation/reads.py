@@ -97,7 +97,7 @@ from verdify_services.irrigation.runs import (
     run_causes,
     run_gallons,
 )
-from verdify_services.labels import line_name
+from verdify_services.labels import EQUIPMENT_LINE_IDS, line_name
 from verdify_services.problems import ServiceError, problem
 from verdify_services.reads import Leak, ReadbackState
 
@@ -807,6 +807,8 @@ SELECT {LEDGER_COLUMNS}
 """
 
 _COMMANDS_SQL = "SELECT command_id, source, actor FROM irrigation_command WHERE command_id = ANY($1::uuid[])"
+# The one water valve that no Stop switches (L11).
+FOG = "fog"
 _COMMAND_SQL = """
 SELECT command_id, greenhouse_id, kind, line_id, args::text AS args, status, fail_reason,
        source, actor, reason, created_at, sent_at
@@ -827,11 +829,84 @@ SELECT r.i, EXISTS (SELECT 1 FROM climate AS c
 
 
 async def command(conn: asyncpg.Connection, actor: Actor | None, command_id: UUID) -> irr.Command:
-    """Read one request's dispatch status; sent is not proof that the controller applied it."""
+    """Read one request's dispatch status; sent is not proof that the controller applied it. A sent Stop also carries
+    what each valve or run by hand in its scope reads (``stop_readings``)."""
     row = await conn.fetchrow(_COMMAND_SQL, command_id, GREENHOUSE_ID)
     if row is None:
         raise ServiceError(problem("not_found", "Irrigation command not found", field="command_id"))
-    return irr.Command.from_row(row)
+    found = irr.Command.from_row(row)
+    scope = stop_equipment(found)
+    if found.status != "sent" or not scope:
+        return found
+    # Read after the command row, so a reading can only be newer than the receipt it is served with.
+    rows = await conn.fetch(core._EQUIPMENT_NEWEST_SQL, list(scope), core.NEWEST_ROW_WINDOW)
+    rep = await core.reporting(conn)
+    newest = {item["key"]: (item["ts"], item["state"]) for item in rows}
+    return found.model_copy(update={"stop_readings": stop_readings(found, newest, rep)})
+
+
+def stop_equipment(command: irr.Command) -> tuple[str, ...]:
+    """The equipment whose OFF proves this Stop: its valves, or the three runs by hand for ``clear``; else none.
+
+    A Stop of every line lists fog (L11) too: the Stop never switches it, but water runs while it is on.
+    """
+    if command.kind == "stop":
+        return tuple(name for name, line in EQUIPMENT_LINE_IDS.items() if command.line_id in (None, line))
+    if command.kind == "override" and command.args.get("kind") == "clear":
+        return tuple(core.BURSTS)
+    return ()
+
+
+def stop_readings(
+    command: irr.Command, newest: Mapping[str, tuple[datetime, bool]], rep: core.Reporting
+) -> tuple[irr.StopReading, ...]:
+    """What each valve or run by hand in a sent Stop's scope reads, ``off`` only with proof (pure).
+
+    A relay reports on change only: one that was closed before the Stop has no newer row, and a row that could not be
+    stored leaves an old OFF behind. A newest row that reads OFF is therefore proof only when
+
+    - it is from ``sent_at`` or later, the rule the ingestor re-sends a Stop by. The controller closes the valves
+      inside the call, so the OFF can come just before ``delivered_at``, which a re-send also moves on; or
+    - the ingestor read that valve OFF on the live connection as it sent the Stop: ``args.relays_on`` names every
+      valve that read ON or was not read yet, and this one is not in it; or
+    - it is a run by hand and the controller received the ``clear``: that call ends every run whatever it finds, so a
+      run that had already ended needs no newer row, and one whose OFF is not stored yet still reads ON.
+
+    Fog in a Stop of every line is the exception: no Stop switches it and nothing reads it live as one is sent, so its
+    ``off`` is only its newest row. The dashboard's result says that Stop does not end fog.
+
+    No row, a row from the future, no ``relays_on`` or a controller that is not reporting is ``unknown``.
+    """
+    sent_at = command.sent_at
+    relays_on = command.args.get("relays_on")
+
+    def off_since_sent(name: str) -> bool:
+        observed_at, on = newest.get(name, (None, None))
+        return on is False and observed_at is not None and sent_at is not None and sent_at <= observed_at <= rep.at
+
+    scope = stop_equipment(command)
+
+    def proven(name: str) -> bool:
+        if command.kind == "override":
+            return command.delivered_at is not None
+        if name == FOG and command.line_id is None:
+            return True
+        read_off = name != FOG and isinstance(relays_on, list) and name not in relays_on
+        return read_off or off_since_sent(name)
+
+    out: list[irr.StopReading] = []
+    for name in scope:
+        observed_at, on = newest.get(name, (None, None))
+        state: Literal["on", "off", "unknown"] = "unknown"
+        if rep.controller_reporting and observed_at is not None and observed_at <= rep.at:
+            if on is True:
+                state = "on"
+            elif on is False and proven(name):
+                state = "off"
+        out.append(
+            irr.StopReading(equipment=name, line_id=EQUIPMENT_LINE_IDS.get(name), state=state, observed_at=observed_at)
+        )
+    return tuple(out)
 
 
 @asynccontextmanager

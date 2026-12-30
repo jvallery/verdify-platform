@@ -452,6 +452,7 @@ const scheduleAgenda = z.object({
 const command = z.object({
   command_id: text, kind: code, line_id: text.nullable(), args: record.optional(), status: code, actor, reason: maybe(text), created_at: text,
   sent_at: maybe(text), delivered_at: maybe(text), fail_reason: maybe(text),
+  stop_readings: maybe(z.array(z.object({ equipment: text, line_id: text.nullable(), state: code, observed_at: text.nullable() }))),
 });
 const linesUpdated = z.object({ lines: z.array(irrigationLine) });
 const minutesReport = z.object({
