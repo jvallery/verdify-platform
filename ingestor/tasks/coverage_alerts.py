@@ -16,6 +16,8 @@ from collections.abc import Mapping, Sequence
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
+import shared
+
 log = logging.getLogger("ingestor.alerts.coverage")
 
 _READ_FAILED = object()
@@ -601,7 +603,14 @@ def _wetting_unproven(row: Mapping | None) -> bool:
 
 
 def _probes_unproven(rows: Sequence[Mapping]) -> bool:
-    return sum(sum(r[p] is not None for p in WALL_PROBES) >= 3 for r in rows) < PROBE_MIN_ROWS
+    # Of every probe: one that was far off and then went silent has not come back to the others.
+    judged = [r for r in rows if sum(r[p] is not None for p in WALL_PROBES) >= 3]
+    needed = max(PROBE_MIN_ROWS, 0.9 * len(judged))
+    return any(sum(r[p] is not None for r in judged) < needed for p in WALL_PROBES)
+
+
+def _fog_water_unproven(row: Mapping | None) -> bool:
+    return not row or (row["gallons"] is not None and row["gallons"] < FOG_WATER_MIN_GAL)
 
 
 def _outdoor_unproven(row: Mapping | None, fault: str) -> bool:
@@ -627,6 +636,9 @@ _UNPROVEN = {
     "outdoor_source_none": lambda row: _outdoor_unproven(row, "none"),
     "case_sensor_only": lambda row: not row or row["wall_rows"] == 0,
     "boot_stuck": lambda row: not row or row["mode_reason"] in (None, "init"),
+    "fan_fog_power_mismatch": lambda rows: all(r["watts"] is None for r in rows),
+    "fog_without_water": _fog_water_unproven,
+    "drying_meter_fault": lambda rows: {r["entity"] for r in rows} != {"climate_drying_meter", "climate_law_state"},
     "house_temp_band_drift": _temp_band_unproven,
     "relay_starts_high": _relay_starts_unproven,
     "law_state_stale": _law_state_unproven,
@@ -671,6 +683,8 @@ async def _without_unpublished(conn, unproven: set[str]) -> set[str]:
     """``unproven`` without the types whose reading the running build is known not to publish."""
     gone = set()
     for entity in sorted({_READING_OF[t] for t in unproven if t in _READING_OF}):
+        if entity in shared.payload_rejected_since:
+            continue  # it does publish: the report arrived and was not stored
         row = await _read(conn, NOT_PUBLISHED_SQL, entity)
         if row is not _READ_FAILED and row and row["not_published"]:
             gone.add(entity)

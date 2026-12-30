@@ -207,7 +207,35 @@ WALLS = {"temp_north": 70, "temp_south": 70, "temp_east": 71, "temp_west": 70, "
             FURNACE,
         ),
         ("relay_pair_forbidden", cov.FORBIDDEN_PAIR_SQL, [[]], [{"equipment": "vent", "state": False, "age_s": 60.0}]),
-        ("probes_disagree", cov.PROBES_SQL, [[], [WALLS] * 79], [WALLS] * 80),
+        (
+            "probes_disagree",
+            cov.PROBES_SQL,
+            # The south probe was far off for most of the time and is silent now.
+            [[], [WALLS] * 79, [{**WALLS, "temp_south": 90}] * 100 + [{**WALLS, "temp_south": None}] * 20]
+            + [[{**WALLS, "temp_south": None}] * 120],
+            [WALLS] * 80,
+        ),
+        (
+            "fan_fog_power_mismatch",
+            cov.FAN_FOG_SQL,
+            [[], [{"ts": NOW, "equipment": "fan1", "state": True, "watts": None}]],
+            [{"ts": NOW, "equipment": None, "state": None, "watts": 0.0}],
+        ),
+        (
+            "fog_without_water",
+            cov.FOG_WATER_SQL,
+            [None, {"day": NOW.date(), "minutes": 2.0, "gallons": 0.0}],  # too short a run to tell
+            {"day": NOW.date(), "minutes": 2.0, "gallons": 1.0},
+        ),
+        (
+            "drying_meter_fault",
+            cov.DRYING_SQL,
+            [[], [{"entity": "climate_law_state", "ts": NOW, "value": '{"v":1,"l":0}'}]],
+            [
+                {"entity": "climate_law_state", "ts": NOW, "value": '{"v":1,"l":0}'},
+                {"entity": "climate_drying_meter", "ts": NOW, "value": '{"v":1,"s":1}'},
+            ],
+        ),
         (
             "relay_starts_high",
             cov.RELAY_STARTS_SQL,
@@ -227,6 +255,15 @@ def test_stale_coverage_evidence_keeps_the_open_row_until_good_evidence(monkeypa
         assert alert_type not in found
         asyncio.run(sync(log, [], preserve_open_types=conn.preserved, now=NOW))
         assert (row["resolved_at"] is None) is stays, reading
+
+
+def test_a_report_that_was_rejected_is_not_one_the_build_lacks(monkeypatch):
+    conn = Scripted(row={cov.NOT_PUBLISHED_SQL: {"not_published": True}})
+    run_pass(monkeypatch, conn)
+    assert "relay_chip_down" not in conn.preserved
+    monkeypatch.setattr(cov.shared, "payload_rejected_since", {"relay_chips": (NOW, 1)})
+    run_pass(monkeypatch, conn)
+    assert "relay_chip_down" in conn.preserved
 
 
 def test_missing_expected_firmware_pin_is_not_recovery(monkeypatch):
