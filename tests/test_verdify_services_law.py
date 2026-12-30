@@ -93,7 +93,7 @@ def track(*states):
 
 
 def tracks(**by_relay):
-    base = {relay: track((7200, False)) for relay in (*law.LAW_RELAYS, *law.MANUAL_RUN_RELAYS)}
+    base = {relay: track((7200, False)) for relay in law.LAW_TRACKS}
     base.update(by_relay)
     return base
 
@@ -884,3 +884,26 @@ def test_history_window_rules():
     # 31 days stay within 1,500 points.
     month = asyncio.run(law.history(Conn([]), T0, T0 + timedelta(days=31), now=T0))
     assert month.cost.bucket_s == 3600 and len(month.band.t) <= law.HISTORY_POINTS
+
+
+@pytest.mark.parametrize(
+    ("misters", "state", "since_s"),
+    [
+        ({}, "off", None),
+        ({"mister_west": track((7200, False), (40, True))}, "on", 40),
+        ({"mister_west": track((7200, False), (90, True), (30, False))}, "off", 30),
+        ({"mister_south": reads.Track(spans=(), newest_at=None)}, "unknown", None),
+        (
+            {"mister_south": reads.Track(spans=(), newest_at=None), "mister_center": track((9, False), (5, True))},
+            "on",
+            5,
+        ),
+    ],
+    ids=("none", "one sprays", "one has closed", "one is not known", "one sprays and one is not known"),
+)
+def test_any_mister_is_on_while_a_mister_sprays(misters, state, since_s):
+    """From the mister relays: the controller's own flag (equipment_state mister_any) is never read."""
+    assert "mister_any" not in law.LAW_TRACKS
+    view = law.law_view(view_row(), {**tracks(**misters), "mister_any": track((60, False))}, None, False)
+    [relay] = [relay for relay in rule(view, "mist").relays if relay.equipment == "mister_any"]
+    assert (relay.state, relay.since) == (state, None if since_s is None else AT - timedelta(seconds=since_s))

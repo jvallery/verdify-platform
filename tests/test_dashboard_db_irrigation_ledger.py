@@ -1188,6 +1188,33 @@ def test_mist_ends_a_miss_only_by_flow_of_its_own(replay, task, alerts, pulse_be
     assert (of_type(engine_alerts(alerts), "irrigation_run_missed") == []) is delivers
 
 
+def test_a_run_a_relay_fault_kept_dry_counts_as_missed(replay, task, alerts):
+    """``short`` with ``flt`` and no open second is a miss, with or without a run token; an unclosed row is not yet."""
+    planned = whole(now() - timedelta(hours=3))
+    day = local_day(planned)
+    slot = schedule("L04", planned)  # mist: the meter is never asked about it
+    replay.events(f"60,{irr.DEVICE_IDX['L04']},{slot},{day_number(day)},sh,flt")
+    replay.tick()
+    [row] = fetch("SELECT outcome, reason, open_s, started_at FROM public.irrigation_ledger")
+    assert tuple(row) == ("short", "flt", 0, None)
+
+    def missed() -> list[tuple]:
+        rows = of_type(engine_alerts(alerts), "irrigation_run_missed")
+        return [(row["severity"], row["details"]["reason"], row["details"]["consecutive_misses"]) for row in rows]
+
+    assert missed() == [("warning", "flt", 1)]
+    # The outcome comes before the row is closed: until then its 0 says nothing.
+    execute("UPDATE public.irrigation_ledger SET started_at = $1", planned)
+    assert missed() == []
+    execute("UPDATE public.irrigation_ledger SET ended_at = $1", planned + timedelta(minutes=1))
+    assert missed() == [("warning", "flt", 1)]
+    # A mist run cut short after it sprayed is not judged, as before; nor is a dry one that a person stopped.
+    execute("UPDATE public.irrigation_ledger SET open_s = 30")
+    assert missed() == []
+    execute("UPDATE public.irrigation_ledger SET open_s = 0, outcome = 'stopped', reason = 'cmd'")
+    assert missed() == []
+
+
 def test_a_scheduled_run_that_brought_no_water_counts_as_missed(alerts):
     """The valve opens on time and the controller says ok, but the meter hardly moves: a shut tap, an empty pipe."""
     first, second, third = (now() - timedelta(hours=hours) for hours in (50, 26, 2))
