@@ -81,6 +81,7 @@ def test_a_stored_row_reads_as_its_command():
         "created_at": "2026-11-02T18:00:00Z",
         "sent_at": None,
         "delivered_at": None,
+        "stop_readings": None,
     }
     assert irr.Command.from_row(stored()).kind == "stop"
     with pytest.raises(ValueError, match="stored row"):

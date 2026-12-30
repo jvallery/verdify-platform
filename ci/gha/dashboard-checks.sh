@@ -46,6 +46,7 @@ check_side_by_side() {
 part="${DASHBOARD_PART:-all}"
 case "$part" in
   all|checks)
+    check bash ../ci/gha/dashboard-repair-proof.sh
     # The unit tests take longest and use half of the job's processors.
     check_side_by_side "pnpm lint" "pnpm typecheck" "pnpm test" "pnpm run --if-present contract:check" "node --test stop-proof.test.mjs"
     ;;
