@@ -97,6 +97,58 @@ def test_the_chart_host_serves_what_the_site_embeds(method, path, service):
     assert (highest and highest["services"][0]["name"]) == service
 
 
+def test_api_chart_path_cannot_bypass_cache():
+    """Every public way to a chart picture, on both listeners, ends at the shared cache."""
+    sources = [
+        COMPONENT / "graphs-ingressroute.yaml",
+        ROOT / "deploy/k8s/overlays/prod/traefik/verdify-traefik-routes.yaml",
+    ]
+    hosts = {"api.verdify.ai": [], "graphs.verdify.ai": []}
+    for source in sources:
+        for document in yaml.safe_load_all(source.read_text(encoding="utf-8")):
+            if not document or document["kind"] != "IngressRoute":
+                continue
+            for route in document["spec"]["routes"]:
+                for host, services in hosts.items():
+                    if f"Host(`{host}`)" in route["match"] and "`/render/" in route["match"]:
+                        services.append((document["spec"]["entryPoints"], route["services"][0]["name"]))
+    assert hosts["api.verdify.ai"] == []
+    assert sorted(hosts["graphs.verdify.ai"]) == [
+        (["verdify-tunnel"], "verdify-grafana-render-cache"),
+        (["verdify-web"], "verdify-grafana-render-cache"),
+    ]
+
+
+def _known_pictures() -> re.Pattern:
+    config = (COMPONENT / "nginx-render-cache.conf").read_text(encoding="utf-8")
+    (pattern,) = re.findall(r'^    "~(.+)" 1;$', config, re.MULTILINE)
+    return re.compile(pattern)
+
+
+def test_the_cache_knows_every_picture_that_the_site_asks_for():
+    """The ranges and heights of the pages, in the sizes that the site's transformer and browser script make of them."""
+    known = _known_pictures()
+    script = (ROOT / "site/quartz/components/GrafanaEmbeds.tsx").read_text(encoding="utf-8")
+    widths = {int(width) for width in re.findall(r"bucket = (\d+);", script)}
+    assumed = {int(a): int(b) for a, b in re.findall(r"bucket === (\d+) \? (\d+)", script)}
+    (last,) = widths - assumed.keys()
+    assumed[last] = int(re.search(r"\? \d+ : (\d+);", script)[1])
+    assert len(assumed) == 4
+    seen = 0
+    for page in (ROOT / "deploy/k8s/lab-content/pages").glob("**/*.md"):
+        for frame in re.findall(r"<iframe[^>]*graphs\.verdify\.ai/d-solo/[^>]*>", page.read_text(encoding="utf-8")):
+            seen += 1
+            query = dict(re.findall(r"[?&](?:amp;)?(\w+)=([^&\"]+)", frame))
+            height = int(re.search(r'height="(\d+)"', frame)[1])
+            sizes = {(min(1600, max(640, height * 4)), height)}
+            sizes |= {(width, max(160, int(height * width / css + 0.5))) for width, css in assumed.items()}
+            for theme in ("light", "dark"):
+                for width, tall in sizes:
+                    asked = f"{query['panelId']} {query['from']} {query['to']} {theme} {width}x{tall}"
+                    assert known.search(asked), f"{page.name}: {asked}"
+    assert seen >= 10
+
+
 def test_render_cache_coalesces_cold_renders_without_unbounded_server_stale():
     config = (COMPONENT / "nginx-render-cache.conf").read_text(encoding="utf-8")
 
@@ -128,7 +180,9 @@ def test_render_cache_limits_uncached_renders_with_429():
     config = (COMPONENT / "nginx-render-cache.conf").read_text(encoding="utf-8")
     public, limiter = _server_blocks(config)
 
-    assert "limit_req_zone $http_x_render_client zone=render_misses:1m rate=60r/m;" in config
+    assert "limit_req_zone all zone=render_misses:1m rate=60r/m;" in config
+    assert "limit_req_zone $http_x_render_client zone=render_visitor:1m rate=20r/m;" in config
+    assert "limit_conn_zone $http_x_render_client zone=render_visitor_open:1m;" in config
 
     # Public server: cache first; only misses go to the limiter, which receives
     # its key from this server and never from the caller.
@@ -143,7 +197,10 @@ def test_render_cache_limits_uncached_renders_with_429():
     # Limiter: loopback only, rejects excess with 429 before the API is called.
     assert "listen 127.0.0.1:8081;" in limiter
     assert "listen 8081" not in limiter
+    assert "limit_req zone=render_visitor burst=10 nodelay;" in limiter
     assert "limit_req zone=render_misses burst=30 nodelay;" in limiter
+    assert "limit_conn render_visitor_open 3;" in limiter
+    assert "limit_conn_status 429;" in limiter
     assert "limit_req_status 429;" in limiter
     assert "error_page 429 = @render_limited;" in limiter
     assert "proxy_intercept_errors" not in limiter  # the API's own 429 passes through
@@ -156,23 +213,29 @@ def test_render_cache_limits_uncached_renders_with_429():
     assert "proxy_pass" not in refusal
 
 
-def test_render_limit_key_ignores_caller_supplied_headers():
-    # Requests reach the cache through a listener where any caller can send any
-    # header (CF-Connecting-IP included), so a caller-supplied header must never
-    # pick the bucket: the key is one constant the public server sets itself.
+def test_the_visitor_key_comes_only_from_the_tunnel_listener():
+    # On the general listener any caller can send any header, Cf-Connecting-Ip
+    # included, so that route strips it and the cache applies the shared limit only.
     config = (COMPONENT / "nginx-render-cache.conf").read_text(encoding="utf-8")
     public, _ = _server_blocks(config)
-    zone_line = next(line for line in config.splitlines() if line.startswith("limit_req_zone "))
-    assert zone_line.split()[1] == "$http_x_render_client"
-    key_lines = [
-        line.strip() for line in public.splitlines() if "X-Render-Client" in line and "proxy_set_header" in line
-    ]
-    assert key_lines == ['proxy_set_header X-Render-Client "shared";']
-    # No client-supplied value feeds the key anywhere in the file.
-    for header_variable in ("$http_cf_connecting_ip", "$http_x_forwarded_for", "$http_x_real_ip", "$remote_addr"):
-        assert header_variable not in zone_line
-        assert not any(header_variable in line for line in key_lines)
-    assert "map $http_cf_connecting_ip" not in config
+    keys = [line.strip() for line in public.splitlines() if "proxy_set_header X-Render-Client" in line]
+    assert keys == ["proxy_set_header X-Render-Client $render_visitor;"]
+    assert "map $http_cf_connecting_ip $render_visitor {" in config
+
+    routes_file = ROOT / "deploy/k8s/overlays/prod/traefik/verdify-traefik-routes.yaml"
+    documents = {
+        document["metadata"]["name"]: document
+        for document in yaml.safe_load_all(routes_file.read_text(encoding="utf-8"))
+        if document
+    }
+    stripped = documents["verdify-strip-client-headers"]["spec"]["headers"]["customRequestHeaders"]
+    assert stripped["Cf-Connecting-Ip"] == ""
+    ordinary = _documents("graphs-ingressroute.yaml")[0]["spec"]
+    tunnel = documents["verdify-t2-graphs-tunnel"]["spec"]
+    for spec, entry_point, strips in ((ordinary, "verdify-web", True), (tunnel, "verdify-tunnel", False)):
+        assert spec["entryPoints"] == [entry_point]
+        (render,) = [route for route in spec["routes"] if "`/render/`" in route["match"]]
+        assert ({"name": "verdify-strip-client-headers"} in render["middlewares"]) is strips
 
 
 def test_render_cache_runtime_is_pinned_unprivileged_and_credential_free():
@@ -286,9 +349,10 @@ def test_render_cache_serves_the_same_panel_once(tmp_path):
             "uwsgi_temp_path uwsgi; scgi_temp_path scgi;\n" + config + "\n}"
         )
 
-        def get(path):
+        def get(path, visitor=None):
+            header = ["-H", f"Cf-Connecting-Ip: {visitor}"] if visitor else []
             return subprocess.check_output(
-                ["curl", "-siS", "--unix-socket", str(front), "http://localhost" + path], text=True, timeout=5
+                ["curl", "-siS", *header, "--unix-socket", str(front), "http://localhost" + path], text=True, timeout=5
             )
 
         thread = threading.Thread(target=api.serve_forever, daemon=True)
@@ -301,7 +365,7 @@ def test_render_cache_serves_the_same_panel_once(tmp_path):
                     time.sleep(0.02)
                 assert "404 Not Found" in get("/admin")
                 path = "/render/d-solo/site-home/home"
-                assert "404 Not Found" in get("/render/unknown")
+                assert "404 Not Found" in get("/render/unknown?panelId=4")
                 miss = get(path + "?panelId=4&extra=first&panelId=5")
                 assert "X-Cache-Status: MISS" in miss and miss.endswith("panel")
                 canonical = (
@@ -321,14 +385,46 @@ def test_render_cache_serves_the_same_panel_once(tmp_path):
                     ("site-home", "site-irrigation"),
                     ("panelId=4", "panelId=5"),
                     ("from=now-6h", "from=now-24h"),
-                    ("to=now", "to=now%2Fd"),
                     ("theme=light", "theme=dark"),
-                    ("width=1000", "width=800"),
-                    ("height=400", "height=300"),
+                    ("width=1000&height=400", "width=320&height=80"),
                 ):
                     changed = canonical.replace(before, after)
                     assert "X-Cache-Status: MISS" in get(changed)
                     assert requests[-1] == changed
+                # Free values never reach the renderer, so they use up nobody's budget.
+                asked = len(requests)
+                for before, after in (
+                    ("panelId=4", "panelId=04"),
+                    ("panelId=4&", ""),
+                    ("from=now-6h", "from=now-5h"),
+                    ("from=now-6h", "from=NOW-6H"),
+                    ("from=now-6h", "from=1700000000000"),
+                    ("to=now", "to=now%2Fd"),
+                    ("theme=light", "theme=blue"),
+                    ("width=1000", "width=1001"),
+                    ("height=400", "height=399"),
+                ):
+                    assert " 422 " in get(canonical.replace(before, after)).splitlines()[0], after
+                assert len(requests) == asked
+                # One visitor spends its own budget and leaves the others theirs.
+                codes = [
+                    get(f"{path}?panelId={panel}", "198.51.100.1").splitlines()[0].split()[1]
+                    for panel in range(100, 160)  # more than the shared burst of 30
+                ]
+                assert codes[:11] == ["200"] * 11 and "429" in codes[11:]
+                refused = get(f"{path}?panelId=200", "198.51.100.1")
+                assert " 429 " in refused.splitlines()[0] and "X-Cache-Status: MISS" in refused
+                assert "X-Cache-Status: MISS" in get(f"{path}?panelId=200", "198.51.100.2")
+                # The addresses of one IPv6 network are one visitor.
+                for number, network in enumerate(("2001:db8:1:2:", "2001:db8:5:")):
+                    codes = [
+                        get(f"{path}?panelId={1000 * (number + 1) + host}", f"{network}:{host:x}").split()[1]
+                        for host in range(1, 40)
+                    ]
+                    assert codes.count("429") > 20, network
+                assert "X-Cache-Status: MISS" in get(f"{path}?panelId=300", "2001:db8:1:3::1")
+                # What is stored stays free for everybody.
+                assert "X-Cache-Status: HIT" in get(f"{path}?panelId=200", "198.51.100.1")
             finally:
                 server.terminate()
                 api.shutdown()

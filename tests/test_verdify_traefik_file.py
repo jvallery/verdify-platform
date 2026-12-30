@@ -54,7 +54,7 @@ def test_generated_projection_and_all_routes_are_current(documents):
         ("/api/v1/public/contact", True),
         ("/api/v1/public/cameras/greenhouse_1/latest.jpg", True),
         ("/api/v1/public/cameras/greenhouse_2/latest.jpg", True),
-        ("/render/d-solo/site-climate/climate", True),
+        ("/render/d-solo/site-climate/climate", False),
         ("/", True),
         ("/openapi.json", False),
         ("/health/detailed", False),

@@ -50,7 +50,9 @@ def test_public_graph_paths_do_not_require_admin_forward_auth():
     }
     assert specs["verdify-graphs-inflight-tunnel"]["inFlightReq"] == {"amount": 32, "sourceCriterion": visitor}
     for row, guarded in zip(route["spec"]["routes"], twin["routes"], strict=True):
-        assert row["middlewares"] == [{"name": "verdify-strip-identity-headers"}]
+        # The picture cache counts by visitor, so its route also strips the client address that anybody could send here.
+        strips = ["identity", "client"] if "`/render/`" in row["match"] else ["identity"]
+        assert row["middlewares"] == [{"name": f"verdify-strip-{kind}-headers"} for kind in strips]
         assert guarded == {
             **row,
             "middlewares": [

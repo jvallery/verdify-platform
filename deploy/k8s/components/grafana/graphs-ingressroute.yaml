@@ -39,6 +39,8 @@ spec:
       priority: 100
       middlewares:
         - name: verdify-strip-identity-headers
+        # The cache counts by Cf-Connecting-Ip, which only the tunnel listener vouches for.
+        - name: verdify-strip-client-headers
       services:
         - name: verdify-grafana-render-cache
           port: 8080

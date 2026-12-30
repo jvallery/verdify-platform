@@ -37,16 +37,18 @@ TRUSTED_API_SPEC = {
             "middlewares": [
                 {"name": "verdify-strip-identity-headers"},
                 {"name": "verdify-camera-rate-limit-tunnel"},
+                {"name": "verdify-api-inflight-tunnel"},
                 {"name": "verdify-api-inflight"},
             ],
             "services": [{"name": "verdify-api", "port": 8080}],
         },
         {
             "kind": "Rule",
-            "match": "Host(`api.verdify.ai`) && (Path(`/`) || Path(`/health`) || Path(`/api/v1/public/contact`) || PathPrefix(`/render/d-solo/`))",
+            "match": "Host(`api.verdify.ai`) && (Path(`/`) || Path(`/health`) || Path(`/api/v1/public/contact`))",
             "middlewares": [
                 {"name": "verdify-strip-identity-headers"},
                 {"name": "verdify-api-rate-limit-tunnel"},
+                {"name": "verdify-api-inflight-tunnel"},
                 {"name": "verdify-api-inflight"},
             ],
             "services": [{"name": "verdify-api", "port": 8080}],

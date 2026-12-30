@@ -4,6 +4,11 @@ http:
     verdify-api-inflight:
       inFlightReq:
         amount: 12
+    verdify-api-inflight-tunnel:
+      inFlightReq:
+        amount: 4
+        sourceCriterion:
+          requestHeaderName: Cf-Connecting-Ip
     verdify-api-rate-limit:
       rateLimit:
         average: 20
@@ -88,8 +93,7 @@ http:
       - verdify-strip-client-headers
       - verdify-api-rate-limit
       - verdify-api-inflight
-      rule: Host(`api.verdify.ai`) && (Path(`/`) || Path(`/health`) || Path(`/api/v1/public/contact`)
-        || PathPrefix(`/render/d-solo/`))
+      rule: Host(`api.verdify.ai`) && (Path(`/`) || Path(`/health`) || Path(`/api/v1/public/contact`))
       service: verdify-t2-api-1
     verdify-t2-api-tunnel-0:
       entryPoints:
@@ -97,6 +101,7 @@ http:
       middlewares:
       - verdify-strip-identity-headers
       - verdify-camera-rate-limit-tunnel
+      - verdify-api-inflight-tunnel
       - verdify-api-inflight
       priority: 100
       rule: Host(`api.verdify.ai`) && PathPrefix(`/api/v1/public/cameras/`)
@@ -107,9 +112,9 @@ http:
       middlewares:
       - verdify-strip-identity-headers
       - verdify-api-rate-limit-tunnel
+      - verdify-api-inflight-tunnel
       - verdify-api-inflight
-      rule: Host(`api.verdify.ai`) && (Path(`/`) || Path(`/health`) || Path(`/api/v1/public/contact`)
-        || PathPrefix(`/render/d-solo/`))
+      rule: Host(`api.verdify.ai`) && (Path(`/`) || Path(`/health`) || Path(`/api/v1/public/contact`))
       service: verdify-t2-api-tunnel-1
     verdify-t2-graphs-0:
       entryPoints:
@@ -124,6 +129,7 @@ http:
       - verdify-web
       middlewares:
       - verdify-strip-identity-headers
+      - verdify-strip-client-headers
       priority: 100
       rule: Host(`graphs.verdify.ai`) && PathPrefix(`/render/`)
       service: verdify-t2-graphs-1

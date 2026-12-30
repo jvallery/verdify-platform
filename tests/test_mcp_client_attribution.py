@@ -59,6 +59,7 @@ def test_api_tunnel_twin_keys_limits_on_cloudflare_client_only_there(documents):
         assert generated["routers"][f"verdify-t2-api-tunnel-{index}"]["middlewares"] == [
             "verdify-strip-identity-headers",
             f"{limit}-tunnel",
+            "verdify-api-inflight-tunnel",
             "verdify-api-inflight",
         ]
         peer, tunnel = (
@@ -68,9 +69,13 @@ def test_api_tunnel_twin_keys_limits_on_cloudflare_client_only_there(documents):
         assert peer["sourceCriterion"] == {"ipStrategy": {"depth": 0}}
         assert tunnel["sourceCriterion"] == {"requestHeaderName": "Cf-Connecting-Ip"}
         assert (tunnel["average"], tunnel["burst"]) == (peer["average"], peer["burst"])
+    # One visitor cannot fill the origin's total, which stays as the last limit.
+    visitor = generated["middlewares"]["verdify-api-inflight-tunnel"]["inFlightReq"]
+    assert visitor["sourceCriterion"] == {"requestHeaderName": "Cf-Connecting-Ip"}
+    assert 0 < visitor["amount"] < generated["middlewares"]["verdify-api-inflight"]["inFlightReq"]["amount"]
     # The header-keyed limits must never be reachable from the ordinary listener.
     for name, router in generated["routers"].items():
-        if any(m.endswith("-rate-limit-tunnel") for m in router.get("middlewares", [])):
+        if any(m.endswith(("-rate-limit-tunnel", "-inflight-tunnel")) for m in router.get("middlewares", [])):
             assert router["entryPoints"] == ["verdify-tunnel"], name
 
 
