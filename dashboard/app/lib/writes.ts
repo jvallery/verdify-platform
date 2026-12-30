@@ -751,8 +751,8 @@ export type AfterStop = { readonly first: Now | null; readonly last: Now | null;
  */
 export const stopEquipment = (lineId: string | null): string[] => LINES.filter((line) => lineId === null || line.id === lineId).map((line) => line.equipment);
 /**
- * True when API-IRR-15 reads every one of `equipment` as off after this Stop (`stop_readings`: the server says `off` only
- * with proof newer than the Stop, or read live as it was sent). One that is on, unknown or missing is not off, an empty
+ * True when API-IRR-15 reads every one of `equipment` as off after this Stop (`stop_readings`, whose contract says what
+ * proves an `off`: for a run by hand the received clear, and for fog in a Stop of every line only its newest row). One that is on, unknown or missing is not off, an empty
  * scope proves nothing, and an older API serves no readings at all.
  */
 export function confirmedOff(command: Pick<Command, "stop_readings">, equipment: readonly string[]): boolean {

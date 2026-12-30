@@ -139,7 +139,7 @@ export function RestartController() {
 
 /**
  * Stop for the runs by hand, held to what the water Stop is (`useStop`): the request has `STOP_SEND_MS`, the whole result
- * `STOP_RESULT_MS` from the press, only the flags' own readings after it prove that no run is left, and an answer that may have come
+ * `STOP_RESULT_MS` from the press, only the received command and all three flags reading off prove that no run is left, and an answer that may have come
  * after the Stop was stored reads "not known". It can be pressed again as soon as the request has settled.
  */
 function useStopRuns() {
