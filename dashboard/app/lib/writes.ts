@@ -655,10 +655,12 @@ export function stopResult({ running, engine, confirmed, line = null, others = [
   const message = line && others.length ? `${running.length ? `Stopped ${lineDisplayName(line)}` : `${lineDisplayName(line)} reads closed`}. Still running: ${others.map(lineDisplayName).join(", ")}.`
     // Nothing was seen running, so the Stop stopped nothing the page knows of: water that still flows is another matter.
     : running.length === 0 ? "No valve reads open. If water still flows, close the spigot." : "Stopped every running valve.";
-  if (engine === false) return { kind: "success", message, detail: "VPD misting and fog can still start on their own.", disable: [] };
-  if (engine === null) return { kind: "success", message, detail: "VPD misting, fog and the next scheduled run can still start on their own.", disable: [] };
+  // No Stop switches the climate's fog, and nothing reads it live as a Stop is sent, so the result never speaks for it.
+  const fog = line ? "" : "Stop does not end fog for the climate. ";
+  if (engine === false) return { kind: "success", message, detail: fog + "VPD misting and fog can still start on their own.", disable: [] };
+  if (engine === null) return { kind: "success", message, detail: fog + "VPD misting, fog, the next scheduled run and the clean-water flush after fertilizer can still start on their own.", disable: [] };
   return {
-    kind: "success", message, detail: "VPD misting, fog and the next scheduled run can still start on their own; to keep a line off, disable it.",
+    kind: "success", message, detail: fog + "VPD misting, fog, the next scheduled run and the clean-water flush after fertilizer can still start on their own; to keep a line off, disable it.",
     disable: running.filter((id) => DISABLEABLE.test(id)),
   };
 }
@@ -743,7 +745,10 @@ export function useStop() {
 }
 
 export type AfterStop = { readonly first: Now | null; readonly last: Now | null; readonly confirmed: boolean };
-/** The valves a water Stop has to prove off: one line's, or all eleven, fog included. */
+/**
+ * The valves a water Stop has to read off: one line's, or all eleven. Fog is among them, since water runs while it is on,
+ * but its reading is only its newest stored row: the result says that Stop does not end it (`stopResult`).
+ */
 export const stopEquipment = (lineId: string | null): string[] => LINES.filter((line) => lineId === null || line.id === lineId).map((line) => line.equipment);
 /**
  * True when API-IRR-15 reads every one of `equipment` as off after this Stop (`stop_readings`: the server says `off` only

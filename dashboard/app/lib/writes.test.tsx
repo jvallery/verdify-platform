@@ -556,7 +556,7 @@ test("Stop: one tap sends one API-IRR-07 request with {} and no manual; the resu
   expect(writes(api)[0].idempotency_key).toMatch(UUID);
   expect(toasts("status")).toEqual([]);
   await advance(5000);
-  const stopped = "Stopped every running valve. VPD misting, fog and the next scheduled run can still start on their own; to keep a line off, disable it.";
+  const stopped = "Stopped every running valve. Stop does not end fog for the climate. VPD misting, fog, the next scheduled run and the clean-water flush after fertilizer can still start on their own; to keep a line off, disable it.";
   expect(toasts("status")).toEqual([stopped]);
   await advance(120_000);
   expect(toasts("status")).toEqual([stopped]);
@@ -604,7 +604,7 @@ test("Stop with API-IRR-01 failing (as at R1): one request, the engine unknown, 
   await pressStop();
   await advance(5000);
   expect(requests(api, "API-IRR-07")).toHaveLength(1);
-  expect(toasts("status")).toEqual(["Stopped every running valve. VPD misting, fog and the next scheduled run can still start on their own."]);
+  expect(toasts("status")).toEqual(["Stopped every running valve. Stop does not end fog for the climate. VPD misting, fog, the next scheduled run and the clean-water flush after fertilizer can still start on their own."]);
   expect(screen.queryByRole("button", { name: /^Disable/ })).toBeNull();
   view.unmount();
   stopFixtureApi();
@@ -649,7 +649,7 @@ test("Stop notes what was running from the shell's own API-02 poll, so a screen 
   await pressStop();
   expect(writes(api)).toEqual([expect.objectContaining({ operationId: "API-IRR-07", body: {} })]);
   await advance(5000);
-  expect(toasts("status")).toEqual(["Stopped every running valve. VPD misting, fog and the next scheduled run can still start on their own; to keep a line off, disable it."]);
+  expect(toasts("status")).toEqual(["Stopped every running valve. Stop does not end fog for the climate. VPD misting, fog, the next scheduled run and the clean-water flush after fertilizer can still start on their own; to keep a line off, disable it."]);
   expect(screen.getByRole("button", { name: "Disable Wall drip" })).toBeTruthy();
 });
 
@@ -676,8 +676,8 @@ test("the Stop result is the first rule that holds; L03 and fog are never offere
   expect(stopResult({ ...base, line: "L01", others: ["L04"] })).toMatchObject({ kind: "success", message: "Stopped Wall drip. Still running: Center mister." });
   expect(stopResult({ ...base, freshness: { ...fresh, climate: { ...fresh.climate, age_s: 301 } } })).toEqual(STOP_NOT_KNOWN);
   expect(stopResult({ ...base, confirmed: false, freshness: { ...fresh, ingestor: { ...fresh.ingestor, age_s: 181 } } })).toEqual(STOP_NOT_KNOWN);
-  expect(stopResult({ ...base, engine: false })).toMatchObject({ detail: "VPD misting and fog can still start on their own.", disable: [] });
-  expect(stopResult({ ...base, engine: null })).toMatchObject({ detail: "VPD misting, fog and the next scheduled run can still start on their own.", disable: [] });
+  expect(stopResult({ ...base, engine: false })).toMatchObject({ detail: "Stop does not end fog for the climate. VPD misting and fog can still start on their own.", disable: [] });
+  expect(stopResult({ ...base, engine: null })).toMatchObject({ detail: "Stop does not end fog for the climate. VPD misting, fog, the next scheduled run and the clean-water flush after fertilizer can still start on their own.", disable: [] });
 });
 
 // ---------------------------------------------------------------------------------------------------- Stop when something fails
@@ -886,7 +886,8 @@ test("Stop of one line needs that line's valve alone", async () => {
   await advance(0);
   await pressStop("Stop L01");
   await advance(5000);
-  expect(toasts("status")[0]).toMatch(/^Stopped every running valve\./);
+  // One line's Stop says nothing of fog, and names the flush that follows a stopped fertilizer run.
+  expect(toasts("status")[0]).toMatch(/^Stopped every running valve\. VPD misting, fog, the next scheduled run and the clean-water flush after fertilizer /);
 });
 
 test("confirmedOff wants an explicit off for every name, and nothing else in the answer that is not off", () => {
@@ -935,6 +936,7 @@ test.each([false, true])("Stop: every command in a multi-command scope must have
   const ids = ["00000000-0000-4000-8000-000000000015", "00000000-0000-4000-8000-000000000016"];
   interceptFetch((input, init, next) => input.includes("/irrigation/commands/") ? replaceJson(next(input.replace(ids[1], ids[0]), init), (body) => ({
     ...body, command_id: input.split("/").at(-1), status: allReceived || input.endsWith(ids[0]) ? "sent" : "pending", delivered_at: new Date(NOW - 60_000).toISOString(),
+    stop_readings: stopEquipment(null).map((equipment) => ({ equipment, line_id: null, state: "off", observed_at: null })),
   })) : null);
   const result = readAfterStop(new QueryClient(), ids, stopEquipment(null), (now) => runningLines(now).length === 0, NOW + 20_000);
   await advance(20_000);

@@ -288,7 +288,7 @@ test.each([0, 14, 39, 59])("Stop runs %i s past the minute, with a climate row e
   press("Stop: Run the fans");
   await advance(0);
   await readBack(5000);
-  expect(note()).toBeNull();
+  expect(note()).toBe("");
   expect(text(document.querySelector("[data-runs=none]"))).toBe("Nothing is running by hand.");
 });
 

@@ -869,9 +869,11 @@ def stop_readings(
       inside the call, so the OFF can come just before ``delivered_at``, which a re-send also moves on; or
     - the ingestor read that valve OFF on the live connection as it sent the Stop: ``args.relays_on`` names every
       valve that read ON or was not read yet, and this one is not in it; or
-    - it is fog in a Stop of every line, which no Stop switches; or
-    - it is a run by hand and at least one of the three read OFF from ``sent_at`` or later. Rows are stored in
-      order, so that row shows that no earlier edge still waits.
+    - it is a run by hand and the controller received the ``clear``: that call ends every run whatever it finds, so a
+      run that had already ended needs no newer row, and one whose OFF is not stored yet still reads ON.
+
+    Fog in a Stop of every line is the exception: no Stop switches it and nothing reads it live as one is sent, so its
+    ``off`` is only its newest row. The dashboard's result says that Stop does not end fog.
 
     No row, a row from the future, no ``relays_on`` or a controller that is not reporting is ``unknown``.
     """
@@ -883,11 +885,10 @@ def stop_readings(
         return on is False and observed_at is not None and sent_at is not None and sent_at <= observed_at <= rep.at
 
     scope = stop_equipment(command)
-    runs_current = command.kind == "override" and any(off_since_sent(name) for name in scope)
 
     def proven(name: str) -> bool:
         if command.kind == "override":
-            return runs_current
+            return command.delivered_at is not None
         if name == FOG and command.line_id is None:
             return True
         read_off = name != FOG and isinstance(relays_on, list) and name not in relays_on

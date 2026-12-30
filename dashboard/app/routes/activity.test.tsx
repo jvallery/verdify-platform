@@ -347,9 +347,9 @@ test("the acknowledged group opens for the alert it holds, then stays as left, a
 
 test("fence-breach: Stop all water shows with and without the engine and sends one API-IRR-07 with no dialog, even with changes off", async () => {
   const cases = [
-    [["fence-breach"], "Stopped every running valve. VPD misting, fog and the next scheduled run can still start on their own; to keep a line off, disable it."],
+    [["fence-breach"], "Stopped every running valve. Stop does not end fog for the climate. VPD misting, fog, the next scheduled run and the clean-water flush after fertilizer can still start on their own; to keep a line off, disable it."],
     [["fence-breach", "before-engine"], "It is not known whether the water stopped. Close the spigot to stop water now, or press Stop again."],
-    [["fence-breach", "writes-off"], "Stopped every running valve. VPD misting, fog and the next scheduled run can still start on their own; to keep a line off, disable it."],
+    [["fence-breach", "writes-off"], "Stopped every running valve. Stop does not end fog for the climate. VPD misting, fog, the next scheduled run and the clean-water flush after fertilizer can still start on their own; to keep a line off, disable it."],
   ] as const;
   for (const [fixture, result] of cases) {
     const api = await open("/activity", { fixture: [...fixture] });

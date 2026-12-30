@@ -241,14 +241,19 @@ def test_fog_running_or_unknown_is_never_off_in_a_stop_of_every_line():
     assert not_off(read_states(stop, ALL_CLOSED | {"fog": (BEFORE, True)})) == {"fog"}
 
 
-def test_the_runs_by_hand_are_off_only_with_an_off_since_the_clear():
-    clear = stop_command(kind="override")
-    clear = clear.model_copy(update={"args": {"kind": "clear"}})
-    assert not_off(read_states(clear, RUNS_OFF)) == set(core.BURSTS)  # no row since: the write may be late
+def test_the_runs_by_hand_are_off_once_the_clear_is_received_and_no_flag_reads_on():
+    def clear(delivered_at=AT + S):
+        sent = stop_command(kind="override")
+        return sent.model_copy(update={"args": {"kind": "clear"}, "delivered_at": delivered_at})
+
     ended = RUNS_OFF | {"fan_burst_active": (AT + S, False)}
-    assert not_off(read_states(clear, ended)) == set()
-    assert not_off(read_states(clear, ended | {"fog_burst_active": (AT - S, True)})) == {"fog_burst_active"}
-    assert not_off(read_states(clear, {k: v for k, v in ended.items() if k != "vent_bypass_active"})) == {
+    assert not_off(read_states(clear(), ended)) == set()
+    # A second Stop, or a run that ended just before the press: no flag has a newer row to give.
+    assert not_off(read_states(clear(), RUNS_OFF)) == set()
+    assert not_off(read_states(clear(None), ended)) == set(core.BURSTS)
+    # The OFF of the run that was stopped is late: its newest row is still the ON.
+    assert read_states(clear(), RUNS_OFF | {"fan_burst_active": (AT - S, True)})["fan_burst_active"] == "on"
+    assert not_off(read_states(clear(), {k: v for k, v in ended.items() if k != "vent_bypass_active"})) == {
         "vent_bypass_active"
     }
 

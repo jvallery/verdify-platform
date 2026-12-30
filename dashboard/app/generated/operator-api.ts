@@ -3935,7 +3935,7 @@ export interface components {
              */
             readonly since?: string | null;
         };
-        /** @description One valve or run by hand after a Stop. off is proof for this Stop: an OFF row since sent_at, or the valve read OFF on the live connection as the Stop was sent and nothing newer. No row, an old OFF without that proof, or a controller that is not reporting is unknown */
+        /** @description One valve or run by hand after a Stop. off is proof for this Stop: an OFF row since sent_at, or the valve read OFF on the live connection as the Stop was sent and nothing newer; for a run by hand, its newest row with the receipt of the clear, which ends every run. Fog in a Stop of every line is the exception: no Stop switches it, so its off is only its newest row. No row, an old OFF without that proof, or a controller that is not reporting is unknown */
         readonly StopReading: {
             readonly equipment: string;
             readonly line_id: string | null;
