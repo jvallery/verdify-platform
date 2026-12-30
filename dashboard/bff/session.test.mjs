@@ -2,7 +2,9 @@
 import request from "supertest";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { randomBytes } from "node:crypto";
+import { setTimeout } from "node:timers";
 import { readCookie, shortHash } from "./session.mjs";
+import { SIGN_IN_REFUSALS } from "../app/lib/page-context.ts";
 import { bffEnv, closedOrigin, HOST, newToken, SESSION_COOKIE, startBff, startOperatorApi } from "./test-stubs.mjs";
 
 /** @type {ReturnType<typeof startBff>} */
@@ -141,4 +143,61 @@ test("the synthetic-monitoring bearer loads the landing page only; it is off whe
   // Unset (the default): the same header is anonymous.
   const unset = await request(bff.app).get("/").set("Host", HOST).set("Authorization", `Bearer ${monitor}`);
   expect([unset.status, unset.headers.location]).toEqual([302, "/auth/login?returnTo=%2F"]);
+});
+
+test("with the operator API away a page explains it at the same URL with 503; .data, /api and /readyz keep their answers", async () => {
+  const cookie = `${SESSION_COOKIE}=${api.session()}`;
+  const card = SIGN_IN_REFUSALS.api_unavailable;
+  const closed = await closedOrigin();
+  const away = startBff(bffEnv({ issuer: `${closed}/application/o/verdify-dashboard/`, api: closed }));
+  const load = (/** @type {string} */ path) => request(away.app).get(path).set("Host", HOST).set("Cookie", cookie);
+  try {
+    for (const path of ["/", "/water?line=L01"]) {
+      const response = await load(path);
+      expect(response.status, path).toBe(503);
+      expect(response.headers["content-type"], path).toMatch(/^text\/html/);
+      expect(response.headers.location, path).toBeUndefined();
+      expect(response.headers["set-cookie"], path).toBeUndefined();
+      expect(response.text, path).toContain(`<h1>${card.title}</h1>`);
+      expect(response.text, path).toContain(`Request id ${away.lines.at(-1)?.request_id}`);
+      expect(response.text, path).not.toMatch(/127\.0\.0\.1|ECONNREFUSED/);
+    }
+    const data = await load("/water.data");
+    expect([data.status, data.text]).toEqual([503, "Service Unavailable"]);
+    const read = await load("/api/v1/now");
+    expect([read.status, read.body.code]).toEqual([503, "unavailable"]);
+    expect((await request(away.app).get("/readyz")).body).toMatchObject({ status: "ready" });
+    // Without a session there is nothing to check: sign-in as before.
+    expect((await request(away.app).get("/water").set("Host", HOST)).headers.location).toBe("/auth/login?returnTo=%2Fwater");
+  } finally {
+    away.app.locals.close();
+  }
+});
+
+test("an API that answers with an error, or holds eight checks, gives the same page; the ninth says when to retry", async () => {
+  const cookie = `${SESSION_COOKIE}=${api.session()}`;
+  const title = `<h1>${SIGN_IN_REFUSALS.api_unavailable.title}</h1>`;
+  // The client retries a dropped read once.
+  api.drop = 2;
+  expect((await get("/", cookie)).text).toContain(title);
+  api.hold = true;
+  const slow = startBff(bffEnv({ issuer: `${await closedOrigin()}/application/o/verdify-dashboard/`, api: api.url }), { upstreamTimeoutMs: 1000 });
+  const server = slow.app.listen(0, "127.0.0.1");
+  try {
+    const seen = api.requests.length;
+    const load = () => request(server).get("/").set("Host", HOST).set("Cookie", cookie);
+    const held = Array.from({ length: 8 }, () => load().then((response) => response));
+    while (api.requests.length < seen + 8) await new Promise((resolve) => { setTimeout(resolve, 5); });
+    const ninth = await load();
+    expect([ninth.status, ninth.headers["retry-after"]]).toEqual([503, "5"]);
+    expect(ninth.text).toContain(title);
+    for (const response of await Promise.all(held)) {
+      expect(response.status).toBe(503);
+      expect(response.headers["retry-after"]).toBeUndefined();
+    }
+  } finally {
+    slow.app.locals.close();
+    server.closeAllConnections();
+    server.close();
+  }
 });

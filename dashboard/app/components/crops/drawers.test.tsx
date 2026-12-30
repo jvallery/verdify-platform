@@ -6,7 +6,7 @@
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { text } from "../test-render";
-import { OPERATOR, advance, renderWithApi, startFixtureApi, stopFixtureApi, writes, type FixtureApi } from "../../lib/test-fixture-api";
+import { OPERATOR, advance, renderWithApi, requests, startFixtureApi, stopFixtureApi, writes, type FixtureApi } from "../../lib/test-fixture-api";
 import { PlantDrawer, PlantingDrawer, type PlantingMode } from "./drawers";
 
 afterEach(() => { cleanup(); stopFixtureApi(); });
@@ -134,4 +134,20 @@ test("the edit form takes the expected harvest and sends only what changed", asy
   const sent = writes(api);
   expect(sent.map((row) => row.operationId)).toEqual(["API-CROP-11"]);
   expect(sent[0].body).toEqual({ expected_harvest: "2026-12-15" });
+});
+
+test("the edit form leaves alone what somebody else changed while it was open", async () => {
+  const api = await open("edit");
+  const theirs = api.respond({ method: "PATCH", url: `/v1/crops/plantings/${LETTUCE}`, headers: { "idempotency-key": crypto.randomUUID() },
+    body: { variety: "Buttercrunch", count: 3, stage: "fruiting", notes: "Moved to the light" } });
+  expect(theirs.status).toBe(200);
+  const reads = requests(api, "API-CROP-03").length;
+  await advance(60_000);
+  await advance(10);
+  // The planting behind the form has been read again, with the other person's values.
+  expect(requests(api, "API-CROP-03").length).toBeGreaterThan(reads);
+  fireEvent.change(screen.getByLabelText("Expected harvest (optional)"), { target: { value: "2026-12-15" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await advance(10);
+  expect(writes(api).slice(1).map((row) => [row.operationId, row.body])).toEqual([["API-CROP-11", { expected_harvest: "2026-12-15" }]]);
 });

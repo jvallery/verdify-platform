@@ -184,8 +184,10 @@ Turning writes back on is the same one-line PR with `true`.
 
 ## Operator API down
 
-Every page shows "Dashboard API unavailable" after two failed polls and nothing green; `operator_api` in the BFF's
-`/readyz` reads `unreachable`, and proxied calls answer 503 `unavailable`. The controller keeps running on its own.
+A page load answers 503 with the card "The dashboard can't reach its data" and Try again; it is the web's own page, and
+the session survives. A page that was open already shows "Dashboard API unavailable" after two failed polls and nothing
+green; `operator_api` in the BFF's `/readyz` reads `unreachable`, and proxied calls answer 503 `unavailable`. The
+controller keeps running on its own.
 The dashboard cannot read or stop water while this lasts; a named agent's MCP `irrigation_stop` is the other path.
 
 ```bash
@@ -233,6 +235,24 @@ kubectl -n verdify-dashboard exec deploy/verdify-dashboard-web -- node -e \
 The web and the operator API ship separately (the web on its pin merge, the API with the `verdify-prod-dark` sync).
 When a release retires or changes an operator API field, roll the web first, built to parse both the old and the
 new API, then the API; roll back in the reverse order, API before web.
+
+## Record of a web release
+
+The web goes live when its pin pull request (`estate-ci/pin-dashboard-web`) merges. Before that merge:
+
+1. List what the new image brings: the commits on `main` that change `dashboard/`, after the `source_revision` that
+   `/readyz` reports now and up to the build commit in the pin pull request. Each names its pull request in its subject.
+2. On the maintainer's own task for the change, write one comment that names each of these source pull requests and the
+   pin itself, each on a line of its own:
+
+   ```text
+   Pull request: jvallery/verdify-platform#<number>
+   ```
+
+   A source pull request that belongs to another task goes on that task instead. The comment has to be older than the
+   merge, and nobody edits it afterwards. A commit without such a line stays unclaimed: a later undo cannot tell whose
+   it is. The line of the pin alone is not enough.
+3. Merge the pin. Nothing of the task goes to GitHub: no link, number or text.
 
 ## Pin revert
 

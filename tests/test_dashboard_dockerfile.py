@@ -83,7 +83,6 @@ def test_path_impact_reads_every_copy_and_sees_only_dashboard_inputs():
     assert sources == [
         "dashboard/package.json",
         "dashboard/pnpm-lock.yaml",
-        "dashboard/.npmrc",
         "dashboard",
         ".git",
     ]

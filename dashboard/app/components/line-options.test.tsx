@@ -24,17 +24,18 @@ const drawer = () => within(screen.getByRole("dialog"));
 const type = (label: string, value: string) => fireEvent.change(drawer().getByLabelText(label), { target: { value } });
 const save = () => fireEvent.click(drawer().getByRole("button", { name: "Save" }));
 
-test("L04: cap 130 and reserve 60 send {daily_cap_min: 130, vpd_reserve_min: 60, manual: true} and close", async () => {
+test("L04: cap 130 and reserve 50 send both with manual: true, and close", async () => {
   const api = open("/water?options=L04");
   expect(drawer().getByLabelText<HTMLInputElement>("Daily cap").value).toBe("120");
   expect(drawer().getByLabelText<HTMLInputElement>("VPD reserve").value).toBe("60");
   type("Daily cap", "130");
+  type("VPD reserve", "50");
   save();
   await advance(0);
-  expect(writes(api).map((row) => [row.method, row.path, row.body])).toEqual([["PUT", "/api/v1/irrigation/lines/L04", { daily_cap_min: 130, vpd_reserve_min: 60, manual: true }]]);
+  expect(writes(api).map((row) => [row.method, row.path, row.body])).toEqual([["PUT", "/api/v1/irrigation/lines/L04", { daily_cap_min: 130, vpd_reserve_min: 50, manual: true }]]);
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.getByTestId("where").textContent).toBe("");
-  expect(text(screen.getByRole("status"))).toContain("Requested: Center mister daily cap 130 min, 60 min kept for VPD");
+  expect(text(screen.getByRole("status"))).toContain("Requested: Center mister daily cap 130 min, 50 min kept for VPD");
 });
 
 test("today's minutes and the headroom sit beside the cap and follow what is typed; 0 means none", () => {
@@ -114,4 +115,30 @@ test("no drawer for a viewer, L03, L11 or a stray id; Options opens ?options=<li
   cleanup();
   renderWithApi(<OptionsButton line={{ line_id: "L04" }} />, { role: "operator", writesEnabled: false });
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Options… of Center mister" }).disabled).toBe(true);
+});
+
+test("a cap or reserve that somebody else changed while the drawer was open is left alone; Save without a change sends nothing", async () => {
+  const api = startFixtureApi({ fixture: "in-band" });
+  const { rerender } = renderWithApi(<LineOptions lines={lines()} />, OPERATOR, "/water?options=L04");
+  const elsewhere = (change: object) => rerender(<LineOptions lines={lines().map((line) => (line.line_id === "L04" ? { ...line, ...change } : line))} />);
+  elsewhere({ daily_cap_min: 90 });
+  type("VPD reserve", "40");
+  save();
+  await advance(0);
+  expect(writes(api).map((row) => row.body)).toEqual([{ vpd_reserve_min: 40, manual: true }]);
+  expect(text(screen.getByRole("status"))).toContain("Requested: Center mister 40 min kept for VPD");
+  cleanup(); stopFixtureApi();
+  const second = startFixtureApi({ fixture: "in-band" });
+  const view = renderWithApi(<LineOptions lines={lines()} />, OPERATOR, "/water?options=L04");
+  view.rerender(<LineOptions lines={lines().map((line) => (line.line_id === "L04" ? { ...line, vpd_reserve_min: 30 } : line))} />);
+  type("Daily cap", "130");
+  save();
+  await advance(0);
+  expect(writes(second).map((row) => row.body)).toEqual([{ daily_cap_min: 130, manual: true }]);
+  cleanup(); stopFixtureApi();
+  const third = open("/water?options=L04");
+  save();
+  await advance(0);
+  expect(writes(third)).toEqual([]);
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

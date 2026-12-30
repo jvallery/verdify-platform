@@ -75,7 +75,7 @@ test("the theme cookie reaches the first paint: the loader reads it, and the doc
   expect([...document.querySelectorAll('meta[name="theme-color"]')].map((meta) => meta.getAttribute("media"))).toEqual(["(prefers-color-scheme: light)", "(prefers-color-scheme: dark)"]);
 });
 
-test.each([["failed", 400], ["unavailable", 503], ["no_access", 403]] as const)("a %s sign-in answers %i with its refusal at the same URL", (reason, status) => {
+test.each([["failed", 400], ["unavailable", 503], ["no_access", 403], ["api_unavailable", 503]] as const)("a %s refusal answers %i with its refusal at the same URL", (reason, status) => {
   const result = loader(args(context({ authError: { reason, requestId: REQUEST_ID } }))) as unknown as Wrapped;
   expect(result.init?.status).toBe(status);
   expect(result.data).toMatchObject({ authError: { reason, requestId: REQUEST_ID }, sourceRevision: REVISION });

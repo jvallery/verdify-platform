@@ -98,15 +98,20 @@ export function SessionEndedCard() {
   </div>;
 }
 
-/** SCR-09 for a sign-in the BFF refused: the header without nav or tools and one card, at the same URL and status. */
+/**
+ * SCR-09 for a sign-in the BFF refused, or a page whose session it could not check: the header without nav or tools and
+ * one card, at the same URL and status. Try again is a plain link to the same page, so the BFF checks again.
+ */
 export function SignInRefusalPage({ build, refusal }: { build: string; refusal: AuthError }) {
   const card = SIGN_IN_REFUSALS[refusal.reason];
+  const { pathname, search } = useLocation();
   return <>
     <PlainHeader />
     <main id="main-content" className="page-card-main" tabIndex={-1}>
       <PageCard title={card.title}>
         <p>{card.text}</p>
-        <div className="actions">{card.action === "sign_in" ? <SignInLink /> : <SignOutForm />}</div>
+        <div className="actions">{card.action === "sign_in" ? <SignInLink /> : card.action === "sign_out" ? <SignOutForm />
+          : <a className="button-link btn-primary" href={`${pathname}${search}`}>Try again</a>}</div>
         {refusal.requestId && <p className="small">Request id <span className="mono">{refusal.requestId}</span></p>}
       </PageCard>
     </main>
