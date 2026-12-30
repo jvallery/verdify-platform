@@ -4,7 +4,8 @@ Argo CD applies one sync wave, then waits for it to be healthy before it applies
 CronJob whose last run failed as Degraded. The lab publisher CronJob therefore sits in a wave after every
 Deployment and StatefulSet, so a failed publisher run can no longer stop a production sync before a workload
 is applied. Every PersistentVolumeClaim carries Prune=false,Delete=false (STD-IAC-23), so neither a prune
-nor an Application delete removes a claim and its data.
+nor an Application delete removes a claim and its data. The Namespace carries the same, because deleting it
+would take every object in it along.
 """
 
 from __future__ import annotations
@@ -45,3 +46,10 @@ def test_every_claim_survives_prune_and_application_delete(prod):
         <= set(((doc["metadata"].get("annotations") or {}).get(SYNC_OPTIONS, "")).split(","))
     ]
     assert not unprotected
+
+
+def test_production_namespace_survives_prune_and_application_delete(prod):
+    namespaces = [doc for doc in prod if doc["kind"] == "Namespace"]
+    assert [doc["metadata"]["name"] for doc in namespaces] == ["verdify-prod"]
+    options = (namespaces[0]["metadata"].get("annotations") or {}).get(SYNC_OPTIONS, "")
+    assert {"Prune=false", "Delete=false"} <= set(options.split(","))
