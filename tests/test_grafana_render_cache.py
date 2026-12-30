@@ -281,6 +281,15 @@ def test_render_cache_runtime_is_pinned_unprivileged_and_credential_free():
     ]
 
 
+def test_the_renderer_has_a_core_for_each_picture_of_one_visitor():
+    """Without its own CPU limit it gets the namespace's default of one core, and pictures drawn together time out."""
+    deployment = next(document for document in _documents("grafana.yaml") if document["kind"] == "Deployment")
+    (renderer,) = [c for c in deployment["spec"]["template"]["spec"]["containers"] if c["name"] == "renderer"]
+    config = (COMPONENT / "nginx-render-cache.conf").read_text(encoding="utf-8")
+    together = int(re.search(r"limit_conn render_visitor_open (\d+);", config)[1])
+    assert int(renderer["resources"]["limits"]["cpu"]) >= together
+
+
 def test_grafana_service_never_selects_band_curve_maintenance_jobs():
     grafana_documents = _documents("grafana.yaml")
     deployment = next(document for document in grafana_documents if document["kind"] == "Deployment")
