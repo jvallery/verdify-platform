@@ -1,6 +1,7 @@
 """Independent checks survive failures; absence of evidence cannot resolve an alert."""
 
 import asyncio
+import json
 import sys
 from datetime import timedelta
 from pathlib import Path
@@ -116,6 +117,116 @@ def test_missing_data_keeps_the_same_open_row_until_good_data(monkeypatch, alert
         asyncio.run(sync(log, [], preserve_open_types=conn.preserved, now=NOW))
         assert (row["resolved_at"] is None) is stays
         assert row["disposition"] == ("acknowledged" if stays else "resolved")
+
+
+def chips(down, age_s):
+    return {"value": json.dumps({"v": 1, "down": down, "failed_passes": [31, 0]}), "age_s": age_s}
+
+
+def outdoor(source, age_s=30.0, none_age_s=None):
+    walls = {"diag_rows": 10, "diag_unknown": 0, "diag_short": 10, "fewest": 3, "rows": 10, "wall_rows": 10}
+    source_ages = {"none_age_s": none_age_s, "intake_age_s": 60.0 if source == "intake" else None}
+    return {"current": source, "newest_age_s": age_s, **source_ages, **walls, "case_rows": 10}
+
+
+LAW = {"law_age_s": 900.0, "diag_age_s": 30.0, "uptime_s": 9000.0, "fw_now": "a", "fw_law": "a"}
+LAW = {**LAW, "fw_now_before_law": None}
+WET = {"vlo": 0.8, "total": 5, "below": 0, "vpd_max": 1.0, "running": ["fog"]}
+FURNACE = {"known": True, "on_fraction": 0.2, "lo": 60.0, "house": 65.0, "house_rows": 10, "outdoor": 40.0}
+BAND = {"lo": 60.0, "hi": 80.0, "total": 60, "cold": 0, "hot": 0, "mean_f": 70.0}
+WALLS = {"temp_north": 70, "temp_south": 70, "temp_east": 71, "temp_west": 70, "solar_altitude_deg": -20.0}
+
+
+@pytest.mark.parametrize(
+    ("alert_type", "sql", "stale", "good"),
+    [
+        ("relay_chip_down", cov.RELAY_CHIPS_SQL, [None, chips(["0x25"], 601.0), chips([], 601.0)], chips([], 30.0)),
+        ("relay_chip_down", cov.RELAY_CHIPS_SQL, [{"value": "unknown", "age_s": 1.0}], chips([], 30.0)),
+        (
+            "outdoor_source_none",
+            cov.OUTDOOR_SOURCE_SQL,
+            # Back from a silence of hours: "none" for a minute is no outdoor reading either.
+            [None, outdoor("none", 1800.0, 3600.0), outdoor("station", 1800.0), outdoor("none", 30.0, 60.0)],
+            outdoor("station"),
+        ),
+        (
+            "outdoor_intake_only",
+            cov.INTAKE_ONLY_SQL,
+            [None, outdoor(None, None), outdoor("intake", 1800.0), outdoor("intake")],
+            outdoor("station"),
+        ),
+        (
+            "outdoor_none_indoor_degraded",
+            cov.OUTDOOR_BLIND_SQL,
+            [
+                None,
+                outdoor("none", 1800.0, 3600.0),
+                {**outdoor("none", 30.0, 900.0), "diag_rows": 0, "diag_short": 0, "fewest": None, "wall_rows": 0}
+                | {"rows": 0, "case_rows": 0},
+            ],
+            outdoor("station"),
+        ),
+        (
+            "outdoor_none_indoor_degraded",
+            cov.OUTDOOR_BLIND_SQL,
+            [outdoor("none", 1800.0, 3600.0)],
+            {**outdoor("none", 30.0, 900.0), "diag_short": 0, "fewest": 4},  # the walls are back
+        ),
+        (
+            "case_sensor_only",
+            cov.CASE_ONLY_SQL,
+            [None, {"rows": 0, "wall_rows": 0, "case_rows": 0}, {"rows": 10, "wall_rows": 0, "case_rows": 0}],
+            {"rows": 10, "wall_rows": 10, "case_rows": 10},
+        ),
+        (
+            "boot_stuck",
+            cov.BOOT_STUCK_SQL,
+            [None, {"mode_reason": "init", "uptime_s": None}, {"mode_reason": None, "uptime_s": 900.0}],
+            {"mode_reason": "law", "uptime_s": 900.0},
+        ),
+        ("house_temp_band_drift", cov.TEMP_BAND_SQL, [None, {**BAND, "total": 29}, {**BAND, "lo": None}], BAND),
+        (
+            "law_state_stale",
+            cov.LAW_STATE_SQL,
+            [
+                None,
+                {**LAW, "diag_age_s": None, "uptime_s": None},
+                {**LAW, "diag_age_s": 300.0},
+                {**LAW, "fw_now": None},
+            ],
+            {**LAW, "law_age_s": 60.0},
+        ),
+        # A rollback to a build without the law: nothing is missing.
+        ("law_state_stale", cov.LAW_STATE_SQL, [None], {**LAW, "fw_now": "old", "fw_now_before_law": True}),
+        ("wetting_below_vpd_band", cov.WETTING_SQL, [None, {**WET, "total": 0}], WET),
+        ("wetting_below_vpd_band", cov.WETTING_SQL, [{**WET, "vlo": None}], {**WET, "total": 0, "running": None}),
+        (
+            "furnace_saturated",
+            cov.FURNACE_SQL,
+            [None, {**FURNACE, "house_rows": 0, "house": None}, {**FURNACE, "on_fraction": 1.0, "outdoor": None}],
+            FURNACE,
+        ),
+        ("relay_pair_forbidden", cov.FORBIDDEN_PAIR_SQL, [[]], [{"equipment": "vent", "state": False, "age_s": 60.0}]),
+        ("probes_disagree", cov.PROBES_SQL, [[], [WALLS] * 79], [WALLS] * 80),
+        (
+            "relay_starts_high",
+            cov.RELAY_STARTS_SQL,
+            [[], [{"equipment": "climate_rows", "starts": 20}]],
+            [{"equipment": "climate_rows", "starts": 60}, {"equipment": "fog", "starts": 3}],
+        ),
+    ],
+)
+def test_stale_coverage_evidence_keeps_the_open_row_until_good_evidence(monkeypatch, alert_type, sql, stale, good):
+    sync = load_alert_lifecycle()["_sync_monitor_alerts"]
+    log = AlertLog(NOW)
+    row = log.seed(alert_type=alert_type, sensor_id="test", message="still unresolved")
+    for reading, stays in (*((r, True) for r in stale), (good, False)):
+        conn = Scripted(**{"rows" if isinstance(reading, list) else "row": {sql: reading}})
+        found, failed = run_pass(monkeypatch, conn)
+        assert not failed  # old evidence is no failed pass
+        assert alert_type not in found
+        asyncio.run(sync(log, [], preserve_open_types=conn.preserved, now=NOW))
+        assert (row["resolved_at"] is None) is stays, reading
 
 
 def test_missing_expected_firmware_pin_is_not_recovery(monkeypatch):
@@ -354,7 +465,9 @@ def test_one_coverage_evaluation_failure_keeps_completed_and_later_alerts(monkey
     assert failed
     assert {"relay_pair_forbidden", "relay_starts_high", "reviewer_wrote_climate", "furnace_saturated"} <= found.keys()
     assert failed_type not in found
-    assert conn.preserved & set((*cov.COVERAGE_TYPES, *cov.H3_TYPES)) == {failed_type}
+    # Beside it only checks without evidence in this pass, which say nothing about their open rows.
+    kept = conn.preserved & set((*cov.COVERAGE_TYPES, *cov.H3_TYPES))
+    assert failed_type in kept and kept - {failed_type} <= cov._UNPROVEN.keys()
 
 
 @pytest.mark.parametrize("h3", [False, True])

@@ -952,6 +952,26 @@ async def test_gl_main_min_on_s_written_then_released_returns_to_the_lighting_po
 
 
 @pytest.mark.asyncio
+async def test_a_light_level_released_one_step_from_the_policy_is_sent(env):
+    """One step of 500 lux is under 1 % of 60000: the relative dead-band kept the held value on the controller."""
+    param = "gl_main_lux_threshold"
+    env.db.lighting = [{**row, "lux_on_threshold": 60000.0} for row in lighting_rows()]
+    policy = {**lighting_device_values(), param: 60000.0, "gl_grow_lux_threshold": 60000.0}
+    env.controller.connect(policy)
+    env.db.write(param, 60500.0, at=T0)
+    await env.run_pass()
+    await settle(env)
+    assert [(sent.param, sent.value) for sent in env.controller.sent] == [(param, 60500.0)]
+
+    env.db.release(param, at=T0 + timedelta(minutes=5))
+    env.clock.advance(30)
+    await env.run_pass()
+    assert [(sent.param, sent.value) for sent in env.controller.sent[1:]] == [(param, 60000.0)]
+    await settle(env)
+    assert len(env.controller.sent) == 2
+
+
+@pytest.mark.asyncio
 async def test_a_release_of_a_lighting_value_no_dispatcher_block_resolves_returns_its_registry_default(env):
     """No block resolves the solar-phasing, offset or out-of-service values: a release returns
     each to its registry default (the controller's boot value) on the next pass instead of

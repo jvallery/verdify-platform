@@ -2,7 +2,8 @@
 
 Each check is one bounded read and one pure function. Every alert here is a warning (it does not page) except
 reviewer_wrote_climate (gap 9, critical) and relay_counters_backstep (gap 19, info). A failing check logs, skips its
-alert and keeps its open rows open; it never ends the monitor pass.
+alert and keeps its open rows open; it never ends the monitor pass. Old or missing evidence opens nothing and closes
+nothing: ``_UNPROVEN`` says when a check that raises nothing has not seen a recovery either.
 """
 
 from __future__ import annotations
@@ -508,7 +509,10 @@ SELECT equipment, count(*)::int AS starts
          WHERE equipment = ANY($1::text[]) AND ts > now() - interval '70 minutes') s
  WHERE state AND prev = false AND ts > now() - interval '60 minutes'
  GROUP BY equipment
+UNION ALL
+SELECT 'climate_rows', count(*)::int FROM climate WHERE ts > now() - interval '60 minutes'
 """
+RELAY_STARTS_MIN_CLIMATE_ROWS = 45  # of about 60: with fewer the controller was silent for a part of the hour
 
 
 def relay_starts_alert(rows: Sequence[Mapping]) -> dict | None:
@@ -562,7 +566,118 @@ _CHECKS = (
 )
 
 
-def _judge(alerts, failed, alert_type, got, judge, *extra, many=False):
+# ── What is no recovery ──────────────────────────────────────────────────────
+# A check raises nothing when all is well, and also when it cannot tell. For each type here: True when the reading that
+# raised nothing does not show a recovery, so an open row stays open until one does. A type that is not here reads
+# evidence that does not go away in silence, or counts events in a past window.
+
+
+def _relay_chip_unproven(row: Mapping | None) -> bool:
+    if not row or float(row["age_s"]) > RELAY_CHIPS_FRESH_S:
+        return True
+    chips = _law(row["value"])
+    return chips is None or chips.get("down") != []
+
+
+def _temp_band_unproven(row: Mapping | None) -> bool:
+    return not row or row["lo"] is None or row["hi"] is None or row["total"] < TEMP_BAND_MIN_ROWS
+
+
+def _relay_starts_unproven(rows: Sequence[Mapping]) -> bool:
+    seen = {r["equipment"]: r["starts"] for r in rows}
+    return seen.get("climate_rows", 0) < RELAY_STARTS_MIN_CLIMATE_ROWS
+
+
+def _law_state_unproven(row: Mapping | None) -> bool:
+    if not row:
+        return True
+    if row["law_age_s"] is not None and float(row["law_age_s"]) <= LAW_STALE_AFTER_S:
+        return False
+    return not (row["fw_now"] is not None and row["fw_now"] != row["fw_law"] and row["fw_now_before_law"])
+
+
+def _wetting_unproven(row: Mapping | None) -> bool:
+    return not row or (bool(row["running"]) and (row["vlo"] is None or row["total"] < 3))
+
+
+def _probes_unproven(rows: Sequence[Mapping]) -> bool:
+    return sum(sum(r[p] is not None for p in WALL_PROBES) >= 3 for r in rows) < PROBE_MIN_ROWS
+
+
+def _outdoor_unproven(row: Mapping | None, fault: str) -> bool:
+    return not row or not _outdoor_known(row) or row["current"] == fault
+
+
+def _outdoor_blind_unproven(row: Mapping | None) -> bool:
+    if not _outdoor_unproven(row, "none"):
+        return False
+    # The other half of the alert: four wall probes counted, and a wall reading stored.
+    return not row or row["diag_rows"] - row["diag_unknown"] - row["diag_short"] <= 0 or row["wall_rows"] == 0
+
+
+def _furnace_unproven(row: Mapping | None) -> bool:
+    if not row or not row["known"] or row["lo"] is None or row["house"] is None or row["house_rows"] < 3:
+        return True
+    return float(row["on_fraction"]) >= FURNACE_WHOLE_HOUR and row["outdoor"] is None
+
+
+_UNPROVEN = {
+    "relay_chip_down": _relay_chip_unproven,
+    "relay_pair_forbidden": lambda rows: all(r["equipment"] != "vent" for r in rows),
+    "outdoor_source_none": lambda row: _outdoor_unproven(row, "none"),
+    "case_sensor_only": lambda row: not row or row["wall_rows"] == 0,
+    "boot_stuck": lambda row: not row or row["mode_reason"] in (None, "init"),
+    "house_temp_band_drift": _temp_band_unproven,
+    "relay_starts_high": _relay_starts_unproven,
+    "law_state_stale": _law_state_unproven,
+    "wetting_below_vpd_band": _wetting_unproven,
+    "probes_disagree": _probes_unproven,
+    "outdoor_none_indoor_degraded": _outdoor_blind_unproven,
+    "outdoor_intake_only": lambda row: _outdoor_unproven(row, "intake"),
+    "furnace_saturated": _furnace_unproven,
+}
+
+# These readings come every 300 s from a build that has them. After a change to a build without one the open row would
+# wait for ever, so it closes once the build is known not to publish it: another version than at the last reading,
+# started after that reading, and reporting for at least two of those periods.
+_READING_OF = {
+    "relay_chip_down": "relay_chips",
+    "outdoor_source_none": "outdoor_source",
+    "outdoor_none_indoor_degraded": "outdoor_source",
+    "outdoor_intake_only": "outdoor_source",
+}
+NOT_PUBLISHED_SQL = """
+WITH reading AS (
+    SELECT max(ts) AS ts FROM system_state WHERE entity = $1 AND ts > now() - interval '8 days'
+), boot AS (
+    SELECT ts - make_interval(secs => uptime_s) AS ts, uptime_s FROM diagnostics
+     WHERE ts > now() - interval '2 minutes' AND uptime_s IS NOT NULL ORDER BY ts DESC LIMIT 1
+)
+SELECT COALESCE(
+       reading.ts < boot.ts AND boot.uptime_s >= 600
+       AND (SELECT min(d.ts) FROM diagnostics d WHERE d.ts > now() - interval '15 minutes')
+           <= now() - interval '10 minutes'
+       AND (SELECT d.firmware_version FROM diagnostics d
+             WHERE d.ts >= boot.ts AND d.ts > now() - interval '7 days' AND d.firmware_version IS NOT NULL
+             ORDER BY d.ts DESC LIMIT 1)
+        <> (SELECT d.firmware_version FROM diagnostics d
+             WHERE d.ts <= reading.ts AND d.ts > now() - interval '9 days' AND d.firmware_version IS NOT NULL
+             ORDER BY d.ts DESC LIMIT 1), false) AS not_published
+  FROM reading, boot
+"""
+
+
+async def _without_unpublished(conn, unproven: set[str]) -> set[str]:
+    """``unproven`` without the types whose reading the running build is known not to publish."""
+    gone = set()
+    for entity in sorted({_READING_OF[t] for t in unproven if t in _READING_OF}):
+        row = await _read(conn, NOT_PUBLISHED_SQL, entity)
+        if row is not _READ_FAILED and row and row["not_published"]:
+            gone.add(entity)
+    return {t for t in unproven if _READING_OF.get(t) not in gone}
+
+
+def _judge(alerts, failed, unproven, alert_type, got, judge, *extra, many=False):
     """Keep one failed evaluation from discarding completed checks or skipping later ones."""
     if got is _READ_FAILED:
         failed.add(alert_type)
@@ -570,6 +685,8 @@ def _judge(alerts, failed, alert_type, got, judge, *extra, many=False):
     try:
         result = judge(got, *extra)
         envelopes = list(result) if many else ([] if result is None else [result])
+        if not envelopes and alert_type in _UNPROVEN and _UNPROVEN[alert_type](got):
+            unproven.add(alert_type)
     except Exception as e:
         failed.add(alert_type)
         log.warning("coverage alert evaluation for %s failed: %s", alert_type, e)
@@ -577,14 +694,16 @@ def _judge(alerts, failed, alert_type, got, judge, *extra, many=False):
     alerts.extend(envelopes)
 
 
-async def coverage_cycle(conn) -> tuple[list[dict], frozenset[str]]:
-    """Every coverage check once. Returns envelopes and types whose read or evaluation failed."""
-    alerts, failed = [], set()
+async def coverage_cycle(conn) -> tuple[list[dict], frozenset[str], frozenset[str]]:
+    """Every coverage check once: the envelopes, the types whose read or evaluation failed, and the types whose
+    evidence is old or missing. An open row of the last two stays open; only the first of them is a failed pass."""
+    alerts, failed, unproven = [], set(), set()
     for alert_type, sql, args, many, judge in _CHECKS:
         got = await _read(conn, sql, *args, many=many)
-        _judge(alerts, failed, alert_type, got, judge)
-    h3_alerts, h3_failed = await coverage_cycle_h3(conn)
-    return alerts + h3_alerts, frozenset(failed) | h3_failed
+        _judge(alerts, failed, unproven, alert_type, got, judge)
+    h3_alerts, h3_failed, h3_unproven = await coverage_cycle_h3(conn)
+    unproven = await _without_unpublished(conn, unproven | h3_unproven)
+    return alerts + h3_alerts, frozenset(failed) | h3_failed, frozenset(unproven)
 
 
 # ══ Host release 3 (RULINGS Q4: gap 9 critical; 4, 11 to 14, 18 warnings; 19 info) ══════════════════════════════
@@ -1444,12 +1563,12 @@ H3_TYPES = (
 )
 
 
-async def coverage_cycle_h3(conn) -> tuple[list[dict], frozenset[str]]:
+async def coverage_cycle_h3(conn) -> tuple[list[dict], frozenset[str], frozenset[str]]:
     """The host release 3 checks; the counter checks share one read of the controller's boots."""
-    alerts, failed = [], set()
+    alerts, failed, unproven = [], set(), set()
 
     def judge(alert_type, got, fn, *extra):
-        _judge(alerts, failed, alert_type, got, fn, *extra)
+        _judge(alerts, failed, unproven, alert_type, got, fn, *extra)
 
     judge("reviewer_wrote_climate", await _read(conn, REVIEWER_WRITE_SQL), reviewer_write_alert)
     judge("law_state_stale", await _read(conn, LAW_STATE_SQL), law_state_alert)
@@ -1476,8 +1595,8 @@ async def coverage_cycle_h3(conn) -> tuple[list[dict], frozenset[str]]:
         failed.add("relay_counter_mismatch")
         log.warning("coverage alert reconciliation read failed: %s", e)
     else:
-        _judge(alerts, failed, "relay_counter_mismatch", counters, counter_mismatch_alerts, many=True)
-    return alerts, frozenset(failed)
+        _judge(alerts, failed, unproven, "relay_counter_mismatch", counters, counter_mismatch_alerts, many=True)
+    return alerts, frozenset(failed), frozenset(unproven)
 
 
 # ── soil_dryout: hysteresis and offline probes (contracts/alert-coverage.md, Noise) ──

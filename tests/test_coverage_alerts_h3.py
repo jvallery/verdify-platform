@@ -156,7 +156,7 @@ def test_a_failing_read_keeps_only_its_type_open():
         async def fetch(self, sql, *args):
             return []
 
-    alerts, failed = asyncio.run(cov.coverage_cycle_h3(Conn()))
+    alerts, failed, _unproven = asyncio.run(cov.coverage_cycle_h3(Conn()))
     assert alerts == [] and failed == frozenset({"reviewer_wrote_climate"})
 
 
@@ -377,7 +377,7 @@ def test_a_failing_counter_read_keeps_only_its_type_open():
                 raise OSError("no such view")
             return []
 
-    alerts, failed = asyncio.run(cov.coverage_cycle_h3(Conn()))
+    alerts, failed, _unproven = asyncio.run(cov.coverage_cycle_h3(Conn()))
     assert alerts == [] and failed == frozenset({"relay_counter_mismatch"})
 
 

@@ -143,6 +143,7 @@ LIGHTING_CIRCUIT_RESOLVED_PARAMS = frozenset(
 # defaults. _dispatch_source() labels each of them band. A released
 # parameter none of them resolves, and with no plan, returns to its registry
 # default (architecture §5.2 Release, API-11).
+GRID_DEFAULT_PARAMS = LIGHTING_CIRCUIT_RESOLVED_PARAMS | DIRECT_WET_POLICY_PARAMS
 DISPATCHER_DEFAULT_PARAMS = frozenset(
     CROP_BAND_REG | LIGHTING_POLICY_PARAMS | LIGHTING_CIRCUIT_RESOLVED_PARAMS | DIRECT_WET_POLICY_PARAMS
 )
@@ -172,9 +173,10 @@ def _same_value(param: str, observed: float, value: float, grid_params: frozense
     VD-33) uses the grid comparator ``readback_matches()``, so a one-step change
     such as ``site_pressure_hpa`` 845 -> 840 is a difference (architecture §5.5).
     Anchor values use the same grid throughout candidate selection and pacing.
+    So do the lighting and direct-wet defaults, which a release returns to.
     Other band and default values keep ``readback_values_equivalent()``.
     """
-    if param in grid_params or param in band_anchors.ANCHOR_SYNC_PARAMS:
+    if param in grid_params or param in band_anchors.ANCHOR_SYNC_PARAMS or param in GRID_DEFAULT_PARAMS:
         return readback_matches(param, observed, value)
     return readback_values_equivalent(param, observed, value)
 
@@ -520,6 +522,7 @@ def _desired_differs(param: str, value: float, last: float | None, readback: flo
     It does when it differs from ``_last_pushed`` or from the current readback
     under the grid comparator ``readback_matches()`` (architecture §5.5), not the
     1 % dead-band, so a one-step change is not hidden; with neither known, too.
+    The lighting and direct-wet defaults use it as well: they are what a release returns to.
     """
     known = [observed for observed in (last, readback) if observed is not None]
     return not known or not all(readback_matches(param, observed, value) for observed in known)
@@ -942,7 +945,7 @@ async def setpoint_dispatcher(pool: asyncpg.Pool) -> None:
             for param, val in circuit_defaults.items():
                 if param in LIGHTING_TARGET_MINUTE_PARAMS and not lighting_target_minutes_supported:
                     continue
-                if _should_skip(_last_pushed.get(param), val) and not _readback_drift(param, val):
+                if not _desired_differs(param, val, _last_pushed.get(param), shared.current_cfg_readbacks().get(param)):
                     continue
                 changes.append((param, val))
 
@@ -951,7 +954,7 @@ async def setpoint_dispatcher(pool: asyncpg.Pool) -> None:
         if direct_wet_supported:
             direct_wet_defaults = _direct_wet_defaults(lighting_row, lighting_circuit_rows)
             for param, val in direct_wet_defaults.items():
-                if _should_skip(_last_pushed.get(param), val) and not _readback_drift(param, val):
+                if not _desired_differs(param, val, _last_pushed.get(param), shared.current_cfg_readbacks().get(param)):
                     continue
                 changes.append((param, val))
 
