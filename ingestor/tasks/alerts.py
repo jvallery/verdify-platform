@@ -26,7 +26,7 @@ from verdify_schemas.irrigation import (
     parse_irr_program_id,
     unpack_program,
 )
-from verdify_schemas.setting_values import readback_tolerance
+from verdify_schemas.setting_values import readback_matches, readback_tolerance
 from verdify_schemas.tunable_registry import REGISTRY
 
 from ._common import (
@@ -1720,7 +1720,7 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
         with _alert_check(alerts, read_preserved, "climate_action_proof_stale"):
             await _action_proof_check(conn, alerts)
         with _alert_check(alerts, read_preserved, "lighting_cfg_threshold_drift"):
-            await _lighting_check(conn, alerts)
+            await _lighting_check(conn, alerts, read_preserved)
         with _alert_check(alerts, read_preserved, "heat_no_power", "heat_manual_override"):
             heat_row = await conn.fetchrow(_HEAT_SQL, HEAT_SETTLE)
             if heat_row is None or (heat_row["samples"] or 0) < HEAT_MIN_FRESH_SAMPLES:
@@ -1755,11 +1755,11 @@ async def alert_monitor(pool: asyncpg.Pool) -> None:
             if stuck_alert is not None:
                 alerts.append(stuck_alert)
         with _alert_check(alerts, read_preserved, *COVERAGE_TYPES, *H3_TYPES):
-            coverage_alerts, failed = await coverage_cycle(conn)
+            coverage_alerts, failed, unproven = await coverage_cycle(conn)
             if failed:
                 note_failure()
             alerts.extend(coverage_alerts)
-            read_preserved |= failed
+            read_preserved |= failed | unproven
         with _alert_check(alerts, read_preserved, "esp32_push_failed"):
             await _resolve_recovered_push_failures(conn)
 
@@ -2229,19 +2229,22 @@ async def _action_proof_check(conn, alerts):
     # is raised by the daily review task (tasks/heartbeat.py).
 
 
-async def _lighting_check(conn, alerts):
+async def _lighting_check(conn, alerts, read_preserved):
     # 7f. Device lighting threshold drift. The per-circuit grow-light lux
     # ON/OFF thresholds are dispatcher-owned but firmware-persisted, and a
     # restore_value:no global reverts to a cold default on an ESP32
     # reboot/OTA. On 2026-06-16 that revert (40000->3000) silently cut the
     # grow lights at dawn for hours. This is an INDEPENDENT check (it does
     # NOT rely on the dispatcher's own drift re-push, which is exactly what
-    # failed): desired = the single AI-tunable source of truth
-    # fn_lighting_circuit_policy; observed = setpoint_snapshot, the device's
-    # authoritative cfg mirror (NOT the sparse setpoint_changes esp32 rows).
-    # Self-clears the moment the dispatcher/operator re-asserts the policy
-    # value and the device snapshots it back.
-    lux_drift_rows = await conn.fetch(
+    # failed): desired = the value in force, as the dispatcher resolves it: the
+    # value held on the dashboard (v_desired_state_current), else the policy
+    # fn_lighting_circuit_policy, which leaves held values out; observed =
+    # setpoint_snapshot, the device's authoritative cfg mirror (NOT the sparse
+    # setpoint_changes esp32 rows). Both use the setting's own step, as the
+    # dispatcher does. For 5 minutes after a value is held or released the
+    # controller may still be on its way there: nothing opens and nothing closes.
+    # Self-clears the moment the device snapshots the value in force back.
+    lux_rows = await conn.fetch(
         """
             WITH policy AS (
                 SELECT light_key, lux_on_threshold, lux_hysteresis
@@ -2260,14 +2263,20 @@ async def _lighting_check(conn, alerts):
                  WHERE parameter IN (SELECT parameter FROM desired)
                  ORDER BY parameter, ts DESC
             )
-            SELECT d.parameter, d.light_key, d.value AS desired,
-                   o.value AS observed, o.ts AS observed_ts
+            SELECT d.parameter, d.light_key,
+                   CASE WHEN h.value > '-Infinity' AND h.value < 'Infinity' THEN h.value ELSE d.value END AS desired,
+                   o.value AS observed, o.ts AS observed_ts,
+                   COALESCE(h.created_at > now() - interval '5 minutes', false) AS settling
               FROM desired d
               JOIN observed o ON o.parameter = d.parameter
-             WHERE abs(o.value - d.value) > 0.5
+              LEFT JOIN v_desired_state_current h ON h.greenhouse_id = 'vallery' AND h.param = d.parameter
              ORDER BY d.parameter
             """
     )
+    differing = [r for r in lux_rows if not readback_matches(r["parameter"], r["observed"], r["desired"])]
+    lux_drift_rows = [r for r in differing if not r["settling"]]
+    if len(lux_drift_rows) < len(differing):
+        read_preserved.add("lighting_cfg_threshold_drift")
     if lux_drift_rows:
         lux_offenders = [
             {
@@ -2292,7 +2301,7 @@ async def _lighting_check(conn, alerts):
                 "zone": None,
                 "message": (
                     f"{len(lux_offenders)} grow-light lux threshold(s) drifted on the device "
-                    f"vs the AI-tunable policy: {lux_sample}. A too-low ON threshold cuts the "
+                    f"vs the value in force: {lux_sample}. A too-low ON threshold cuts the "
                     f"grow lights at dawn."
                 ),
                 "details": {"offenders": lux_offenders},

@@ -7,6 +7,7 @@ placed relative to the server's now().
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import sys
 from datetime import date, datetime, time, timedelta
@@ -21,6 +22,7 @@ INGESTOR_PATH = str(ROOT / "ingestor")
 if INGESTOR_PATH not in sys.path:
     sys.path.insert(0, INGESTOR_PATH)
 
+from tasks import alerts  # noqa: E402
 from tasks import coverage_alerts as cov  # noqa: E402
 
 asyncpg = pytest.importorskip("asyncpg")
@@ -419,7 +421,142 @@ def test_temp_band_and_relay_starts(campaign_dsn):
             await edge(conn, t0 - (58 - 4 * i) * MIN, "heat1", True)
             await edge(conn, t0 - (56 - 4 * i) * MIN, "heat1", False)
         rows = await ingestor.fetch(cov.RELAY_STARTS_SQL, sorted(cov.RELAY_START_LIMITS))
-        assert {r["equipment"]: r["starts"] for r in rows} == {"heat1": 13}
+        assert {r["equipment"]: r["starts"] for r in rows} == {"heat1": 13, "climate_rows": 60}
         assert cov.relay_starts_alert(rows)["details"]["starts"] == {"heat1": 13}
+
+    scenario(campaign_dsn, body)
+
+
+async def monitor_pass(ingestor):
+    """One whole pass of the alert monitor, which writes alert_log as the ingestor's login."""
+
+    class Pool:
+        @contextlib.asynccontextmanager
+        async def acquire(self):
+            yield ingestor
+
+    await alerts.alert_monitor(Pool())
+
+
+async def alert_rows(conn, alert_type):
+    return await conn.fetch(
+        "SELECT id, severity, disposition, details::jsonb AS details, resolved_at IS NULL AS open FROM alert_log "
+        "WHERE alert_type = $1 ORDER BY id",
+        alert_type,
+    )
+
+
+CHIP_DOWN = '{"v":1,"down":["0x25"],"failed_passes":[0,31]}'
+CHIPS_WELL = '{"v":1,"down":[],"failed_passes":[0,31]}'
+
+
+def test_stale_relay_evidence_keeps_alert_open(campaign_dsn):
+    async def body(conn, ingestor, t0):
+        async def open_after_a_pass():
+            await monitor_pass(ingestor)
+            return [r["open"] for r in await alert_rows(conn, "relay_chip_down")]
+
+        await state(conn, t0 - MIN, "relay_chips", CHIP_DOWN)
+        assert await open_after_a_pass() == [True]
+        [row] = await alert_rows(conn, "relay_chip_down")
+        assert row["severity"] == "critical"
+        # The controller goes silent: the last report gets old, and then leaves the hour that is read.
+        for age in (15, 90):
+            await conn.execute("UPDATE system_state SET ts = $1 WHERE entity = 'relay_chips'", t0 - age * MIN)
+            assert await open_after_a_pass() == [True]
+        # An old report that all is well proves nothing about now.
+        await state(conn, t0 - 15 * MIN, "relay_chips", CHIPS_WELL)
+        assert await open_after_a_pass() == [True]
+        # Back, and the chip still does not answer: the same row, not a second page.
+        await state(conn, t0 - MIN, "relay_chips", CHIP_DOWN)
+        assert await open_after_a_pass() == [True]
+        assert [r["id"] for r in await alert_rows(conn, "relay_chip_down")] == [row["id"]]
+        await state(conn, t0, "relay_chips", CHIPS_WELL)
+        assert await open_after_a_pass() == [False]
+
+    scenario(campaign_dsn, body)
+
+
+def test_a_build_without_the_relay_report_closes_the_alert(campaign_dsn):
+    async def body(conn, ingestor, t0):
+        async def reports(version, first, last):
+            """A diagnostics row a minute from ``first`` to ``last`` minutes ago; the build started 5 minutes earlier."""
+            for m in range(first, last - 1, -1):
+                await conn.execute(
+                    "INSERT INTO diagnostics (ts, uptime_s, firmware_version) VALUES ($1, $2, $3)",
+                    t0 - m * MIN,
+                    (first + 5 - m) * 60.0,
+                    version,
+                )
+
+        async def is_open():
+            await monitor_pass(ingestor)
+            [row] = await alert_rows(conn, "relay_chip_down")
+            return row["open"]
+
+        await state(conn, t0 - MIN, "relay_chips", CHIP_DOWN)
+        assert await is_open()
+        await conn.execute("UPDATE system_state SET ts = $1 WHERE entity = 'relay_chips'", t0 - 60 * MIN)
+        # The same build is connected and does not report: nobody knows how the chip is.
+        await reports("with", 100, 60)
+        await reports("with", 20, 0)
+        assert await is_open()
+        # Another build that started a moment ago may still report.
+        await conn.execute("DELETE FROM diagnostics WHERE ts > $1", t0 - 30 * MIN)
+        await reports("without", 4, 0)
+        assert await is_open()
+        await conn.execute("DELETE FROM diagnostics WHERE ts > $1", t0 - 30 * MIN)
+        await reports("without", 20, 0)
+        assert not await is_open()
+
+    scenario(campaign_dsn, body)
+
+
+def test_a_held_light_level_is_judged_against_itself(campaign_dsn):
+    async def body(conn, ingestor, t0):
+        levels = {"gl_main_lux_threshold": 45000.0, "gl_main_lux_hysteresis": 9000.0}
+
+        async def hold(value_of, ts):
+            await conn.executemany(
+                "INSERT INTO desired_state (param, value, manual, source, actor, created_at) "
+                "VALUES ($1, $2::double precision, $2::double precision IS NOT NULL, 'test', 'test', $3)",
+                [(param, value_of(value), ts) for param, value in levels.items()],
+            )
+
+        async def device(values, ts):
+            await conn.executemany(
+                "INSERT INTO setpoint_snapshot (ts, parameter, value) VALUES ($1, $2, $3)",
+                [(ts, param, value) for param, value in values.items()],
+            )
+
+        async def drift():
+            await monitor_pass(ingestor)
+            return await alert_rows(conn, "lighting_cfg_threshold_drift")
+
+        policy = dict(
+            await ingestor.fetchrow(
+                "SELECT lux_on_threshold::float8 AS gl_main_lux_threshold, lux_hysteresis::float8 AS "
+                "gl_main_lux_hysteresis FROM fn_lighting_circuit_policy(now(), 'vallery') WHERE light_key = 'main'"
+            )
+        )
+        assert not set(policy.items()) & set(levels.items())
+        await hold(lambda value: value, t0 - 60 * MIN)
+        await device(levels, t0 - 50 * MIN)
+        assert await drift() == []  # held, and the controller confirms it
+
+        await device(policy, t0 - 40 * MIN)
+        [row] = await drift()  # the controller lost the held values
+        assert row["open"] and row["severity"] == "critical" and '"desired": 45000.0' in row["details"]
+        await device(levels, t0 - 30 * MIN)
+        [row] = await drift()
+        assert not row["open"]
+
+        # Released a moment ago: the dispatcher is about to send the policy, so nothing opens yet.
+        await hold(lambda value: None, t0)
+        assert len(await drift()) == 1
+        await conn.execute("UPDATE desired_state SET created_at = $1 WHERE value IS NULL", t0 - 20 * MIN)
+        assert [r["open"] for r in await drift()] == [False, True]  # it was never sent
+        await device(policy, t0)
+        assert [r["open"] for r in await drift()] == [False, False]
 
     scenario(campaign_dsn, body)

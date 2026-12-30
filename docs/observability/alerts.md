@@ -30,7 +30,7 @@ No service here sends a message to a person by itself. The one exception is the 
 | The controller's clock is wrong | 2 minutes off, or not confirmed for 30 minutes | `clock_unconfirmed` |
 | The controller restarts by itself | third restart reported within an hour | `esp32_reboot` |
 | The controller is short of memory | its own critical flag | `heap_pressure_critical` |
-| The lamps' light limits differ from the policy | next check | `lighting_cfg_threshold_drift` |
+| The lamps' light limits differ from the values held on the dashboard, or else from the policy | next check | `lighting_cfg_threshold_drift` |
 | The daily reviewer wrote a climate value | next check | `reviewer_wrote_climate` |
 
 Rules outside this repository watch the services and ring by themselves: [the controller out of contact](../runbooks/controller-is-dead.md), crashed or without valid wall probes; more or fewer than one connection to it; the database down; its backup older than 26 hours; a public site down; and the alert path itself blind.

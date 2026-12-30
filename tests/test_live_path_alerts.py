@@ -340,6 +340,7 @@ def test_lighting_threshold_drift_pages_a_device_lux_cfg_off_the_policy(monkeypa
             "desired": 500.0,
             "observed": 800.0,
             "observed_ts": NOW,
+            "settling": False,
         }
     ]
     got = monitor_pass(monkeypatch, Conn(rows={"FROM fn_lighting_circuit_policy(now(), 'vallery')": rows}))
@@ -347,6 +348,14 @@ def test_lighting_threshold_drift_pages_a_device_lux_cfg_off_the_policy(monkeypa
     # RULINGS Q4: stays critical while lighting thresholds are host-pushed.
     assert envelope["severity"] == "critical" and envelope["sensor_id"] == "system.lighting_lux_threshold"
     assert "lighting_cfg_threshold_drift" not in monitor_pass(monkeypatch, Conn())
+    # A value held a moment ago is still on its way: nothing opens, and an open row stays.
+    rows[0]["settling"] = True
+    conn = Conn(rows={"FROM fn_lighting_circuit_policy(now(), 'vallery')": rows})
+    assert "lighting_cfg_threshold_drift" not in monitor_pass(monkeypatch, conn)
+    assert "lighting_cfg_threshold_drift" in conn.preserved
+    rows[0]["observed"] = 500.0
+    monitor_pass(monkeypatch, conn)
+    assert "lighting_cfg_threshold_drift" not in conn.preserved
 
 
 def test_the_engine_judging_alerts_are_retired(monkeypatch):

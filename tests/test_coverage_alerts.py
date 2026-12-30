@@ -228,7 +228,7 @@ def test_one_failing_read_skips_its_alert_keeps_its_type_and_the_rest_still_run(
         async def fetch(self, sql, *args):
             return []
 
-    found, kept = asyncio.run(cov.coverage_cycle(Conn()))
+    found, kept, _unproven = asyncio.run(cov.coverage_cycle(Conn()))
     assert kept == frozenset({"case_sensor_only"})
     assert [a["alert_type"] for a in found] == ["boot_stuck"]
 
@@ -237,7 +237,7 @@ def test_the_cycle_is_registered_in_the_monitor_and_its_failed_types_kept_open()
     import inspect
 
     monitor = inspect.getsource(alerts.alert_monitor)
-    assert "coverage_alerts, failed = await coverage_cycle(conn)" in monitor
+    assert "coverage_alerts, failed, unproven = await coverage_cycle(conn)" in monitor
     assert set(cov.COVERAGE_TYPES) == {check[0] for check in cov._CHECKS}
 
 
