@@ -810,7 +810,8 @@ inline size_t irr_format_events(const IrrRtcBlock& b, char* buf, size_t cap) {
 
 constexpr uint32_t kWindowGraceMs = 3600000u;   // a window ends 60 min after its last planned pulse
 constexpr uint32_t kFlushGiveUpMs = 3600000u;   // a flush that cannot run for 60 min is dropped
-constexpr uint32_t kDripPauseMaxMs = 3600000u;  // a clean drip paused for 60 min ends `short`
+constexpr uint32_t kDripPauseMaxMs = 3600000u;  // a clean drip paused for 60 min in all ends `short`
+constexpr int64_t kClockJumpMs = 60000;         // a clock step beyond this against millis() is a jump
 constexpr uint32_t kFogYieldMaxMs = 120000u;    // a drip yields at most 120 s of fog
 constexpr uint32_t kYieldIdleMs = 60000u;       // a yield nobody uses ends after 60 s
 constexpr uint32_t kVpdFreshMs = 10000u;        // a waiting VPD request keeps its claim on the turn this long
@@ -962,9 +963,10 @@ struct IrrRun {
   uint32_t pulse_end_ms;
   uint32_t next_pulse_ms;
   uint32_t deadline_ms;
-  // Clean-drip pauses: SAFETY_COOL or a VPD emergency (paused), or the climate yield.
+  // Clean-drip pauses: SAFETY_COOL, a VPD emergency or a relay fault (paused), or the climate yield.
   bool paused;
-  uint32_t paused_ms;  // paused time in all, however often the drip ran in between
+  uint32_t paused_ms;  // paused time in all, however often the drip ran in between; open time that a
+                       // relay fault leaves unconfirmed counts here too
   bool yielding;
   uint32_t yield_accum_ms;
   uint32_t yield_start_ms;
@@ -997,8 +999,19 @@ struct IrrPending {
   uint32_t until_epoch;
 };
 
+// The daily counters of the day the engine left last, for a clock that jumped ahead and returns.
+struct IrrDayCounts {
+  uint16_t local_day;  // 0 = none
+  uint32_t water_centigal;
+  uint32_t line_on_s[kLineCount];
+  uint32_t zone_pulse_s[kZoneCount];
+  IrrRtcFault fault[kZoneCount];
+};
+
 struct IrrEngine {
   IrrRtcBlock* rtc = nullptr;
+  IrrDayCounts left_day{};
+  uint16_t stepped_back_from = 0;  // the day a clock left when it stepped back; 0 = none
   IrrPersist persist{};
   IrrClaims claims{};
   IrrProgram prog{};
@@ -1598,7 +1611,7 @@ inline void build_outputs(IrrEngine& e, uint32_t now_ms, IrrOutputs& out) {
   out.drip_active = irr_drip_active(e);
   out.saf4_tripped = saf4_reached(e);
   out.soft_budget_reached = budget_reached(e);
-  out.fog_run = r.kind == IrrRunKind::kFog && r.remaining_ms > 0;
+  out.fog_run = r.kind == IrrRunKind::kFog && r.remaining_ms > 0 && r.block != IrrReason::kFlt;
 
   IrrStateFields& s = out.state;
   s.reject = e.reject;
@@ -1610,7 +1623,9 @@ inline void build_outputs(IrrEngine& e, uint32_t now_ms, IrrOutputs& out) {
   const bool run_unopened = r.kind != IrrRunKind::kNone && r.block == IrrReason::kNone && !r.to_flush &&
                             !r.to_settle && e.in.clock.valid && r.start_epoch == 0 && run_relays(r) == 0 &&
                             (!pulse_train || r.done == 0);
-  const bool run_blocked = r.kind != IrrRunKind::kNone && (r.block != IrrReason::kNone || run_unopened);
+  // A fog run-once never waits in w= (the host's grammar names schedulable lines there): it keeps its token.
+  const bool run_blocked = r.kind != IrrRunKind::kNone && r.kind != IrrRunKind::kFog &&
+                           (r.block != IrrReason::kNone || run_unopened);
   if (r.kind != IrrRunKind::kNone && !run_blocked && !r.to_flush && !r.to_settle) {
     const IrrRunToken t = run_token(r);
     if (is_drip_line(t.line)) s.drip = t;
@@ -1867,8 +1882,32 @@ inline void advance_drip_like(IrrEngine& e, IrrRun& r, uint32_t now_ms, uint32_t
   if (drip_clear(e)) open_continuous(e, r, now_ms);
 }
 
-// Relay communication failure ends a feed instead of counting undelivered water.
-// Keep its journaled flush, but never flush through a master of unknown state.
+// A relay fault closes a clean run at once and pauses it; it goes on once both chips answer.
+// Water since the last accounting is not confirmed, so it is delivered again: a drip counts that
+// time as paused, so what it can repeat is bounded with the pause (kDripPauseMaxMs in all), and a
+// window or a fog run keeps its own deadline. Past the bound the run ends `short` (flt).
+inline void pause_clean_run(IrrEngine& e, uint32_t now_ms) {
+  IrrRun& r = e.run;
+  if (r.open) {
+    r.paused_ms += now_ms - r.open_since_ms;
+    r.open_since_ms = now_ms;
+    close_continuous(r, now_ms);
+  }
+  if (r.pulse_open) {
+    close_pulse(e, r, now_ms);  // not counted: delivered again
+    r.next_pulse_ms = now_ms;
+  }
+  const bool drip = r.kind == IrrRunKind::kDrip;
+  if (drip) r.paused = true;  // climate mist and fog may use the water meanwhile
+  r.block = IrrReason::kFlt;
+  r.last_block = IrrReason::kFlt;
+  if (drip ? r.paused_ms >= kDripPauseMaxMs : irr_reached(now_ms, r.deadline_ms)) {
+    end_clean_run(e, now_ms, IrrOutcome::kShort, IrrReason::kFlt);
+  }
+}
+
+// Relay communication failure ends a feed instead of counting undelivered water, and pauses
+// a clean run. Keep a feed's journaled flush, but never flush through a master of unknown state.
 // The existing `flt` reason is accepted by every host irrigation parser.
 inline bool relay_fault_hold(IrrEngine& e, uint32_t now_ms) {
   IrrRun& r = e.run;
@@ -1886,19 +1925,24 @@ inline bool relay_fault_hold(IrrEngine& e, uint32_t now_ms) {
     r.block = IrrReason::kFlt;
     if (irr_reached(now_ms, r.flush_since_ms + kFlushGiveUpMs)) finish_flush(e, now_ms);
   } else {
-    end_clean_run(e, now_ms, IrrOutcome::kShort, IrrReason::kFlt);
+    pause_clean_run(e, now_ms);
   }
   return true;
 }
 
 inline void advance_run(IrrEngine& e, uint32_t now_ms, uint32_t dt_ms) {
-  if (relay_fault_hold(e, now_ms)) return;
   IrrRun& r = e.run;
+  // Since the last tick a relay fault held this drip closed. Counted before the hold is looked at
+  // again, so an ON that fails at every try, on a chip that answers in between, is bounded too.
+  const bool drip_was_faulted = r.kind == IrrRunKind::kDrip && r.block == IrrReason::kFlt;
+  if (drip_was_faulted) r.paused_ms += dt_ms;
+  if (relay_fault_hold(e, now_ms)) return;
   switch (r.kind) {
     case IrrRunKind::kNone:
       return;
 
     case IrrRunKind::kDrip: {
+      r.block = IrrReason::kNone;
       account_open(r, now_ms);
       if (drip_cap_reason(e, r.line) != IrrReason::kNone && r.remaining_ms > 0) {
         end_clean_run(e, now_ms, IrrOutcome::kCap, IrrReason::kCap);
@@ -1908,12 +1952,12 @@ inline void advance_run(IrrEngine& e, uint32_t now_ms, uint32_t dt_ms) {
         end_clean_run(e, now_ms, IrrOutcome::kOk, IrrReason::kNone);
         return;
       }
-      advance_drip_like(e, r, now_ms, dt_ms);
+      advance_drip_like(e, r, now_ms, drip_was_faulted ? 0u : dt_ms);
       if (r.remaining_ms == 0) {
         end_clean_run(e, now_ms, IrrOutcome::kOk, IrrReason::kNone);
       } else if (r.paused_ms >= kDripPauseMaxMs) {
-        // The climate held the water for an hour in all: free the one run slot for what is due next.
-        end_clean_run(e, now_ms, IrrOutcome::kShort, IrrReason::kMan);
+        // The climate or a relay fault held it for an hour in all: free the one run slot for what is due next.
+        end_clean_run(e, now_ms, IrrOutcome::kShort, drip_was_faulted ? IrrReason::kFlt : IrrReason::kMan);
       }
       return;
     }
@@ -1945,6 +1989,7 @@ inline void advance_run(IrrEngine& e, uint32_t now_ms, uint32_t dt_ms) {
       // the run counts the seconds the fog relay reads ON. SAF-4 and the soft budget end it
       // `cap`, SENSOR_FAULT ends it `short`; occupancy and the other climate holds keep it
       // waiting until its deadline (`short`, with the last hold).
+      r.block = IrrReason::kNone;
       const bool fog_on = (e.in.relay_on_mask & kFogMask) != 0;
       if (fog_on) r.remaining_ms = dt_ms >= r.remaining_ms ? 0u : r.remaining_ms - dt_ms;
       if (r.remaining_ms == 0) {
@@ -2156,6 +2201,8 @@ inline IrrReason settle_reason(const IrrEngine& e, const IrrSlot& s, const IrrPe
 inline IrrReason start_block(const IrrEngine& e, const IrrSlot& s, uint32_t now_ms, uint32_t& until) {
   until = 0;
   if (!e.in.clock.valid) return IrrReason::kClk;
+  // Not claimed while a relay chip is faulted or not yet known (the first ticks of a boot).
+  if (e.in.relay_fault_mask != 0) return IrrReason::kFlt;
   const IrrLineKind kind = kLineKind[s.line];
   const bool mist = is_mister(s.line);
   if (mist && e.in.sensor_fault) return IrrReason::kSf;
@@ -2420,11 +2467,78 @@ inline size_t irr_format_claim_recovery(uint8_t event, uint16_t future_day, uint
   return size_t(n);
 }
 
+inline void irr_fault_masks(const IrrRtcBlock& b, uint16_t& backoff, uint16_t& latch);
+
+// The daily counters follow the clock's local day, and only a clock that runs into the next day
+// (or comes to a day not seen before) starts them at zero, so one wrong step of the clock does not
+// lift the day's water ceiling. One that jumped ahead and returns gives the day its counts again, plus what ran
+// meanwhile. One that steps back keeps the counts as they are, and keeps them when it returns to
+// the day it left, by a step or by running there. Both memories live in RAM only and hold one day: a
+// reset in between, or a jumped clock that then runs through a midnight, ends them.
+inline void irr_roll_day(IrrEngine& e, const IrrClock& prev, uint32_t dt_ms) {
+  IrrRtcBlock& b = *e.rtc;
+  const IrrClock& clock = e.in.clock;
+  const uint16_t day = clock.valid ? clock.local_day : uint16_t(0);
+  if (day == 0 || b.local_day == 0 || day == b.local_day) {
+    irr_rtc_validate(b, false, day);
+    return;
+  }
+  IrrDayCounts& left = e.left_day;
+  if (day > b.local_day) {
+    if (day == e.stepped_back_from) {
+      e.stepped_back_from = 0;
+      b.local_day = day;
+      irr_rtc_seal(b);
+      return;
+    }
+    const int64_t step_ms = (int64_t(clock.epoch) - int64_t(prev.epoch)) * 1000 - int64_t(dt_ms);
+    const bool jumped = !prev.valid || step_ms > kClockJumpMs || step_ms < -kClockJumpMs;
+    left = IrrDayCounts{};
+    if (jumped) {
+      left.local_day = b.local_day;
+      left.water_centigal = b.water_centigal;
+      std::memcpy(left.line_on_s, b.line_on_s, sizeof(left.line_on_s));
+      std::memcpy(left.zone_pulse_s, b.zone_pulse_s, sizeof(left.zone_pulse_s));
+      std::memcpy(left.fault, b.fault, sizeof(left.fault));
+    }
+    e.stepped_back_from = 0;
+    irr_rtc_validate(b, false, day);
+    return;
+  }
+  if (left.local_day == day) {
+    b.water_centigal += left.water_centigal;
+    for (uint8_t i = 0; i < kLineCount; ++i) b.line_on_s[i] += left.line_on_s[i];
+    for (uint8_t z = 0; z < kZoneCount; ++z) {
+      b.zone_pulse_s[z] += left.zone_pulse_s[z];
+      IrrRtcFault& f = b.fault[z];
+      const IrrRtcFault& was = left.fault[z];
+      const unsigned count = unsigned(f.count) + was.count;
+      f.count = uint8_t(count > 255u ? 255u : count);
+      if (was.latched && !f.latched) {
+        f.latched = 1;
+        f.line = was.line;
+        f.until_epoch = was.until_epoch;
+      }
+    }
+    // The caller read the masks before this: a latch that is back holds in this tick already.
+    uint16_t backoff = 0, latch = 0;
+    irr_fault_masks(b, backoff, latch);
+    e.in.latch_mask = uint16_t(e.in.latch_mask | latch);
+    e.stepped_back_from = 0;
+  } else if (b.local_day > e.stepped_back_from) {
+    e.stepped_back_from = b.local_day;
+  }
+  left = IrrDayCounts{};
+  b.local_day = day;
+  irr_rtc_seal(b);
+}
+
 // One engine step. Runtime accrues from the relay states sampled here, so a VPD
 // pulse that turns on and off between ticks is counted to the tick.
 inline void irr_tick(IrrEngine& e, const IrrInputs& in, IrrOutputs& out) {
   const uint32_t dt = e.have_tick ? in.now_ms - e.in.now_ms : 0u;
   const uint16_t prev_relays = e.in.relay_on_mask;
+  const IrrClock prev_clock = e.in.clock;
   e.in = in;
   e.have_tick = true;
   IrrRtcBlock& b = *e.rtc;
@@ -2447,7 +2561,7 @@ inline void irr_tick(IrrEngine& e, const IrrInputs& in, IrrOutputs& out) {
     e.run.open_since_ms = in.now_ms;
   }
   detail::accrue(e, in.relay_on_mask, dt);
-  irr_rtc_validate(b, false, in.clock.valid ? in.clock.local_day : uint16_t(0));
+  irr_roll_day(e, prev_clock, dt);
   if (e.staged) detail::apply_program(e, in.now_ms);
   if (!e.recovered) {
     e.recovered = true;
@@ -2483,7 +2597,7 @@ enum class IrrRunResult : uint8_t {
   kCapReached,         // beyond the line's (or zone's) remaining daily minutes, or SAF-4 / budget
   kLineDisabled,
   kLinePaused,
-  kLineFaulted,        // a latched mister zone
+  kLineFaulted,        // a latched mister zone, or a relay chip that does not answer
   kNotScheduleMember,  // retired (#1343): never returned; kept so the token indices stay stable
   kSensorFault,        // device only: no engine mist in SENSOR_FAULT
   kBadArgs,            // device only: outside the line kind's bounds, or not a schedulable line
@@ -2529,6 +2643,9 @@ inline IrrRunResult irr_run_now(IrrEngine& e, const IrrRunArgs& a, uint32_t now_
     why = IrrReason::kPau;
   } else if (is_mister(line) && (e.in.latch_mask & zone_lines(line))) {
     res = IrrRunResult::kLineFaulted;
+    why = IrrReason::kFlt;
+  } else if ((e.in.relay_fault_mask & (fog ? 2 : 3)) != 0) {
+    res = IrrRunResult::kLineFaulted;  // starts at once or is refused: it does not wait for the chip
     why = IrrReason::kFlt;
   } else if ((is_mister(line) || fog) && e.in.sensor_fault) {
     res = IrrRunResult::kSensorFault;
