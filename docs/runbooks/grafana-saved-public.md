@@ -22,7 +22,7 @@ seconds for a picture. The renderer's port accepts the API only and is never a p
 
 The cache is the only public way to a picture; api.verdify.ai has none. The cache takes only the times and sizes that the
 pages use and answers 422 to others. A picture that it does not have yet counts towards two limits in each cache pod: 60 a
-minute for everybody, and for one visitor 20 a minute and two at a time. Above that it answers 429 with
+minute for everybody, and for one visitor 20 a minute and three at a time. Above that it answers 429 with
 `X-Render-Limited`. The visitor is known only on the tunnel listener.
 
 Each cache pod has its own cache. The first two requests can both be a `MISS`; compare a later `HIT` with a picture you

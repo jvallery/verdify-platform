@@ -174,3 +174,56 @@ def test_health_gives_up_soon_and_waiting_callers_share_the_failure(monkeypatch,
         assert (await main.health())["checks"]["climate_age_seconds"] == 4
 
     asyncio.run(probe())
+
+
+@pytest.mark.parametrize("silent_from", ["setup", "query"])
+def test_health_is_bounded_with_the_real_driver_and_a_silent_database(monkeypatch, silent_from):
+    """A server that lets the pool connect and then says nothing: every caller is answered, and the pool gets its place back."""
+
+    async def database(reader, writer):
+        try:
+            size = int.from_bytes(await reader.readexactly(4), "big")
+            await reader.readexactly(size - 4)
+            ready = b"Z\x00\x00\x00\x05I"
+            version = b"S\x00\x00\x00\x18server_version\x0016.0\x00"
+            writer.write(b"R\x00\x00\x00\x08\x00\x00\x00\x00" + version + ready)
+            silent = silent_from == "setup"
+            while True:
+                kind = await reader.readexactly(1)
+                await reader.readexactly(int.from_bytes(await reader.readexactly(4), "big") - 4)
+                silent = silent or kind != b"Q"
+                if not silent:
+                    writer.write(b"C\x00\x00\x00\x08SET\x00" + ready)
+        except (asyncio.IncompleteReadError, ConnectionError):
+            pass
+        finally:
+            writer.close()
+
+    async def scenario():
+        server = await asyncio.start_server(database, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        pool = await main.asyncpg.create_pool(
+            f"postgresql://user:unused@127.0.0.1:{port}/db?sslmode=disable",
+            min_size=1,
+            max_size=1,
+            setup=main._setup_db_connection,
+        )
+        monkeypatch.setattr(main, "pool", pool)
+        monkeypatch.setattr(main, "HEALTH_TIMEOUT_S", 0.3, raising=False)
+        started = main.time.monotonic()
+        try:
+            answers = await asyncio.wait_for(
+                asyncio.gather(*(main.health() for _ in range(3)), return_exceptions=True), 5
+            )
+            assert all(isinstance(answer, OSError) for answer in answers)
+            assert main.time.monotonic() - started < 0.55  # one bound, not a second one for the release
+            for _ in range(100):
+                if pool.get_idle_size() == pool.get_size():
+                    break
+                await asyncio.sleep(0.02)
+            assert pool.get_idle_size() == pool.get_size()  # nobody holds the silent connection any more
+        finally:
+            pool.terminate()
+            server.close()
+
+    asyncio.run(scenario())

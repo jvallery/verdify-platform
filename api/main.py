@@ -111,8 +111,14 @@ async def _setup_db_connection(conn: asyncpg.Connection) -> None:
     # Pool reset runs RESET ALL when a connection is released. Reapply these
     # safety settings on every checkout so a disconnected HTTP caller cannot
     # leave an unbounded production query running behind it.
-    await conn.execute("SET application_name = 'verdify-api'")
-    await conn.execute(f"SET statement_timeout = '{API_DB_STATEMENT_TIMEOUT_MS}ms'")
+    try:
+        await conn.execute("SET application_name = 'verdify-api'")
+        await conn.execute(f"SET statement_timeout = '{API_DB_STATEMENT_TIMEOUT_MS}ms'")
+    except BaseException:
+        # The pool closes a connection whose setup failed and waits for the database without a limit; a silent database
+        # would hold the caller and its place in the pool. A terminated connection leaves nothing to wait for.
+        conn.terminate()
+        raise
 
 
 @asynccontextmanager
@@ -738,13 +744,21 @@ async def health():
             if _health_cache[1] is None:
                 raise ConnectionError("the last health read failed a moment ago")
             return _health_cache[1]
+        read = asyncio.create_task(_read_health())
+        # A read that was given up ends on its own later; its error has been answered already.
+        read.add_done_callback(lambda task: task.cancelled() or task.exception())
         try:
-            async with asyncio.timeout(HEALTH_TIMEOUT_S):
-                result = await _read_health()
+            # Not asyncio.timeout: that would also wait for the cancelled read to give its connection back.
+            done, _ = await asyncio.wait({read}, timeout=HEALTH_TIMEOUT_S)
+            if not done:
+                raise TimeoutError("the health read took too long")
+            result = read.result()
         except Exception:
             # Callers that queued behind this read get its failure at once, not a wait of their own.
             _health_cache = (time.monotonic() + HEALTH_FAILURE_KEEP_S, None)
             raise
+        finally:
+            read.cancel()
         _health_cache = (time.monotonic() + 10, result)
         return result
 
@@ -753,7 +767,7 @@ async def _read_health():
     checks = {}
     overall = "ok"
 
-    # The timeout also bounds the release, which waits for the database to confirm a cancelled query.
+    # This timeout also bounds the release, which waits for the database to confirm a cancelled query.
     async with pool.acquire(timeout=HEALTH_TIMEOUT_S) as conn:
         # Climate data freshness
         age = await conn.fetchval(CLIMATE_AGE_RECENT_SQL)

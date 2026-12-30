@@ -199,7 +199,7 @@ def test_render_cache_limits_uncached_renders_with_429():
     assert "listen 8081" not in limiter
     assert "limit_req zone=render_visitor burst=10 nodelay;" in limiter
     assert "limit_req zone=render_misses burst=30 nodelay;" in limiter
-    assert "limit_conn render_visitor_open 2;" in limiter
+    assert "limit_conn render_visitor_open 3;" in limiter
     assert "limit_conn_status 429;" in limiter
     assert "limit_req_status 429;" in limiter
     assert "error_page 429 = @render_limited;" in limiter
@@ -219,7 +219,8 @@ def test_the_visitor_key_comes_only_from_the_tunnel_listener():
     config = (COMPONENT / "nginx-render-cache.conf").read_text(encoding="utf-8")
     public, _ = _server_blocks(config)
     keys = [line.strip() for line in public.splitlines() if "proxy_set_header X-Render-Client" in line]
-    assert keys == ["proxy_set_header X-Render-Client $http_cf_connecting_ip;"]
+    assert keys == ["proxy_set_header X-Render-Client $render_visitor;"]
+    assert "map $http_cf_connecting_ip $render_visitor {" in config
 
     routes_file = ROOT / "deploy/k8s/overlays/prod/traefik/verdify-traefik-routes.yaml"
     documents = {
@@ -414,6 +415,14 @@ def test_render_cache_serves_the_same_panel_once(tmp_path):
                 refused = get(f"{path}?panelId=200", "198.51.100.1")
                 assert " 429 " in refused.splitlines()[0] and "X-Cache-Status: MISS" in refused
                 assert "X-Cache-Status: MISS" in get(f"{path}?panelId=200", "198.51.100.2")
+                # The addresses of one IPv6 network are one visitor.
+                for number, network in enumerate(("2001:db8:1:2:", "2001:db8:5:")):
+                    codes = [
+                        get(f"{path}?panelId={1000 * (number + 1) + host}", f"{network}:{host:x}").split()[1]
+                        for host in range(1, 40)
+                    ]
+                    assert codes.count("429") > 20, network
+                assert "X-Cache-Status: MISS" in get(f"{path}?panelId=300", "2001:db8:1:3::1")
                 # What is stored stays free for everybody.
                 assert "X-Cache-Status: HIT" in get(f"{path}?panelId=200", "198.51.100.1")
             finally:
