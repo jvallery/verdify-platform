@@ -625,7 +625,7 @@ export interface paths {
         };
         /**
          * Read the dispatch status of one irrigation command
-         * @description Returns the stored request by UUID, including pending, sent or failed status and the failure reason. sent_at is committed before the device call: sent is not a controller acknowledgement. Relay edges and irr_state are needed to establish whether the controller applied the request. delivered_at, when present, records an ordered response on the sending connection; it is not proof of the resulting relay state. Unknown UUIDs return not_found.
+         * @description Returns the stored request by UUID, including pending, sent or failed status and the failure reason. sent_at is committed before the device call: sent is not a controller acknowledgement. Relay edges and irr_state are needed to establish whether the controller applied the request. delivered_at, when present, records an ordered response on the sending connection; it is not proof of the resulting relay state. stop_readings is that proof for a sent Stop, one entry for each valve or run by hand in its scope. Unknown UUIDs return not_found.
          */
         readonly get: operations["API-IRR-15"];
         readonly put?: never;
@@ -1690,6 +1690,8 @@ export interface components {
             readonly sent_at?: string | null;
             /** @enum {string} */
             readonly status: "pending" | "sent" | "failed";
+            /** @description API-IRR-15 only, for a sent Stop (stop, or override with kind clear): every valve or run by hand in its scope. Null for any other command, before it is sent, and in a 202 */
+            readonly stop_readings?: readonly components["schemas"]["StopReading"][] | null;
         };
         readonly Conflict: {
             readonly cell: string;
@@ -3932,6 +3934,18 @@ export interface components {
              * @description When the reason began, null when not known. writer_down: the newest ingestor heartbeat. controller_not_reporting: the newest climate row. no_match, push_failed and deferred: the push the request went out in (the "Sent HH:MM" time). clamped: the clamp row. no_engine: the stored write
              */
             readonly since?: string | null;
+        };
+        /** @description One valve or run by hand after a Stop. off is proof for this Stop: an OFF row since sent_at, or the valve read OFF on the live connection as the Stop was sent and nothing newer. No row, an old OFF without that proof, or a controller that is not reporting is unknown */
+        readonly StopReading: {
+            readonly equipment: string;
+            readonly line_id: string | null;
+            /**
+             * Format: date-time
+             * @description The newest stored row
+             */
+            readonly observed_at: string | null;
+            /** @enum {string} */
+            readonly state: "on" | "off" | "unknown";
         };
         /** @description One planting's time in a cell; until null while it is there. */
         readonly Tenure: {

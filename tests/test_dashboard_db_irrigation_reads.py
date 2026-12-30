@@ -404,6 +404,38 @@ def test_the_reads_run_in_one_read_only_repeatable_read_snapshot(database):
 # ── Status: engine, program, lines ──────────────────────────────────────────
 
 
+def test_a_stops_readings_as_both_logins(database):
+    """API-IRR-15 for a sent Stop on production's schema: an open valve needs its own OFF row, a valve without a row is
+    unknown, and the answer fits the committed contract."""
+
+    async def body(f):
+        await f.reporting()
+        for relay in EQUIPMENT_LINE_IDS:
+            if relay != "mister_west":
+                await f.edge(relay, f.at - 2 * H, False)
+        command_id = await f.conn.fetchval(
+            "INSERT INTO public.irrigation_command (kind, status, source, actor, created_at, sent_at, args) "
+            "VALUES ('stop', 'sent', 'dashboard', 'jason', $1, $1, $2::jsonb) RETURNING command_id",
+            f.at - 10 * S,
+            json.dumps({"relays_on": ["drip_wall"], "delivered_at": (f.at - 9 * S).isoformat()}),
+        )
+
+        async def read(conn):
+            return await water.command(conn, None, command_id)
+
+        for found in await as_both(read):
+            assert openapi_errors("Command", as_json(found)) == []
+            states = {item.equipment: item.state for item in found.stop_readings}
+            assert list(states) == list(EQUIPMENT_LINE_IDS)
+            assert {name for name, state in states.items() if state != "off"} == {"drip_wall", "mister_west"}
+        await f.edge("drip_wall", f.at - 9 * S, False)
+        await f.edge("mister_west", f.at - 2 * H, False)
+        for found in await as_both(read):
+            assert {item.state for item in found.stop_readings} == {"off"}
+
+    scenario(body)
+
+
 def test_before_the_engine(database):
     """With irr_engine false: relay edges, src null, site writes held, occurrences blocked, no next run."""
 

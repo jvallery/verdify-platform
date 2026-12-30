@@ -271,6 +271,37 @@ test.each(["pending", "failed", "sent"])("Stop runs: %s without receipt proof st
   expect(button("Stop every run by hand")).not.toBeNull();
 });
 
+/** The Stop's own readings, changed by `change`. */
+function withReadings(change: (all: { equipment: string; state: string }[]) => object[]) {
+  const next = globalThis.fetch as (input: string, init?: RequestInit) => Promise<Response>;
+  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+    const answer = await next(input, init);
+    if (!input.includes("/irrigation/commands/")) return answer;
+    const got = await answer.json();
+    return { ...answer, json: async () => ({ ...got, stop_readings: change(got.stop_readings) }) } as Response;
+  }));
+}
+
+test.each([0, 14, 39, 59])("Stop runs %i s past the minute, with a climate row every 60 s: prompt OFF readings read nothing running", async (phase) => {
+  await open({ fixture: "push-button-burst" });
+  await advance(phase * 1000);
+  press("Stop: Run the fans");
+  await advance(0);
+  await readBack(5000);
+  expect(note()).toBeNull();
+  expect(text(document.querySelector("[data-runs=none]"))).toBe("Nothing is running by hand.");
+});
+
+test.each(["unknown", "on", "missing"])("Stop runs: a run whose flag is %s stays not known though none is listed", async (state) => {
+  await open({ fixture: "push-button-burst" });
+  withReadings((all) => (state === "missing" ? all.slice(1) : all.map((item, index) => (index ? item : { ...item, state }))));
+  press("Stop: Run the fans");
+  await advance(0);
+  await readBack(20_000);
+  expect(left()).toEqual([]);
+  expect(note()).toBe(RUN_STOP_UNKNOWN);
+});
+
 test("a failed engine read says so with Retry, offers no run, and what runs still shows", async () => {
   const api = await open({ fixture: "push-button-burst", fail: { "API-IRR-01": 503 } });
   expect(panelButtons()).toHaveLength(0);

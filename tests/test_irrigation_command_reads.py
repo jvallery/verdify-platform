@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import pytest
@@ -19,12 +19,18 @@ from test_operator_api_auth import (
     with_bearer,
 )
 
+from verdify_schemas import irrigation as irr
+from verdify_services import reads as core
 from verdify_services.irrigation import reads
+from verdify_services.labels import EQUIPMENT_LINE_IDS
 
 COMMAND_ID = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
 OTHER_ID = UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
 PATH = f"/v1/irrigation/commands/{COMMAND_ID}"
 AT = datetime(2026, 11, 2, 18, tzinfo=UTC)
+S = timedelta(seconds=1)
+VALVES = tuple(EQUIPMENT_LINE_IDS)
+BEFORE = AT - timedelta(days=3)
 
 
 class CommandDb(FakeDb):
@@ -45,6 +51,8 @@ class CommandDb(FakeDb):
             "sent_at": None,
         }
         self.command_reads = []
+        self.newest = {}
+        self.reported_at = AT + 10 * S
 
     def run(self, sql, args):
         if sql == reads._COMMAND_SQL:
@@ -55,6 +63,10 @@ class CommandDb(FakeDb):
             if args == (self.command["command_id"], self.command["greenhouse_id"]):
                 return self.command
             return None
+        if sql == core._EQUIPMENT_NEWEST_SQL:
+            return [{"key": key, "ts": ts, "state": on} for key, (ts, on) in self.newest.items() if key in args[0]]
+        if sql == core._REPORTING_SQL:
+            return {"at": AT + 15 * S, "heartbeat_at": self.reported_at, "climate_at": self.reported_at}
         return super().run(sql, args)
 
 
@@ -146,3 +158,123 @@ def test_command_status_requires_bearer_and_session(client_db, headers):
     client, db = client_db
     assert_problem(client.get(PATH, headers=headers), 401, "unauthenticated")
     assert db.command_reads == []
+
+
+# ── What a Stop's valves read (stop_readings) ───────────────────────────────
+
+ALL_CLOSED = {name: (BEFORE, False) for name in VALVES}
+RUNS_OFF = {name: (BEFORE, False) for name in core.BURSTS}
+
+
+def stop_command(kind="stop", line_id=None, **args):
+    return irr.Command(
+        command_id=COMMAND_ID,
+        kind=kind,
+        line_id=line_id,
+        args=args,
+        status="sent",
+        actor={"source": "dashboard", "name": "caretaker"},
+        created_at=AT,
+        sent_at=AT,
+    )
+
+
+def read_states(command, newest, *, reporting=True, at=AT + 15 * S):
+    rep = core.Reporting(at, at, reporting, reporting, at)
+    return {item.equipment: item.state for item in reads.stop_readings(command, newest, rep)}
+
+
+def not_off(states):
+    return {name for name, state in states.items() if state != "off"}
+
+
+def test_a_stop_is_off_once_each_valve_that_was_open_has_read_off_since_it_was_sent():
+    stop = stop_command(relays_on=["drip_wall", "mister_center"])
+    # The controller closes the valves inside the call, so an OFF can be stored before the receipt.
+    newest = ALL_CLOSED | {"drip_wall": (AT, False), "mister_center": (AT + 2 * S, False)}
+    states = read_states(stop, newest)
+    assert tuple(states) == VALVES and len(states) == 11
+    assert not_off(states) == set()
+
+
+def test_an_old_off_of_a_valve_that_was_open_is_unknown():
+    """The equipment write is late or failed: the newest stored row is still the OFF from before the run."""
+    stop = stop_command(relays_on=["drip_wall"])
+    states = read_states(stop, ALL_CLOSED)
+    assert not_off(states) == {"drip_wall"} and states["drip_wall"] == "unknown"
+    assert read_states(stop, ALL_CLOSED | {"drip_wall": (AT - S, True)})["drip_wall"] == "on"
+    assert read_states(stop, ALL_CLOSED | {"drip_wall": (AT - S, False)})["drip_wall"] == "unknown"
+
+
+def test_a_valve_that_opened_again_after_its_off_reads_on():
+    stop = stop_command(relays_on=[])
+    assert read_states(stop, ALL_CLOSED | {"mister_west": (AT + 9 * S, True)})["mister_west"] == "on"
+
+
+@pytest.mark.parametrize("name", VALVES)
+def test_a_valve_with_no_row_is_unknown_and_never_left_out(name):
+    newest = {key: value for key, value in ALL_CLOSED.items() if key != name}
+    states = read_states(stop_command(relays_on=[]), newest)
+    assert len(states) == 11 and not_off(states) == {name} and states[name] == "unknown"
+
+
+def test_no_live_reading_a_future_row_and_a_silent_controller_are_unknown():
+    for args in ({}, {"relays_on": None}, {"relays_on": "none"}):
+        assert not_off(read_states(stop_command(**args), ALL_CLOSED)) == set(VALVES) - {"fog"}
+    future = ALL_CLOSED | {"drip_wall": (AT + 60 * S, False)}
+    assert not_off(read_states(stop_command(relays_on=["drip_wall"]), future)) == {"drip_wall"}
+    assert not_off(read_states(stop_command(relays_on=[]), ALL_CLOSED, reporting=False)) == set(VALVES)
+
+
+def test_a_stop_of_one_line_reads_that_valve_alone():
+    stop = stop_command(line_id="L04", relays_on=["mister_center"])
+    assert read_states(stop, ALL_CLOSED | {"mister_center": (AT + S, False)}) == {"mister_center": "off"}
+    assert read_states(stop, ALL_CLOSED) == {"mister_center": "unknown"}
+    # A Stop of fog ends its run only, so the ingestor never names its relay: an OFF since the Stop is the one proof.
+    fog = stop_command(line_id="L11", relays_on=[])
+    assert read_states(fog, ALL_CLOSED) == {"fog": "unknown"}
+    assert read_states(fog, ALL_CLOSED | {"fog": (AT + S, False)}) == {"fog": "off"}
+
+
+def test_fog_running_or_unknown_is_never_off_in_a_stop_of_every_line():
+    stop = stop_command(relays_on=[])
+    assert not_off(read_states(stop, ALL_CLOSED | {"fog": (BEFORE, True)})) == {"fog"}
+
+
+def test_the_runs_by_hand_are_off_only_with_an_off_since_the_clear():
+    clear = stop_command(kind="override")
+    clear = clear.model_copy(update={"args": {"kind": "clear"}})
+    assert not_off(read_states(clear, RUNS_OFF)) == set(core.BURSTS)  # no row since: the write may be late
+    ended = RUNS_OFF | {"fan_burst_active": (AT + S, False)}
+    assert not_off(read_states(clear, ended)) == set()
+    assert not_off(read_states(clear, ended | {"fog_burst_active": (AT - S, True)})) == {"fog_burst_active"}
+    assert not_off(read_states(clear, {k: v for k, v in ended.items() if k != "vent_bypass_active"})) == {
+        "vent_bypass_active"
+    }
+
+
+def test_the_read_serves_the_readings_of_a_sent_stop_and_of_nothing_else(client_db):
+    client, db = client_db
+    db.newest = ALL_CLOSED | RUNS_OFF | {"drip_wall": (AT + S, False)}
+    headers = signed_in(add_session(db))
+
+    def served(**row):
+        db.command.update({"kind": "stop", "status": "sent", "sent_at": AT, "line_id": None} | row)
+        return client.get(PATH, headers=headers).json()["stop_readings"]
+
+    found = served(args=json.dumps({"relays_on": ["drip_wall"]}))
+    assert found[0] == {
+        "equipment": "drip_wall",
+        "line_id": "L01",
+        "state": "off",
+        "observed_at": "2026-11-02T18:00:01Z",
+    }
+    assert [item["line_id"] for item in found] == list(EQUIPMENT_LINE_IDS.values())
+    assert {item["state"] for item in found} == {"off"}
+    db.reported_at = AT - timedelta(hours=1)
+    assert {item["state"] for item in served(args='{"relays_on": []}')} == {"unknown"}
+    assert len(served(kind="override", args='{"kind": "clear"}')) == 3
+    assert served(kind="override", args='{"kind": "fans", "minutes": 5}') is None
+    assert served(kind="run", line_id="L01", args="{}") is None
+    assert served(status="pending", sent_at=None) is None
+    assert served(status="failed", fail_reason="too old") is None

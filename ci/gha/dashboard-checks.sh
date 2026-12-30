@@ -47,7 +47,7 @@ part="${DASHBOARD_PART:-all}"
 case "$part" in
   all|checks)
     # The unit tests take longest and use half of the job's processors.
-    check_side_by_side "pnpm lint" "pnpm typecheck" "pnpm test" "pnpm run --if-present contract:check"
+    check_side_by_side "pnpm lint" "pnpm typecheck" "pnpm test" "pnpm run --if-present contract:check" "node --test stop-proof.test.mjs"
     ;;
 esac
 case "$part" in

@@ -46,6 +46,8 @@ export const ENGINE_UNKNOWN = "Can't tell whether the controller has the irrigat
 export const FAN_CAP_TEXT = "No temperature reading: a fan run stops after 15 minutes.";
 export const RUN_STOP_UNKNOWN = "It is not known whether the run stopped. Press Stop again.";
 export const RUN_STILL_ON = "The controller still reports a run by hand. Press Stop again.";
+/** The controller's flag for each run: Stop is confirmed only when all three read off after it. */
+const RUN_FLAGS = ["fan_burst_active", "fog_burst_active", "vent_bypass_active"] as const;
 /** The law's protection limits when API-30 has not said them (`LawTiming`). */
 const HOT_LIMIT_F = 100;
 const COLD_LIMIT_F = 40;
@@ -137,7 +139,7 @@ export function RestartController() {
 
 /**
  * Stop for the runs by hand, held to what the water Stop is (`useStop`): the request has `STOP_SEND_MS`, the whole result
- * `STOP_RESULT_MS` from the press, only a read made after it proves that no run is left, and an answer that may have come
+ * `STOP_RESULT_MS` from the press, only the flags' own readings after it prove that no run is left, and an answer that may have come
  * after the Stop was stored reads "not known". It can be pressed again as soon as the request has settled.
  */
 function useStopRuns() {
@@ -162,7 +164,7 @@ function useStopRuns() {
       inFlight.current = false;
     }
     setState({ phase: "confirming", note: null, error: null });
-    const { last, confirmed } = await readAfterStop(client, commandIds, (now) => now.overrides.length === 0, due);
+    const { last, confirmed } = await readAfterStop(client, commandIds, RUN_FLAGS, (now) => now.overrides.length === 0, due);
     if (press !== generation.current) return;
     setState({ phase: "idle", note: confirmed ? null : last?.overrides.length ? RUN_STILL_ON : RUN_STOP_UNKNOWN, error: null });
   };

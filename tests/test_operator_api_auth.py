@@ -116,6 +116,9 @@ class FakeConnection:
     async def fetchval(self, sql: str, *args):
         return self.db.run(sql, args)
 
+    async def fetch(self, sql: str, *args):
+        return self.db.run(sql, args)
+
     async def fetchrow(self, sql: str, *args):
         return self.db.run(sql, args)
 

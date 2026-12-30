@@ -28,9 +28,9 @@ import { CLIMATE_REPORTING_S, HEARTBEAT_FRESH_S } from "../components/alert-row"
 import { Button } from "../components/button";
 import { useToast, type ToastOptions } from "../components/toast";
 import { formatNumber, shortTime } from "./format";
-import { lineDisplayName, nameLineCodes } from "./lines";
+import { LINES, lineDisplayName, nameLineCodes } from "./lines";
 import {
-  ApiError, SessionEnded, apiWrite, newIdempotencyKey, type Alert, type AlertPage, type BodyOf, type DesiredSetting, type Freshness,
+  ApiError, SessionEnded, apiWrite, newIdempotencyKey, type Alert, type AlertPage, type BodyOf, type Command, type DesiredSetting, type Freshness,
   apiGet, type IrrigationLine, type IrrigationStatus, type Now, type ParamsOf, type Parsed, type Problem, type ReadOperationId, type Setting,
   type WriteResult,
 } from "./operator-api";
@@ -629,7 +629,7 @@ export type StopReport = {
   readonly running: readonly string[];
   /** API-IRR-01's engine flag before the Stop: null while that read fails or has not answered. */
   readonly engine: boolean | null;
-  /** Every command has a receipt marker and a newer current controller report lists no open wet relay in scope. */
+  /** Every command has a receipt marker and `confirmedOff` holds for the Stop's scope, on current data. */
   readonly confirmed: boolean;
   /** For a Stop of one line: that line, and the other lines the same read lists as running. */
   readonly line?: string | null;
@@ -647,7 +647,7 @@ export const STOP_NOT_KNOWN: StopResult = { kind: "failure", message: "It is not
 export const stopRefused = (caught: unknown) => caught instanceof SessionEnded || (caught instanceof ApiError && caught.status >= 400 && caught.status < 500);
 
 /**
- * No receipt or no newer current report means not known. With proof, offer Disable for each line that was running
+ * No receipt, or a valve in scope without proof that it is off, means not known. With proof, offer Disable for each line that was running
  * (a disable applies only with the irrigation firmware, so it is offered only then).
  */
 export function stopResult({ running, engine, confirmed, line = null, others = [], freshness }: StopReport): StopResult {
@@ -692,8 +692,8 @@ export function stopToast(result: StopResult): ToastOptions {
  * Before sending it notes the wet lines running in the newest API-02 answer the page holds (`newestNow`: the shell's
  * poll, or a screen's own read) and in the shared API-IRR-01 entry, and that entry's `engine` flag (unknown while that
  * read fails or is not served). They only choose the lines to offer Disable for: what the page held is never proof. `stop`
- * resolves at the 202; then the command and API-02 are read anew every 5 s until receipt and a newer report prove no
- * open wet relay in the Stop's scope, and
+ * resolves at the 202; then the command and API-02 are read anew every 5 s until the receipt and every valve's reading
+ * prove the Stop's scope off (`confirmedOff`), and
  * one result toast stays until dismissed (`stopResult`), at most `STOP_RESULT_MS` after the press. Each read is a
  * request of its own, since the shared entry's poll may have left before the Stop. A request with no answer within
  * `STOP_SEND_MS`, or one that failed in a way that may have come after the Stop was stored, reads "not known" at once, and
@@ -728,7 +728,7 @@ export function useStop() {
       inFlight.current = false;
     }
     setPhase("confirming");
-    void readAfterStop(client, accepted.replayed ? [] : [accepted.data.command_id], (now) => runningLines(now, lineId).length === 0, due).then(({ first, last, confirmed }) => {
+    void readAfterStop(client, accepted.replayed ? [] : [accepted.data.command_id], stopEquipment(lineId), (now) => runningLines(now, lineId).length === 0, due).then(({ first, last, confirmed }) => {
       if (generation.current !== run) return;
       setPhase("idle");
       toast.show(stopToast(stopResult({
@@ -743,25 +743,42 @@ export function useStop() {
 }
 
 export type AfterStop = { readonly first: Now | null; readonly last: Now | null; readonly confirmed: boolean };
+/** The valves a water Stop has to prove off: one line's, or all eleven, fog included. */
+export const stopEquipment = (lineId: string | null): string[] => LINES.filter((line) => lineId === null || line.id === lineId).map((line) => line.equipment);
 /**
- * Read each command and API-02 anew after Stop. Every command needs a receipt marker, and the controller report must
- * be newer than every marker and current, with no open relay in scope. `sent` is recorded before the device call and
- * is not proof of receipt. An empty command list (including a replay, which does not send a new Stop), an older API,
- * or missing evidence is not known. Each new API-02 answer also goes to the page.
+ * True when API-IRR-15 reads every one of `equipment` as off after this Stop (`stop_readings`: the server says `off` only
+ * with proof newer than the Stop, or read live as it was sent). One that is on, unknown or missing is not off, an empty
+ * scope proves nothing, and an older API serves no readings at all.
  */
-export async function readAfterStop(client: QueryClient, commandIds: readonly string[], clear: (now: Now) => boolean, due: number): Promise<AfterStop> {
+export function confirmedOff(command: Pick<Command, "stop_readings">, equipment: readonly string[]): boolean {
+  const readings = command.stop_readings ?? [];
+  return equipment.length > 0 && readings.every((reading) => reading.state === "off")
+    && equipment.every((name) => readings.some((reading) => reading.equipment === name));
+}
+/** When the controller received this command, or null without a valid receipt. `sent` is recorded before the device call. */
+function receivedAt(command: Command, commandId: string): number | null {
+  if (command.command_id !== commandId || command.status !== "sent" || typeof command.delivered_at !== "string") return null;
+  const at = Date.parse(command.delivered_at);
+  return Number.isFinite(at) ? at : null;
+}
+/**
+ * Read each command and API-02 anew after Stop. Every command needs a receipt marker and every one of `equipment` read
+ * off (`confirmedOff`), and API-02 must be current and list nothing running in scope. The proof is each relay's own
+ * reading, stored within seconds, and never a new climate row: those come every 60 s, longer than the whole wait. An
+ * empty command list (including a replay, which does not send a new Stop), an older API, or missing evidence is not
+ * known. Each new API-02 answer also goes to the page.
+ */
+export async function readAfterStop(client: QueryClient, commandIds: readonly string[], equipment: readonly string[], clear: (now: Now) => boolean, due: number): Promise<AfterStop> {
   let first: Now | null = null;
   let last: Now | null = null;
   if (!commandIds.length) return { first, last, confirmed: false };
   const ids = [...new Set(commandIds)];
   for (let left = due - Date.now(); left > STOP_LAST_READ_MS; left = due - Date.now()) {
     await sleep(Math.min(READBACK_POLL_MS, left - STOP_LAST_READ_MS));
-    let deliveredAfter = Infinity;
+    let provenAt = Infinity;
     try {
       const commands = await Promise.all(ids.map((command_id) => apiGet("API-IRR-15", { command_id }, { signal: AbortSignal.timeout(Math.min(POLL_TIMEOUT_MS, Math.max(due - Date.now(), 1))) })));
-      if (commands.every((command, index) => command.command_id === ids[index] && command.status === "sent" && typeof command.delivered_at === "string" && Number.isFinite(Date.parse(command.delivered_at)))) {
-        deliveredAfter = Math.max(...commands.map((command) => Date.parse(command.delivered_at!)));
-      }
+      if (commands.every((command) => confirmedOff(command, equipment))) provenAt = Math.max(...commands.map((command, index) => receivedAt(command, ids[index]) ?? Infinity));
     } catch {
       // An old API, failed read or malformed answer cannot prove this Stop arrived.
     }
@@ -777,7 +794,7 @@ export async function readAfterStop(client: QueryClient, commandIds: readonly st
     client.setQueryData(NOW_QUERY_KEY, last);
     const reportedAt = Date.parse(last.freshness.climate.observed_at ?? "");
     const serverAt = Date.parse(last.server_time);
-    if (Date.now() <= due && reportedAt > deliveredAfter && reportedAt <= serverAt && currentReport(last.freshness) && clear(last)) return { first, last, confirmed: true };
+    if (Date.now() <= due && provenAt <= serverAt && reportedAt <= serverAt && currentReport(last.freshness) && clear(last)) return { first, last, confirmed: true };
     if (heartbeatStale(last.freshness.ingestor) || !controllerReporting(last.freshness.climate)) break;
   }
   return { first, last, confirmed: false };
