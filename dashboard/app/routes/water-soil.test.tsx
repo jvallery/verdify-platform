@@ -8,7 +8,10 @@ import { afterEach, expect, test, vi } from "vitest";
 import { FakeResizeObserver, MockPlot } from "../charts/fixtures/uplot-mock";
 import { AppShell } from "../components/app-shell";
 import { text } from "../components/test-render";
-import { advance, startFixtureApi, stopFixtureApi, writes, type FixtureOptions } from "../lib/test-fixture-api";
+import { fixture } from "../../e2e/fixtures/index.mjs";
+import { SoilTargetForm } from "../components/water/soil-targets";
+import type { SoilTargets } from "../lib/operator-api";
+import { NOW, advance, renderWithApi, startFixtureApi, stopFixtureApi, writes, type FixtureOptions } from "../lib/test-fixture-api";
 import Water from "./water";
 import WaterBoard from "./water-board";
 import WaterHistory from "./water-history";
@@ -99,6 +102,20 @@ test("Soil: an operator edits a zone's range in place and sends only what change
   await load();
   expect(screen.queryByRole("button", { name: /moisture range/ })).toBeNull();
   expect(document.querySelectorAll("[data-write-control]")).toHaveLength(0);
+});
+
+test("Soil: the range form leaves alone what somebody else changed while it was open", async () => {
+  const api = startFixtureApi({ fixture: "in-band" });
+  const west = (fixture("in-band", { now: NOW })["API-SOIL-01"] as SoilTargets).targets.find((target) => target.zone === "west")!;
+  const done = vi.fn();
+  const { rerender } = renderWithApi(<SoilTargetForm target={west} onDone={done} />);
+  // The page has read the zone again behind the open form, with the other person's values.
+  rerender(<SoilTargetForm target={{ ...west, wilt_pct: west.wilt_pct + 1, notes: "Repotted" }} onDone={done} />);
+  fireEvent.change(screen.getByLabelText("Low end of the range"), { target: { value: "38" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await advance(0);
+  expect(writes(api).map((row) => [row.operationId, row.body])).toEqual([["API-SOIL-02", { min_pct: 38 }]]);
+  expect(done).toHaveBeenCalledTimes(1);
 });
 
 test("Soil: when the soil target rows fail the page says so with Retry, and Stop all water stays", async () => {

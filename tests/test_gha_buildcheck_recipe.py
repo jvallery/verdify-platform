@@ -97,7 +97,6 @@ def test_a_change_of_the_recipe_builds_the_image(repo):
         # The build checks the checksum of the key.
         "ci-validate": ["ci/validate.Dockerfile.dockerignore", "db/qualification/pgdg-ACCC4CF8.asc"],
         "dashboard-web": [
-            "dashboard/.npmrc",
             "dashboard/package.json",
             "dashboard/pnpm-lock.yaml",
             "dashboard/vite.config.ts",

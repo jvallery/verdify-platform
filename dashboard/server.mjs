@@ -41,8 +41,8 @@ const loadBuild = () => import("./build/server/index.js");
 
 /**
  * The load context of one page request (#1124), set under the key the server build exports from entry.server.tsx
- * (`pageContext`), which the root loader reads: the build revision for the footer, the request id, and a sign-in
- * refusal that #1141's /auth handlers leave in `res.locals.authError` ({reason, requestId}). The root renders that
+ * (`pageContext`), which the root loader reads: the build revision for the footer, the request id, and a refusal
+ * that #1141's /auth handlers or the page gate leave in `res.locals.authError` ({reason, requestId}). The root renders that
  * refusal as SCR-09's card at the same URL, with its status.
  * @param {{ entry: { module: { pageContext?: unknown } } }} build
  * @param {{ locals: Record<string, unknown> }} res

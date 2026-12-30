@@ -482,6 +482,16 @@ test.each([
   expect(requests).toEqual([]);
 });
 
+test("a page whose session could not be checked says why, polls nothing, and Try again loads the same page", async () => {
+  serve("in-band");
+  mount("/?panel=alerts", { authError: { reason: "api_unavailable", requestId: null } }); await advance(0);
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("The dashboard can't reach its data");
+  expect(screen.getByText(/^The controller keeps running the greenhouse on its own.*Try again in a minute\./)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Try again" }).getAttribute("href")).toBe("/?panel=alerts");
+  expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+  expect(requests).toEqual([]);
+});
+
 test("a refusal card's lockup is a full page load: a client navigation would keep the refusal and draw it at /", async () => {
   serve("in-band");
   const authError: AuthError = { reason: "failed", requestId: null };

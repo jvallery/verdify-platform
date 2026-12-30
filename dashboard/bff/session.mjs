@@ -111,6 +111,22 @@ export function presentsMonitorToken(req, token) {
 }
 
 /**
+ * The operator API could not confirm the session: a page request goes on to React Router, which renders SCR-09's
+ * api_unavailable card at the same URL with status 503 (app/lib/page-context.ts), as it does for a refused sign-in. A
+ * single-fetch data request keeps its plain 503, which the page's error boundary handles. Neither says what failed.
+ * @param {import("express").Request} req
+ * @param {import("express").Response} res
+ * @param {import("express").NextFunction} next
+ */
+function operatorUnavailable(req, res, next) {
+  // The visitor left during the lookup: rendering would strand a render slot.
+  if (res.destroyed) return;
+  if (req.path.endsWith(".data")) return void res.sendStatus(503);
+  res.locals.authError = { reason: "api_unavailable", requestId: res.locals.requestId };
+  next();
+}
+
+/**
  * Pages need a session confirmed by the operator API; /healthz, /readyz, /auth/* and /api/* are routed before this. A GET or
  * HEAD without one answers 302 to sign-in, so anonymous GET / goes to /auth/login?returnTo=%2F. React Router's
  * single-fetch data request (*.data) gets the same redirect in its own form (204 with X-Remix-Redirect and
@@ -118,7 +134,7 @@ export function presentsMonitorToken(req, token) {
  * cross-origin. Hashed assets, fonts and the lazy route manifest skip the check: the manifest carries only route ids
  * and module paths, which the public assets already hold. So does a sign-in that /auth/* refused (it carries
  * res.locals.authError): React Router renders its SCR-09 card at the same URL (#1124), where a redirect to sign-in
- * would loop. The synthetic-monitoring bearer (#1924; SYNTHETIC_MONITOR_TOKEN, absent by default) passes for a GET or
+ * would loop. With the operator API away the page explains it (operatorUnavailable). The synthetic-monitoring bearer (#1924; SYNTHETIC_MONITOR_TOKEN, absent by default) passes for a GET or
  * HEAD of MONITOR_PAGE only: it is no session, so every other page still redirects it to sign-in and every /api call
  * (routed before this gate) still answers 401 to it.
  * @param {{ operator: ReturnType<typeof import("./proxy.mjs").createOperatorClient>, monitorToken?: string | null }} options
@@ -139,7 +155,10 @@ export function pageGate({ operator, monitorToken = null }) {
     }
     const session = sessionToken(req);
     if (session) {
-      if (checking >= 8) return void res.set("Retry-After", "5").sendStatus(503);
+      if (checking >= 8) {
+        res.set("Retry-After", "5");
+        return operatorUnavailable(req, res, next);
+      }
       checking += 1;
       let status;
       try {
@@ -150,14 +169,14 @@ export function pageGate({ operator, monitorToken = null }) {
         response.resume();
         status = response.statusCode;
       } catch {
-        return void res.sendStatus(503);
+        return operatorUnavailable(req, res, next);
       } finally {
         checking -= 1;
       }
       // A close during the lookup would otherwise strand a render slot.
       if (res.destroyed) return;
       if (status === 200) return next();
-      if (status !== 401) return void res.sendStatus(503);
+      if (status !== 401) return operatorUnavailable(req, res, next);
     }
     if (req.path.endsWith(".data")) {
       const mark = req.originalUrl.indexOf("?");

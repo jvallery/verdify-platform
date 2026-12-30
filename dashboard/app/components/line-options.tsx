@@ -19,6 +19,8 @@ const unitsOf = (): FieldUnits => ({ unit: MINUTES.unit });
 function OptionsForm({ line, onClose }: { line: IrrigationLine; onClose: () => void }) {
   const toast = useToast();
   const mister = line.kind === "mister";
+  // The line refreshes behind the drawer, perhaps with somebody else's change, so Save compares with this one.
+  const [opened] = useState(line);
   const [cap, setCap] = useState(String(line.daily_cap_min));
   const [reserve, setReserve] = useState(String(line.vpd_reserve_min ?? 0));
   const manual = MANUAL_DEFAULT;
@@ -32,14 +34,18 @@ function OptionsForm({ line, onClose }: { line: IrrigationLine; onClose: () => v
     const reserveError = !mister ? null : reserveValue === null ? WHOLE_MINUTES : outOfRange(reserveValue, MINUTES);
     setTyped({ cap: capError, reserve: reserveError });
     if (capError || reserveError || capValue === null) return;
+    const newCap = capValue !== opened.daily_cap_min;
+    const newReserve = mister && reserveValue !== null && reserveValue !== (opened.vpd_reserve_min ?? 0);
+    if (!newCap && !newReserve) { onClose(); return; }
     const outcome = await write.send({ line_id: line.line_id }, {
-      daily_cap_min: capValue,
-      ...(mister && reserveValue !== null ? { vpd_reserve_min: reserveValue } : {}),
+      ...(newCap ? { daily_cap_min: capValue } : {}),
+      ...(newReserve ? { vpd_reserve_min: reserveValue } : {}),
       manual,
       ...(reason.trim() ? { reason: reason.trim() } : {}),
     });
     if (!outcome.ok) return;
-    toast.show({ message: `Requested: ${lineDisplayName(line)} daily cap ${capValue > 0 ? `${capValue} min` : "none"}${mister ? `, ${reserveValue} min kept for VPD` : ""}` });
+    const asked = [newCap ? `daily cap ${capValue > 0 ? `${capValue} min` : "none"}` : null, newReserve ? `${reserveValue} min kept for VPD` : null];
+    toast.show({ message: `Requested: ${lineDisplayName(line)} ${asked.filter(Boolean).join(", ")}` });
     onClose();
   };
   const aboveCap = capValue !== null && reserveValue !== null && reserveValue > capValue;
@@ -63,7 +69,7 @@ export function OptionsButton({ line }: { line: Pick<IrrigationLine, "line_id"> 
 /**
  * Line options (`?options=<line_id>`, the one edit drawer): the daily cap 0–480 with today's minutes and headroom beside
  * it; the VPD reserve on L04, L07 and L09, whose hint flags one above the cap, which the API refuses; and Reason. Save
- * sends `{daily_cap_min, manual: true, reason}` and the reserve on those three; a 422 shows beside its field.
+ * sends the cap, the reserve or both, only what the person changed, with `manual: true` and the reason; a 422 shows beside its field.
  * The site caps are not here: Site today's Change links to their Settings drawer. A viewer gets no drawer.
  */
 export function LineOptions({ lines }: { lines: readonly IrrigationLine[] }) {

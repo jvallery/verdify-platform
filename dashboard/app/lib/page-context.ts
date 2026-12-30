@@ -2,9 +2,10 @@
 import { createContext } from "react-router";
 
 /**
- * SCR-09's sign-in refusals: the reason #1141's `/auth/*` handlers give, the status the page answers with and its one
- * card. `failed` covers a state mismatch, an expired login cookie or an Authentik error; `unavailable`, Authentik out
- * of reach; `no_access`, an account in neither dashboard group.
+ * SCR-09's refusals: the reason the BFF gives, the status the page answers with and its one card. Three come from
+ * #1141's `/auth/*` handlers: `failed` covers a state mismatch, an expired login cookie or an Authentik error;
+ * `unavailable`, Authentik out of reach; `no_access`, an account in neither dashboard group. `api_unavailable` comes
+ * from the page gate (bff/session.mjs), on any page: the operator API cannot confirm the session.
  */
 export const SIGN_IN_REFUSALS = {
   failed: { status: 400, title: "Sign-in didn't complete", text: "Try again.", action: "sign_in" },
@@ -12,6 +13,12 @@ export const SIGN_IN_REFUSALS = {
   no_access: {
     status: 403, title: "No dashboard access", text: "Your account doesn't have dashboard access. Ask Jason to add you to a dashboard group.",
     action: "sign_out",
+  },
+  api_unavailable: {
+    status: 503, title: "The dashboard can't reach its data",
+    text: "The controller keeps running the greenhouse on its own, but nothing can be read or changed here, and water can't be stopped from here. "
+      + "Try again in a minute. If this page stays, tell the person who looks after the dashboard.",
+    action: "retry",
   },
 } as const;
 export type SignInRefusalReason = keyof typeof SIGN_IN_REFUSALS;

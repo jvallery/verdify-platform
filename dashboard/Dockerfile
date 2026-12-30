@@ -14,7 +14,7 @@
 FROM docker.io/library/node:24.24.0-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS build
 RUN npm install --global pnpm@12.15.0
 WORKDIR /app
-COPY dashboard/package.json dashboard/pnpm-lock.yaml dashboard/.npmrc ./
+COPY dashboard/package.json dashboard/pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile --ignore-scripts
 COPY dashboard/ ./
 RUN pnpm build && pnpm prune --prod --ignore-scripts

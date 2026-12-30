@@ -291,14 +291,14 @@ test("with changes switched off every line control is disabled beside the banner
   for (const stop of stops) expect(stop.disabled).toBe(false);
 });
 
-test("L04 options with cap 130 and reserve 60 send {daily_cap_min: 130, vpd_reserve_min: 60, manual: true}; before the engine the change reads REQUESTED with its words and never NOT CONFIRMED", async () => {
+test("L04 options with cap 130 and the reserve left at 60 send {daily_cap_min: 130, manual: true}; before the engine the change reads REQUESTED with its words and never NOT CONFIRMED", async () => {
   const api = open("/water", { fixture: "before-engine" });
   await load();
   await press(within(card("L04")).getByRole("button", { name: "Options… of Center mister" }));
   fireEvent.change(dialog().getByLabelText("Daily cap"), { target: { value: "130" } });
   fireEvent.change(dialog().getByLabelText("VPD reserve"), { target: { value: "60" } });
   await press(dialog().getByRole("button", { name: "Save" }));
-  expect(writes(api).map((row) => [row.path, row.body])).toEqual([["/api/v1/irrigation/lines/L04", { daily_cap_min: 130, vpd_reserve_min: 60, manual: true }]]);
+  expect(writes(api).map((row) => [row.path, row.body])).toEqual([["/api/v1/irrigation/lines/L04", { daily_cap_min: 130, manual: true }]]);
   // With no engine reported the status line says so once, and the zone's cap follows.
   expect(text(document.querySelector("[data-program]"))).toBe("The controller reports no irrigation engine: relay states only, and no line runs from here until it does");
   expect(text(document.querySelector('[data-limit="L04"]'))).toMatch(/^14 \/ 130 min/);
@@ -313,7 +313,7 @@ test("with the engine, the same options read REQUESTED, then CONFIRMED by the ha
   await load();
   fireEvent.change(dialog().getByLabelText("Daily cap"), { target: { value: "130" } });
   await press(dialog().getByRole("button", { name: "Save" }));
-  expect(lastWrite(api)?.body).toEqual({ daily_cap_min: 130, vpd_reserve_min: 60, manual: true });
+  expect(lastWrite(api)?.body).toEqual({ daily_cap_min: 130, manual: true });
   expect(sync("L04")).toBe("Requested · rev 43 sending");
   await settle();
   expect(sync("L04")).toBe("Confirmed");

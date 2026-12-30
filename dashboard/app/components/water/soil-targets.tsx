@@ -49,11 +49,13 @@ export function SoilRange({ target }: { target: SoilTarget }) {
 }
 
 /**
- * One zone's thresholds and note (API-SOIL-02), sending only what changed, with the reason; the server keeps 0 ≤ wilt <
+ * One zone's thresholds and note (API-SOIL-02), sending only what the person changed, with the reason: compared with the row as
+ * the form opened, because the zone's read refreshes behind it and may bring somebody else's change. The server keeps 0 ≤ wilt <
  * low < high < saturation ≤ 100 and names the field it refuses. The zone's read shows the saved values once it refreshes.
  */
 export function SoilTargetForm({ target, onDone }: { target: SoilTarget; onDone: () => void }) {
-  const [draft, setDraft] = useState<Draft>(() => draftOf(target));
+  const [opened] = useState(target);
+  const [draft, setDraft] = useState<Draft>(() => draftOf(opened));
   const write = useSoilTargetWrite();
   const [invalid, setInvalid] = useState<SoilKey[]>([]);
   const fields = [...SOIL_FIELDS.map((field) => field.key), "notes", "reason"];
@@ -65,9 +67,9 @@ export function SoilTargetForm({ target, onDone }: { target: SoilTarget; onDone:
     const body: Record<string, number | string> = {};
     for (const field of SOIL_FIELDS) {
       const value = parseDecimal(draft[field.key]);
-      if (value !== null && value !== target[field.key]) body[field.key] = value;
+      if (value !== null && value !== opened[field.key]) body[field.key] = value;
     }
-    if (draft.notes !== (target.notes ?? "")) body.notes = draft.notes;
+    if (draft.notes !== (opened.notes ?? "")) body.notes = draft.notes;
     if (!Object.keys(body).length) { onDone(); return; }
     if (draft.reason.trim()) body.reason = draft.reason.trim();
     const outcome = await write.send(target.zone, body);

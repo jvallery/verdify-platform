@@ -366,11 +366,13 @@ function RemoveForm({ planting, onClose, onDone }: FormProps) {
   </EditDrawer>;
 }
 
-/** Edit… (API-CROP-11): variety, plants (blank leaves the count unrecorded), stage and notes; only what changed is sent. */
+/** Edit… (API-CROP-11): variety, plants (blank leaves the count unrecorded), stage and notes; only what the person changed since the form opened is sent. */
 function EditForm({ planting, onClose, onDone }: FormProps) {
   const toast = useToast();
   const write = useCropWrite("API-CROP-11");
   const stages: readonly string[] = STAGES;
+  // The planting refreshes behind the form, perhaps with somebody else's change, so Save compares with this one.
+  const [opened] = useState(planting);
   const [variety, setVariety] = useState(planting.variety ?? "");
   const [count, setCount] = useState(planting.count === null || planting.count === undefined ? "" : String(planting.count));
   const [stage, setStage] = useState(planting.stage && stages.includes(planting.stage) ? stages.indexOf(planting.stage) : -1);
@@ -383,10 +385,10 @@ function EditForm({ planting, onClose, onDone }: FormProps) {
     if (plants !== null && Number.isNaN(plants)) return;
     const body: Record<string, unknown> = {};
     if (harvest) body.expected_harvest = harvest;
-    if (variety.trim() !== (planting.variety ?? "")) body.variety = variety.trim() || null;
-    if (plants !== (planting.count ?? null)) body.count = plants;
-    if (stage >= 0 && stages[stage] !== planting.stage) body.stage = stages[stage];
-    if (notes.trim() !== (planting.notes ?? "")) body.notes = notes.trim() || null;
+    if (variety.trim() !== (opened.variety ?? "")) body.variety = variety.trim() || null;
+    if (plants !== (opened.count ?? null)) body.count = plants;
+    if (stage >= 0 && stages[stage] !== opened.stage) body.stage = stages[stage];
+    if (notes.trim() !== (opened.notes ?? "")) body.notes = notes.trim() || null;
     if (!Object.keys(body).length) { onDone(); return; }
     const outcome = await write.send({ planting_id: planting.id }, body);
     if (!outcome.ok) return;
