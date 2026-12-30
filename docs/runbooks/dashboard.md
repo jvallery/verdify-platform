@@ -240,8 +240,9 @@ new API, then the API; roll back in the reverse order, API before web.
 
 The web goes live when its pin pull request (`estate-ci/pin-dashboard-web`) merges. Before that merge:
 
-1. List what the new image brings: the commits on `main` that change `dashboard/`, after the `source_revision` that
-   `/readyz` reports now and up to the build commit in the pin pull request. Each names its pull request in its subject.
+1. List what the new image brings: every commit on `main` after the `source_revision` that `/readyz` reports now, up to
+   the build commit in the pin pull request (`git log --oneline <source_revision>..<build commit>`). Commits that change
+   nothing in `dashboard/` count too, because an undo looks at all of them. Each names its pull request in its subject.
 2. On the maintainer's own task for the change, write one comment that names each of these source pull requests and the
    pin itself, each on a line of its own:
 
