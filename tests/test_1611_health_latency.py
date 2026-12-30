@@ -24,6 +24,7 @@ _SPEC.loader.exec_module(main)
 @pytest.fixture(autouse=True)
 def cold_cache(monkeypatch):
     monkeypatch.setattr(main, "_health_cache", None)
+    monkeypatch.setattr(main, "_health_lock", asyncio.Lock())  # a lock keeps the event loop that first waited on it
 
 
 class _Conn:
@@ -65,7 +66,7 @@ class _Pool:
         self.log = []
         self.recent_climate_age = recent_climate_age
 
-    def acquire(self):
+    def acquire(self, **_options):
         return _Acquire(_Conn(self.log, self.recent_climate_age))
 
 
@@ -135,3 +136,41 @@ def test_old_open_alerts_still_count_but_resolved_and_suppressed_do_not(monkeypa
 
     monkeypatch.setattr(_Conn, "fetchval", with_alerts)
     assert asyncio.run(main.health())["checks"]["active_alerts_1h"] == 2
+
+
+@pytest.mark.parametrize("fault", ["no free connection", "a query without an answer"])
+def test_health_gives_up_soon_and_waiting_callers_share_the_failure(monkeypatch, fault):
+    reads = 0
+
+    class Stuck:
+        def __init__(self, **_options):
+            nonlocal reads
+            reads += 1
+
+        async def __aenter__(self):
+            if fault == "no free connection":
+                await asyncio.Event().wait()
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def fetchval(self, *_args):
+            await asyncio.Event().wait()
+
+    class Pool:
+        acquire = Stuck
+
+    monkeypatch.setattr(main, "HEALTH_TIMEOUT_S", 0.05, raising=False)
+    monkeypatch.setattr(main, "pool", Pool())
+    now = main.time.monotonic()
+
+    async def probe():
+        answers = await asyncio.wait_for(asyncio.gather(*(main.health() for _ in range(12)), return_exceptions=True), 5)
+        assert all(isinstance(answer, OSError) for answer in answers)  # the handler makes a 503 of it
+        assert reads == 1
+        main._health_cache = (now - 1, None)  # the moment is over
+        main.pool = _Pool()
+        assert (await main.health())["checks"]["climate_age_seconds"] == 4
+
+    asyncio.run(probe())

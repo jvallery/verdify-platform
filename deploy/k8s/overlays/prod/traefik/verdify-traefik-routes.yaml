@@ -78,6 +78,8 @@ metadata:
   namespace: verdify-prod
   labels: {app.kubernetes.io/part-of: verdify, traefik-tier: verdify}
 spec:
+  # No sourceCriterion: Traefik then counts per host, so this is the origin's
+  # total. The tunnel routes put the per-visitor limit in front of it.
   inFlightReq:
     amount: 12
 ---
@@ -93,7 +95,8 @@ spec:
     burst: 6
     sourceCriterion: {ipStrategy: {depth: 0}}
 ---
-# api.
+# api. No chart pictures here: they leave only through the shared cache, on
+# graphs.verdify.ai; see tests/test_grafana_render_cache.py.
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:
@@ -118,7 +121,7 @@ spec:
         - name: verdify-api
           port: 8080
     - kind: Rule
-      match: Host(`api.verdify.ai`) && (Path(`/`) || Path(`/health`) || Path(`/api/v1/public/contact`) || PathPrefix(`/render/d-solo/`))
+      match: Host(`api.verdify.ai`) && (Path(`/`) || Path(`/health`) || Path(`/api/v1/public/contact`))
       middlewares:
         - name: verdify-strip-identity-headers
         - name: verdify-strip-client-headers
@@ -157,6 +160,19 @@ spec:
     burst: 6
     sourceCriterion: {requestHeaderName: Cf-Connecting-Ip}
 ---
+# One visitor holds at most a third of the origin's total of 12. It stands before
+# that total, so a request it refuses takes no place there.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: verdify-api-inflight-tunnel
+  namespace: verdify-prod
+  labels: {app.kubernetes.io/part-of: verdify, traefik-tier: verdify}
+spec:
+  inFlightReq:
+    amount: 4
+    sourceCriterion: {requestHeaderName: Cf-Connecting-Ip}
+---
 # network-infra#1104: api twin on the isolated tunnel listener. Same matches,
 # backends and guards as verdify-t2-api, with per-client tunnel budgets. The
 # file renderer pins this exact contract (TRUSTED_TUNNEL_SPECS).
@@ -178,15 +194,17 @@ spec:
       middlewares:
         - name: verdify-strip-identity-headers
         - name: verdify-camera-rate-limit-tunnel
+        - name: verdify-api-inflight-tunnel
         - name: verdify-api-inflight
       services:
         - name: verdify-api
           port: 8080
     - kind: Rule
-      match: Host(`api.verdify.ai`) && (Path(`/`) || Path(`/health`) || Path(`/api/v1/public/contact`) || PathPrefix(`/render/d-solo/`))
+      match: Host(`api.verdify.ai`) && (Path(`/`) || Path(`/health`) || Path(`/api/v1/public/contact`))
       middlewares:
         - name: verdify-strip-identity-headers
         - name: verdify-api-rate-limit-tunnel
+        - name: verdify-api-inflight-tunnel
         - name: verdify-api-inflight
       services:
         - name: verdify-api

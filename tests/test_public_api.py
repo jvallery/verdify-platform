@@ -48,7 +48,7 @@ class Pool:
     def __init__(self, away=None):
         self.away = away
 
-    def acquire(self):
+    def acquire(self, **_options):
         return self
 
     async def __aenter__(self):

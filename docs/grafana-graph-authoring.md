@@ -33,14 +33,16 @@ every 5 minutes, and a file needs about a minute to reach it. No restart is need
 Every chart on the public list has a picture, without a browser or a login:
 
 ```bash
-curl -s -o chart.png "https://api.verdify.ai/render/d-solo/<uid>/<uid>?orgId=1&panelId=<n>&theme=light&from=now-24h&to=now&width=1000&height=420"
+curl -s -o chart.png "https://graphs.verdify.ai/render/d-solo/<uid>/<uid>?panelId=<n>&theme=light&from=now-24h&to=now&width=1000&height=400"
 ```
 
-- `from` and `to` are `now-7d`, `now%2B24h` (the plus sign must be written as `%2B`) or milliseconds since 1970.
-- The width is 320 to 1600, the height 80 to 1600, the theme `light` or `dark`.
+- `from` is `now-6h`, `now-24h`, `now-72h`, `now-7d` or `now-30d`, and `to` is `now`. The theme is `light` or `dark`.
+- The size is one of those in `deploy/k8s/components/grafana/nginx-render-cache.conf`, for example 1000 by 400. A page
+  that shows a chart with another range or height needs it in that list, and a test says so.
 - A picture takes 10 to 35 seconds, and the renderer stops after 45. Ask for one at a time: 429 means that it is
-  busy, 422 that the chart is not on the list or a value is not allowed.
-- The same path on graphs.verdify.ai keeps a picture for 5 minutes, so it can show the chart before your change.
+  busy or that you asked for too many new pictures, 422 that the chart is not on the list or a value is not allowed.
+- A picture is kept for 5 minutes, so it can show the chart before your change.
+- api.verdify.ai has no chart pictures: every picture comes through the shared cache.
 
 Look at the range that the page uses and at a short one. A machine that ran for a minute shows only in a short range.
 

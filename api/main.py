@@ -33,7 +33,7 @@ import asyncpg
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse, Response
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, field_validator
 
 log = logging.getLogger(__name__)
 
@@ -182,7 +182,11 @@ CONTACT_NOTIFY_SUBJECT_PREFIX = "Verdify contact"
 CONTACT_RETRY_INTERVAL_S = 600.0
 CONTACT_MAX_PER_IP_HOUR = 5
 CONTACT_MAX_PER_EMAIL_DAY = 4
-CONTACT_MAX_BODY_BYTES = 10 * 1024
+# Room for what the page allows: percent-encoding makes 9 bytes of one letter, so 4000 letters with the other fields
+# come to about 43 KB.
+CONTACT_MAX_BODY_BYTES = 48 * 1024
+HEALTH_TIMEOUT_S = 4.0
+HEALTH_FAILURE_KEEP_S = 5.0
 PUBLIC_CAMERA_IDS = {"greenhouse_1", "greenhouse_2"}
 FRIGATE_BASE_URL_ENV = "VERDIFY_FRIGATE_PUBLIC_BASE_URL"
 CAMERA_MAX_JPEG_BYTES = 8 * 1024 * 1024
@@ -678,6 +682,12 @@ class PublicContactSubmission(BaseModel):
     website: str | None = Field(default=None, max_length=200)
     turnstile_token: str | None = Field(default=None, max_length=2048)
 
+    @field_validator("message", mode="before")
+    @classmethod
+    def _count_a_line_break_once(cls, value: Any) -> Any:
+        """A form sends a line break as two characters, and the page's own limit counts it as one."""
+        return value.replace("\r\n", "\n") if isinstance(value, str) else value
+
 
 async def _parse_contact_submission(request: Request) -> tuple[PublicContactSubmission, bool]:
     content_type = (request.headers.get("Content-Type") or "").lower()
@@ -696,7 +706,8 @@ async def _parse_contact_submission(request: Request) -> tuple[PublicContactSubm
             for key, values in urllib.parse.parse_qs(body.decode("utf-8"), keep_blank_values=True).items()
         }
         return PublicContactSubmission.model_validate(form_data), True
-    except (json.JSONDecodeError, UnicodeDecodeError, ValidationError) as exc:
+    except (ValueError, RecursionError) as exc:
+        # ValueError covers broken JSON and UTF-8, a failed model and a number too long to read; RecursionError deep nesting.
         raise HTTPException(status_code=422, detail="Invalid contact submission") from exc
 
 
@@ -714,7 +725,7 @@ async def root():
 
 
 _health_lock = asyncio.Lock()
-_health_cache: tuple[float, dict] | None = None
+_health_cache: tuple[float, dict | None] | None = None  # None in place of the answer: the last read failed
 
 
 @app.get("/health", response_model=Health)
@@ -724,8 +735,16 @@ async def health():
     # Recheck after acquiring the lock so simultaneous probes share one refresh per worker.
     async with _health_lock:
         if _health_cache is not None and time.monotonic() < _health_cache[0]:
+            if _health_cache[1] is None:
+                raise ConnectionError("the last health read failed a moment ago")
             return _health_cache[1]
-        result = await _read_health()
+        try:
+            async with asyncio.timeout(HEALTH_TIMEOUT_S):
+                result = await _read_health()
+        except Exception:
+            # Callers that queued behind this read get its failure at once, not a wait of their own.
+            _health_cache = (time.monotonic() + HEALTH_FAILURE_KEEP_S, None)
+            raise
         _health_cache = (time.monotonic() + 10, result)
         return result
 
@@ -734,7 +753,8 @@ async def _read_health():
     checks = {}
     overall = "ok"
 
-    async with pool.acquire() as conn:
+    # The timeout also bounds the release, which waits for the database to confirm a cancelled query.
+    async with pool.acquire(timeout=HEALTH_TIMEOUT_S) as conn:
         # Climate data freshness
         age = await conn.fetchval(CLIMATE_AGE_RECENT_SQL)
         if age is None:
