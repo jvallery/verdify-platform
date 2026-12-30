@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Does the Stop's own test (dashboard/stop-proof.test.mjs) fail on the version before a pull request that changes it, and
 # pass on the pull request? estate-ci's repair-proof.py runs it on both, twice each; the log keeps the answer. "Not proven"
-# is a warning only: a new case for behaviour that is already right has nothing to prove. ci/gha/dashboard-checks.sh calls this in the job image,
-# which has node; ci/gha/dashboard.sh puts repair-proof.py where the image can read it.
+# is a warning only: a new case for behaviour that is already right has nothing to prove. ci/gha/dashboard.sh calls this
+# in the job image, which has node, and puts repair-proof.py where the image can read it.
 . "$(dirname "$0")/lib.sh"
 proof=dashboard/stop-proof.test.mjs
 for program in git node python3; do
