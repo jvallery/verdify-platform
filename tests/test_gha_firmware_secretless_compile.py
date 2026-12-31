@@ -88,6 +88,10 @@ class FirmwareProfileTest(unittest.TestCase):
         self.ram_used = 113000
         self.partition_table = partition_table(ROWS)
         self.sdkconfig = SDKCONFIG
+        self.main_cpp = (
+            'ap.set_ssid(ESPHOME_F("{WIFI_SSID}"));\nap.set_password(ESPHOME_F("{WIFI_PASSWORD}"));\n'
+            'ota->set_auth_password("{OTA_PASSWORD}");\n'
+        ).format(**MODULE.DUMMY_CREDENTIALS)
 
     def tearDown(self):
         os.chdir(self.old)
@@ -125,8 +129,10 @@ class FirmwareProfileTest(unittest.TestCase):
             out = config.parent / ".esphome/build/greenhouse"
             (out / "build/partition_table").mkdir(parents=True, exist_ok=True)
             (out / "src").mkdir(exist_ok=True)
-            (out / "build/firmware.ota.bin").write_bytes(b"NONDEPLOYABLE fixture binary")
-            (out / "src/main.cpp").write_text("fixture generated C++")
+            (out / "build/firmware.ota.bin").write_bytes(
+                b"NONDEPLOYABLE\0" + b"\0".join(v.encode() for v in MODULE.DUMMY_CREDENTIALS.values()) + b"\0"
+            )
+            (out / "src/main.cpp").write_text(self.main_cpp)
             (out / "build/partition_table/partition-table.bin").write_bytes(self.partition_table)
             (out / "sdkconfig.greenhouse").write_text(self.sdkconfig)
             storage = config.parent / ".esphome/storage/greenhouse.yaml.json"
@@ -229,6 +235,14 @@ class FirmwareProfileTest(unittest.TestCase):
         self.commit()
         self.source = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
         with self.assertRaisesRegex(subprocess.CalledProcessError, "api_batch_patch/patch.py"):
+            self.invoke()
+
+    def test_a_build_whose_credentials_the_release_builder_would_not_find_is_refused(self):
+        # 2026.12 wrapped the Wi-Fi literals: only the release builder noticed, after the image had moved.
+        self.invoke()
+        self.assertIn("FIRMWARE_CREDENTIAL_CHECK target=greenhouse PASS", self.printed)
+        self.main_cpp = self.main_cpp.replace("ESPHOME_F(", "ANOTHER_FORM(")
+        with self.assertRaisesRegex(ValueError, "compile-time credential check failed"):
             self.invoke()
 
     def test_dummy_api_key_is_a_labelled_32_byte_non_zero_key(self):

@@ -668,7 +668,8 @@ CREDENTIALS = {
 }
 
 
-def generated_main(credentials=CREDENTIALS, **literals) -> bytes:
+def generated_main(credentials=CREDENTIALS, wrapped=False, **literals) -> bytes:
+    """What ESPHome generates; since 2026.12 the Wi-Fi literals are wrapped in ESPHOME_F()."""
     lines = [b"#include <esphome.h>"]
     for accessor, setter, name in (
         (b".", "set_ssid", "WIFI_SSID"),
@@ -676,7 +677,10 @@ def generated_main(credentials=CREDENTIALS, **literals) -> bytes:
         (b"->", "set_auth_password", "OTA_PASSWORD"),
     ):
         for value in literals.get(setter, [credentials[name].encode()]):
-            lines.append(b"  id" + accessor + setter.encode() + b"(" + cpp_string(value) + b");")
+            text = cpp_string(value)
+            if wrapped and name.startswith("WIFI_"):
+                text = b"ESPHOME_F(" + text + b")"
+            lines.append(b"  id" + accessor + setter.encode() + b"(" + text + b");")
     return b"\n".join(lines) + b"\n"
 
 
@@ -737,9 +741,10 @@ def test_c_string_bytes_reads_what_esphome_and_a_compiler_would():
         release.c_string_bytes(rb'"\q"')
 
 
-def test_check_credentials_passes_a_faithful_build_and_reports_no_value(tmp_path):
+@pytest.mark.parametrize("wrapped", [False, True], ids=["plain", "ESPHOME_F"])
+def test_check_credentials_passes_a_faithful_build_and_reports_no_value(tmp_path, wrapped):
     encoded = [value.encode() for value in CREDENTIALS.values()]
-    main_cpp, binary = write_build(tmp_path, generated_main(), image_of(*encoded))
+    main_cpp, binary = write_build(tmp_path, generated_main(wrapped=wrapped), image_of(*encoded))
     report = release.check_credentials(main_cpp, binary, CREDENTIALS)
     assert report == {
         setter: {"literals": 1, "equals_secret": True, "in_binary": 1} for setter in release.CREDENTIAL_SETTERS
@@ -752,6 +757,10 @@ def test_check_credentials_passes_a_faithful_build_and_reports_no_value(tmp_path
     [
         # The shape YAML and substitution mangling leaves: the literal is not the Secret.
         (generated_main(set_password=[b"mangled"]), [b"mangled", b'devices."quoted" net']),
+        (generated_main(wrapped=True, set_password=[b"mangled"]), [b"mangled", b'devices."quoted" net']),
+        # Any other expression around the literal is not one this check knows.
+        (generated_main(wrapped=True).replace(b"ESPHOME_F(", b"OTHER("), None),
+        (generated_main(wrapped=True).replace(b'"));', b'");'), None),
         # A second network or an absent setter is not the one credential this device joins with.
         (generated_main(set_ssid=[b'devices."quoted" net', b"other"]), None),
         (generated_main(set_auth_password=[]), None),
