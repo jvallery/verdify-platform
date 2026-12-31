@@ -14,7 +14,7 @@ What counts as a drop:
   ``$ddl$`` blocks).
 - ``DROP SCHEMA ... CASCADE`` needs the schema listed. Without CASCADE it drops only an empty schema.
 - ``DELETE FROM`` and ``drop_chunks()`` need the table listed, because its rows are gone. A DELETE in the body of a
-  function that the file creates does not count: the migration only defines it.
+  function that the file creates counts only when the file also calls that function.
 - TRUNCATE needs each table listed, and ALTER TABLE ... DROP COLUMN needs each column listed as ``table.column``.
 - Not an object the same file created before dropping it (a scratch object).
 - Not a view, materialized view or function the same file creates again: its definition is in Git and it holds
@@ -60,13 +60,16 @@ TRUNCATE_TARGET = re.compile(rf"\s*(?:ONLY\s+)?({NAME})\s*\*?\s*(,?)", re.IGNORE
 DROP_SCHEMA = re.compile(
     r"\bDROP\s+SCHEMA\s+(?:IF\s+EXISTS\s+)?(?P<names>[^;$']*?)\s*\bCASCADE\b", re.IGNORECASE | re.DOTALL
 )
-DELETE_FROM = re.compile(rf"\bDELETE\s+FROM\s+(?:ONLY\s+)?({NAME})", re.IGNORECASE)
+# Without a plain name (built by format() or ||) it counts as <unnamed>. A dollar tag may follow the name directly.
+PLAIN = r'"?[A-Za-z_]\w*"?(?:\s*\.\s*"?[A-Za-z_]\w*"?)?'
+DELETE_FROM = re.compile(rf"\bDELETE\s+FROM\b(?:\s+(?:ONLY\s+)?({PLAIN}))?", re.IGNORECASE)
 # The table is the first argument, or the one named relation; in a string literal the quotes are doubled.
 DROP_CHUNKS = re.compile(rf"\bdrop_chunks\s*\(\s*(?:relation\s*(?:=>|:=)\s*)?(?:'+({NAME})'+)?", re.IGNORECASE)
 FUNCTION_BODY = re.compile(
-    r"\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b[^;$]*?\bAS\s+(\$(?:[A-Za-z_]\w*)?\$)(.*?)\1",
+    rf"\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\s+(?P<name>{NAME})[^;$]*?\bAS\s+(?P<tag>\$(?:[A-Za-z_]\w*)?\$).*?(?P=tag)",
     re.IGNORECASE | re.DOTALL,
 )
+CALL = re.compile(rf"\b(?:SELECT|PERFORM|CALL|FROM)\s+({NAME})\s*\(", re.IGNORECASE)
 CREATES = (
     (
         "table",
@@ -200,7 +203,11 @@ def dropped_objects(sql: str, *, include_data_loss: bool = False) -> list[tuple[
             start = target.end()
     for match in DROP_SCHEMA.finditer(text):
         dropped.extend(("schema", normalize(raw)) for raw in split_names(match.group("names")))
-    executed = FUNCTION_BODY.sub(lambda match: " " * len(match.group(0)), text)
+    outside = FUNCTION_BODY.sub(lambda match: " " * len(match.group(0)), text)
+    called = {normalize(name) for name in CALL.findall(outside)}
+    executed = FUNCTION_BODY.sub(
+        lambda match: match.group(0) if normalize(match.group("name")) in called else " " * len(match.group(0)), text
+    )
     for pattern in (DELETE_FROM, DROP_CHUNKS):
         for match in pattern.finditer(executed):
             table = normalize(match.group(1) or "<unnamed>")

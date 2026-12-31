@@ -12,7 +12,7 @@ is its number, which carry their manifest digests, and whose Objects column name
 each in backticks (`` `public.t1` ``, `` `public.fn(uuid)` ``). A view or function that the same migration creates
 again, and an object the same migration created first, is not a drop. From 341 on it asks the same for a table whose
 rows go with `DELETE FROM` or `drop_chunks()`, and from 323 on for a schema dropped with `CASCADE`. A `DELETE` in the
-body of a function that the migration only defines does not count.
+body of a function that the migration defines and does not call does not count.
 
 ## The record
 

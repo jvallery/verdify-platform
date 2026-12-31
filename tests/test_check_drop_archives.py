@@ -208,6 +208,20 @@ def test_chunks_of_a_table_that_is_not_named_count():
     ]
 
 
+def test_built_deletes_called_functions_and_dollar_quoted_statements_count():
+    def lost(sql):
+        return cda.dropped_objects(sql, include_data_loss=True)
+
+    assert lost("DO $$ BEGIN EXECUTE format('DELETE FROM %I.%I', 'public', 'climate'); END $$;") == [
+        ("rows of", "<unnamed>")
+    ]
+    assert lost("DO $$ BEGIN EXECUTE 'DELETE FROM ' || t; END $$;") == [("rows of", "<unnamed>")]
+    assert lost("DO $$ BEGIN EXECUTE $q$DELETE FROM climate$q$; END $$;") == [("rows of", "climate")]
+    body = "CREATE FUNCTION public.f() RETURNS void LANGUAGE plpgsql AS $$ BEGIN DELETE FROM climate; END $$;"
+    assert lost(body) == []
+    assert lost(body + " SELECT f();") == [("rows of", "climate")]
+
+
 def test_deletes_that_take_nothing_away_are_not_counted():
     sql = """
     -- DELETE FROM samples;
