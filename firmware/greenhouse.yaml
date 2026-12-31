@@ -122,7 +122,7 @@ esphome:
 
 esp32:
   board: esp32dev
-  # The controller's own table. ESPHome 2026.11.1 would write one with a larger nvs partition (0x70000).
+  # The controller's own table. ESPHome would write one with a larger nvs partition (0x70000).
   partitions: partitions.csv
   framework:
     type: esp-idf
@@ -132,6 +132,9 @@ esp32:
     sdkconfig_options:
       # lwIP otherwise defaults to one slot and silently ignores the second server.
       CONFIG_LWIP_SNTP_MAX_SERVERS: "2"
+      # ESPHome 2026.12 would store a setting of up to 8 bytes as an integer, which a build of 2026.11 cannot read:
+      # after going back, the controller would run on its initial values. With this option it keeps the old form.
+      CONFIG_NVS_LEGACY_DUP_KEYS_COMPATIBILITY: "y"
       # The WiFi driver takes a heap buffer of up to about 1.6 KB for every frame that waits. On a link that stalls,
       # the default of 32 each way can take about 102 KB, more than the whole free heap; 16 each way, about 51 KB. At
       # the limit the driver refuses the frame: TCP sends the data again, a UDP packet is lost. The receive limit must
@@ -140,7 +143,7 @@ esp32:
       CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM: "16"
 
 # The reviewed correction of ESPHome's API sources: out of memory, the API drops that client and the controller runs
-# on. It is made for exactly ESPHome 2026.11.1 and refuses any other source, by the hash of each file.
+# on. It is made for the ESPHome releases that its patch.py lists and refuses any other source, by the hash of each file.
 external_components:
   - source:
       type: local

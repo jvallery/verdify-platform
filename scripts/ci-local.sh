@@ -209,6 +209,7 @@ if in_part pure-logic; then
     tests/test_probe_diagnostics_native.py
     tests/test_firmware_inputs_native.py
     tests/test_firmware_builder_image.py
+    tests/test_firmware_settings_way_back.py
     tests/test_firmware_builder_admission.py
     tests/test_firmware_release.py
     tests/test_firmware_release_job.py

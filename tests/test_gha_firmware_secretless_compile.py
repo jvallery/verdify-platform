@@ -81,7 +81,7 @@ class FirmwareProfileTest(unittest.TestCase):
         (f / "greenhouse.yaml").write_text("api:\n  services:\n    - service: example\n      then: []\n")
         self.correction = self.root / MODULE.CORRECTION
         self.correction.parent.mkdir(parents=True)
-        self.correction.write_text("VERSION='2026.11.1'\n")
+        self.correction.write_text("RELEASES=('2026.11.1', '2026.12.3')\n")
         self.commit()
         self.source = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
         self.commands = []
@@ -139,9 +139,9 @@ class FirmwareProfileTest(unittest.TestCase):
             )
         return subprocess.CompletedProcess(cmd, 0)
 
-    version = "2026.11.1"
+    version = "2026.12.3"
 
-    def invoke(self, runner=None, version="2026.11.1", bound=None):
+    def invoke(self, runner=None, version="2026.12.3", bound=None):
         self.version = version
         env = {
             "FLEET_CI_HEAD_REVISION": bound or self.source,
@@ -199,19 +199,22 @@ class FirmwareProfileTest(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             self.invoke(failing)
 
-    def test_only_2026_11_1_compiles_and_is_recorded(self):
-        # #1990: 2026.6.5 is no longer accepted; the receipt names 2026.11.1 and its upstream index.
+    def test_both_toolchains_of_the_move_compile_and_are_recorded(self):
+        # The job image moves after this merges, so both compile; the receipt names the installed one and its index.
         self.assertEqual(MODULE.VERSION, "2026.12.3")
-        self.assertEqual(
-            MODULE.IMAGE,
-            "ghcr.io/esphome/esphome@sha256:0031eae10309bf8c5afaac5648098f10462d6641ac79c2b3af9fd17cf0232cad",
-        )
-        self.assertEqual(MODULE.ACCEPTED_TOOLCHAINS, {"2026.11.1": MODULE.IMAGE})
-        receipt = self.invoke(version="2026.11.1")
-        self.assertEqual(receipt["esphome_version"], "2026.11.1")
-        self.assertEqual(receipt["toolchain_image"], MODULE.IMAGE)
-        # The toolchain is ESPHome's default, so nothing selects one.
-        self.assertEqual({tuple(c[:3]) for c, _ in self.commands}, {("esphome", "-s", "fw_version")})
+        expected = {
+            "2026.11.1": "ghcr.io/esphome/esphome@sha256:eb1a5383cb1ce62df8683d7d728deaa5d8d78f0de0c6dccc9e3215cda53a1c6f",
+            "2026.12.3": "ghcr.io/esphome/esphome@sha256:0031eae10309bf8c5afaac5648098f10462d6641ac79c2b3af9fd17cf0232cad",
+        }
+        self.assertEqual(MODULE.ACCEPTED_TOOLCHAINS, expected)
+        self.assertEqual(MODULE.IMAGE, expected[MODULE.VERSION])
+        for version, image in expected.items():
+            self.commands.clear()
+            receipt = self.invoke(version=version)
+            self.assertEqual(receipt["esphome_version"], version)
+            self.assertEqual(receipt["toolchain_image"], image)
+            # The toolchain is ESPHome's default, so nothing selects one.
+            self.assertEqual({tuple(c[:3]) for c, _ in self.commands}, {("esphome", "-s", "fw_version")})
 
     def test_2026_6_5_is_refused_before_compilation(self):
         with self.assertRaisesRegex(RuntimeError, "wrong ESPHome"):
@@ -221,7 +224,7 @@ class FirmwareProfileTest(unittest.TestCase):
     def test_a_build_without_the_api_correction_is_refused(self):
         # patch.py ends like this when the compiled sources are not the corrected ones (tests/test_api_deferred_batch_patch.py).
         self.correction.write_text(
-            "import sys\nassert sys.argv[1].endswith('/build/greenhouse')\nsys.exit('2026.11.1')\n"
+            "import sys\nassert sys.argv[1].endswith('/build/greenhouse')\nsys.exit('2026.11.1 2026.12.3')\n"
         )
         self.commit()
         self.source = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
@@ -229,7 +232,7 @@ class FirmwareProfileTest(unittest.TestCase):
             self.invoke()
 
     def test_dummy_api_key_is_a_labelled_32_byte_non_zero_key(self):
-        # ESPHome 2026.11.1 rejects the all-zeros key; the dummy must decode to 32 bytes and say what it is.
+        # ESPHome rejects the all-zeros key; the dummy must decode to 32 bytes and say what it is.
         line = [x for x in MODULE.DUMMY.splitlines() if x.startswith("api_encryption_key: ")]
         self.assertEqual(len(line), 1)
         raw = base64.b64decode(line[0].split(": ", 1)[1], validate=True)
@@ -239,7 +242,7 @@ class FirmwareProfileTest(unittest.TestCase):
         self.assertIn(b"CI-NONDEPLOYABLE", raw)
 
     def test_the_correction_must_cover_every_accepted_toolchain(self):
-        self.correction.write_text("VERSION='2026.10.0'\n")
+        self.correction.write_text("VERSION='2026.11.1'\n")
         self.commit()
         self.source = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
         with self.assertRaisesRegex(RuntimeError, "toolchain contract mismatch"):
@@ -317,7 +320,7 @@ class FirmwareProfileTest(unittest.TestCase):
     def test_the_check_prints_what_was_built(self):
         (target,) = self.invoke()["targets"]
         for line in (
-            "FIRMWARE_BUILD target=greenhouse esphome=2026.11.1 toolchain=esp-idf esp_idf=5.5.4",
+            "FIRMWARE_BUILD target=greenhouse esphome=2026.12.3 toolchain=esp-idf esp_idf=5.5.4",
             f"FIRMWARE_PARTITION_TABLE target=greenhouse sha256={MODULE.PARTITION_TABLE_SHA256} PASS",
             f"FIRMWARE_SDKCONFIG target=greenhouse sha256={hashlib.sha256(SDKCONFIG.encode()).hexdigest()} PASS",
             f"::group::sdkconfig.greenhouse\n{SDKCONFIG}\n::endgroup::",
@@ -332,7 +335,7 @@ class FirmwareProfileTest(unittest.TestCase):
         rows = [f"{name}@{offset:#x}+{size:#x}" for name, _, _, offset, size in ROWS]
         self.assertEqual(",".join(rows), CONTROLLER_PARTITIONS)
         self.assertEqual(hashlib.sha256(partition_table(ROWS)).hexdigest(), MODULE.PARTITION_TABLE_SHA256)
-        # What ESPHome 2026.11.1 writes on its own: 12 KB more for the stored settings.
+        # What ESPHome writes on its own: 12 KB more for the stored settings.
         self.partition_table = partition_table([*ROWS[:-1], (*ROWS[-1][:-1], 0x70000)])
         with self.assertRaisesRegex(RuntimeError, "not the controller's partition table"):
             self.invoke()

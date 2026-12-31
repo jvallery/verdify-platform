@@ -31,12 +31,12 @@ RUN set -eux; \
     dpkg --compare-versions "$(dpkg-query -W -f='${Version}' linux-libc-dev)" ge 6.12.122-1; \
     dpkg --compare-versions "$(dpkg-query -W -f='${Version}' passwd)" ge 1:4.17.5-0+deb13u1
 
-# #1965: the fixed releases of the ESPHome environment's packages. The 2026.11.1
+# #1965: the fixed releases of the ESPHome environment's packages. The ESPHome
 # base already ships them or later (its build read anyio 4.16.0, certifi
 # 2026.11.20, aiohttp 3.14.5), so forcing the #1965 versions would downgrade them:
 # the image now checks them as floors and installs only uv, which the base pins
 # at 0.10.1. pillow 13.0.0, cryptography 50.0.2 and py7zr 1.1.4 are ESPHome
-# 2026.11.1's own pins. tornado is no longer part of ESPHome (the dashboard moved
+# 2026.12.3's own pins. tornado is no longer part of ESPHome (the dashboard moved
 # out), so it is not installed. No firmware config uses a pillow-backed component
 # (image, font, animation, display, online_image, qr_code, lvgl).
 RUN set -eux; \

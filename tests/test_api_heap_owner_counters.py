@@ -1,4 +1,4 @@
-"""Selected-source ownership counters on ESPHome 2026.11.1: partial sends and retained capacity."""
+"""Selected-source ownership counters on each reviewed ESPHome: partial sends and retained capacity."""
 
 import hashlib
 import importlib.util
@@ -8,11 +8,14 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("owner_patch", ROOT / "firmware/components/api_batch_patch/patch.py")
 PATCH = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PATCH)
-FIXTURE = ROOT / "tests/fixtures/esphome_api_batch/2026.11.1"
+FIXTURES = ROOT / "tests/fixtures/esphome_api_batch"
+each_release = pytest.mark.parametrize("release", sorted(PATCH.RELEASES))
 
 
 def strip(text):
@@ -44,15 +47,15 @@ def compile_and_run(tmp_path, name, source):
     subprocess.run([str(binary)], check=True, timeout=60)
 
 
-def test_selected_source_snapshot_no_allocations_or_mutation(tmp_path):
-    # The exact upstream 2026.11.1 APIBuffer and send backlog, the patched backlog readback, the fallible
+@each_release
+def test_selected_source_snapshot_no_allocations_or_mutation(tmp_path, release):
+    fixture = FIXTURES / release
+    # The exact upstream APIBuffer and send backlog, the patched backlog readback, the fallible
     # DeferredBatch and the frame helper's patched accessors, read by the patched heap and recorder snapshots.
-    overflow_h = PATCH.transform_2026_11_1(
-        "components/api/api_overflow_buffer.h", (FIXTURE / "api_overflow_buffer.h").read_text()
+    overflow_h = PATCH.transform(
+        "components/api/api_overflow_buffer.h", (fixture / "api_overflow_buffer.h").read_text()
     )
-    helper = PATCH.transform_2026_11_1(
-        "components/api/api_frame_helper.h", (FIXTURE / "api_frame_helper.h").read_text()
-    )
+    helper = PATCH.transform("components/api/api_frame_helper.h", (fixture / "api_frame_helper.h").read_text())
     accessors = ""
     for signature in [
         "  size_t rx_capacity_bytes()",
@@ -62,8 +65,8 @@ def test_selected_source_snapshot_no_allocations_or_mutation(tmp_path):
     ]:
         start, end = PATCH.function_span(helper, signature)
         accessors += helper[start:end] + "\n"
-    server_h = PATCH.transform_2026_11_1("components/api/api_server.h", (FIXTURE / "api_server.h").read_text())
-    snapshot = (ROOT / "firmware/components/api_batch_patch/api_heap_snapshot_2026_11_1.inc").read_text()
+    server_h = PATCH.transform("components/api/api_server.h", (fixture / "api_server.h").read_text())
+    snapshot = (ROOT / "firmware/components/api_batch_patch/api_heap_snapshot.inc").read_text()
     assert snapshot in server_h
     source = (
         r"""
@@ -80,6 +83,8 @@ def test_selected_source_snapshot_no_allocations_or_mutation(tmp_path):
 #include <span>
 #include <type_traits>
 #include <vector>
+// ESPHome's helper, which 2026.12 uses for the length of a queued message.
+template<typename T> T encode_value_le(const uint8_t *bytes) { return T(bytes[0] | (bytes[1] << 8)); }
 #include <sys/types.h>
 #include <sys/uio.h>
 #define USE_API
@@ -116,19 +121,19 @@ struct Socket {
 }  // namespace socket
 }  // namespace esphome
 """
-        + strip((FIXTURE / "api_buffer.h").read_text())
+        + strip((fixture / "api_buffer.h").read_text())
         + "\n"
-        + strip((FIXTURE / "api_buffer.cpp").read_text())
+        + strip((fixture / "api_buffer.cpp").read_text())
         + "\n"
         + strip(overflow_h)
         + "\n"
-        + strip((FIXTURE / "api_overflow_buffer.cpp").read_text())
+        + strip((fixture / "api_overflow_buffer.cpp").read_text())
         + r"""
 struct EntityBase {};
 struct EventResponse { static constexpr uint16_t MESSAGE_TYPE = 99; };
 #define realloc counting_realloc
 """
-        + PATCH.replacement_batch_2026_11_1()
+        + PATCH.replacement_batch()
         + r"""
 #undef realloc
 struct APIConnection {
@@ -227,18 +232,20 @@ int main() {
     compile_and_run(tmp_path, "heap-owner", source)
 
 
-def test_new_header_sources_exact_and_idempotent():
-    # The snapshot's headers: exact upstream 2026.11.1 bytes in, exact reviewed bytes out.
+@each_release
+def test_new_header_sources_exact_and_idempotent(release):
+    # The snapshot's headers: exact upstream bytes in, exact reviewed bytes out.
     for name in [
         "components/api/api_buffer.h",
         "components/api/api_frame_helper.h",
         "components/api/api_server.h",
         "components/api/api_overflow_buffer.h",
     ]:
-        raw = (FIXTURE / Path(name).name).read_bytes()
-        assert hashlib.sha256(raw).hexdigest() == PATCH.UPSTREAM_HASHES_2026_11_1[name]
-        patched = PATCH.transform_2026_11_1(name, raw.decode()).encode()
-        assert hashlib.sha256(patched).hexdigest() == PATCH.PATCHED_HASHES_2026_11_1[name]
+        upstream, reviewed = PATCH.RELEASES[release][name]
+        raw = (FIXTURES / release / Path(name).name).read_bytes()
+        assert hashlib.sha256(raw).hexdigest() == upstream
+        patched = PATCH.transform(name, raw.decode()).encode()
+        assert hashlib.sha256(patched).hexdigest() == (reviewed or upstream)
 
 
 def test_counter_logs_only_existing_snapshot_events():

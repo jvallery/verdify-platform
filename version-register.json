@@ -299,11 +299,11 @@
       "component": "esphome",
       "kind": "tool",
       "installed": {
-        "version": "2026.12.3",
+        "version": "2026.11.1",
         "digest": "sha256:2394457fee0e7261d71a3b66cade92f4d55f62a42c8ef1455f0687b2a2c411c0",
         "image": "verdifyconsultancy/verdify-esphome-ci",
-        "source": "deploy/k8s/components/firmware-builder/firmware-builder.yaml and firmware-flasher.yaml (suspended jobs built from ci/esphome-ci.Dockerfile on upstream index sha256:0031eae10309bf8c5afaac5648098f10462d6641ac79c2b3af9fd17cf0232cad)",
-        "read_at": "2026-12-30"
+        "source": "deploy/k8s/components/firmware-builder/firmware-builder.yaml and firmware-flasher.yaml (suspended jobs built from ci/esphome-ci.Dockerfile on upstream index sha256:eb1a5383cb1ce62df8683d7d728deaa5d8d78f0de0c6dccc9e3215cda53a1c6f)",
+        "read_at": "2026-12-24"
       },
       "upstream": {
         "project": "https://github.com/esphome/esphome/releases",
