@@ -184,10 +184,29 @@ def pin_expected_version(kube: list[str], version: str, submit: bool) -> dict:
 
 
 OTA_KEYS = ("ota_password", "ota_password_next", "ota_password_previous")
+# The fields of verdify-app-secrets a build may compile in. The ingestor always reads the first one.
+API_KEYS = ("ESP32_API_KEY", "ESP32_API_KEY_NEXT")
+
+
+def select_api_key(pod: dict, api_key: str) -> None:
+    """Point the builder's API input at the staged field. Refuses a template that is not the one this helper knows."""
+    inputs = [e for c in pod["initContainers"] for e in c["env"] if e["name"] == "API_ENCRYPTION_KEY"]
+    fields = [e for c in pod["initContainers"] for e in c["env"] if e["name"] == "API_KEY_FIELD"]
+    current = {"secretKeyRef": {"name": "verdify-app-secrets", "key": API_KEYS[0]}}
+    if [e.get("valueFrom") for e in inputs] != [current] or [e.get("value") for e in fields] != [API_KEYS[0]]:
+        raise ValueError("builder template cannot take a staged API key: sync release tooling before making Jobs")
+    inputs[0]["valueFrom"]["secretKeyRef"]["key"] = api_key
+    fields[0]["value"] = api_key
 
 
 def make_job(
-    template: dict, action: str, revision: str, expected: str, name: str, ota_key: str = "ota_password"
+    template: dict,
+    action: str,
+    revision: str,
+    expected: str,
+    name: str,
+    ota_key: str = "ota_password",
+    api_key: str = API_KEYS[0],
 ) -> dict:
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError("full source revision required")
@@ -199,6 +218,10 @@ def make_job(
         raise ValueError("reviewed manifest SHA256 required")
     if ota_key not in OTA_KEYS:
         raise ValueError("invalid OTA key")
+    if api_key not in API_KEYS:
+        raise ValueError("invalid API key field")
+    if action != "build" and api_key != API_KEYS[0]:
+        raise ValueError("only a build selects the API key field")
     spec = copy.deepcopy(template["spec"]["jobTemplate"]["spec"])
     pod = spec["template"]["spec"]
     for container in pod.get("initContainers", []) + pod["containers"]:
@@ -210,6 +233,8 @@ def make_job(
             elif env["name"] == "OTA_PASSWORD":
                 # #1009 rotation: build with the next password, flash with the one the device runs.
                 env["valueFrom"]["secretKeyRef"]["key"] = ota_key
+    if api_key != API_KEYS[0]:
+        select_api_key(pod, api_key)
     if action != "build":
         uploader = next(c for c in pod["containers"] if c["name"] == "flash-reviewed-artifact")
         if {"name": "artifacts", "mountPath": "/artifacts", "readOnly": True} not in uploader["volumeMounts"]:
@@ -225,7 +250,7 @@ def make_job(
             without_controller_network(spec["template"])
             spec["template"]["metadata"]["labels"]["app.kubernetes.io/component"] = "firmware-artifact-verifier"
             uploader["env"] = [e for e in uploader["env"] if e["name"] != "OTA_PASSWORD"]
-    return {
+    job = {
         "apiVersion": "batch/v1",
         "kind": "Job",
         "metadata": {
@@ -240,6 +265,9 @@ def make_job(
         },
         "spec": spec,
     }
+    if api_key != API_KEYS[0]:
+        job["metadata"]["annotations"]["verdify.io/api-secret-key"] = api_key
+    return job
 
 
 def main() -> None:
@@ -255,8 +283,18 @@ def main() -> None:
         default="ota_password",
         help="build/flash: the verdify-firmware-ota key (#1009 rotation: build with ota_password_next)",
     )
+    p.add_argument(
+        "--api-key",
+        metavar="FIELD",
+        # Not argparse choices: its message would print a value that somebody typed here by mistake.
+        help=f"build only: the verdify-app-secrets field to compile in, {' or '.join(API_KEYS)} (default: the first)",
+    )
     p.add_argument("--submit", action="store_true")
     args = p.parse_args()
+    if args.api_key is not None and args.action != "build":
+        raise ValueError("--api-key is for a build only")
+    if args.api_key is not None and args.api_key not in API_KEYS:
+        raise ValueError(f"--api-key takes the name of a field: {' or '.join(API_KEYS)}")
     kube = ["kubectl", "--context", "vallery", "--request-timeout=15s"]
     if args.action == "pin":
         print(json.dumps(pin_expected_version(kube, args.firmware_version, args.submit)))
@@ -268,7 +306,9 @@ def main() -> None:
     if args.action == "inspect":
         job = make_inspect_pod(template, args.name)
     else:
-        job = make_job(template, args.action, args.revision, args.expected, args.name, args.ota_key)
+        job = make_job(
+            template, args.action, args.revision, args.expected, args.name, args.ota_key, args.api_key or API_KEYS[0]
+        )
         if args.action in ("build", "flash"):
             require_reviewed_source(args.action, args.revision, args.expected)
     if args.submit:

@@ -34,7 +34,22 @@ outside the controller's subnet. After the compile it checks, value-blind, that 
 literal in the generated `main.cpp` equals its Secret and appears in
 `firmware.ota.bin` (`check-credentials`). A failure stops the build before the
 archive and the signature, because a Wi-Fi mismatch is the one failure an OTA
-rollback cannot reach.
+rollback cannot reach. The same command checks the API input, which ESPHome
+writes as a byte array for the API and, inherited, for the OTA component: the API
+must have it, each use must equal the selected field, and the image must hold
+it. The report holds names, counts and booleans only.
+
+A build compiles in the field `ESP32_API_KEY` of `verdify-app-secrets`, the one
+the ingestor reads. `firmware-release-job.py build --api-key ESP32_API_KEY_NEXT`
+selects the staged field instead, for that one Job. The option takes one of
+these two names, never a value, and every other action refuses it. It does not
+create the field: without it the Job's container does not start and nothing is
+signed. It does not change what the ingestor or another client uses, so an image
+built this way must not be flashed before every client can use the staged field.
+Its signed `release.json` and the receipt of a `verify` Job name the field as
+`api_input_field`; an image without that entry has the default. Credential parity
+does not compare the API input, so read the receipt before a flash. Archives are
+immutable for each commit: a staged build of a commit leaves no room for a default one.
 
 ## Archive handling
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import binascii
 import hashlib
 import ipaddress
 import json
@@ -52,6 +53,14 @@ NETWORK_KEYS = {
 }
 # ESPHome setter in the generated main.cpp -> the environment variable it must carry.
 CREDENTIAL_SETTERS = {"set_ssid": "WIFI_SSID", "set_password": "WIFI_PASSWORD", "set_auth_password": "OTA_PASSWORD"}
+# The API input is no string in main.cpp: ESPHome decodes it to one byte array and passes that to this setter, of the
+# API component (its id in greenhouse.yaml) and of the OTA component, which inherits it.
+API_SETTER = "set_noise_psk"
+API_COMPONENT = b"ha_api"
+# The verdify-app-secrets fields it may come from (scripts/firmware-release-job.py --api-key). The first is the default.
+API_FIELDS = ("ESP32_API_KEY", "ESP32_API_KEY_NEXT")
+API_INPUT = "API_ENCRYPTION_KEY"
+API_INPUT_BYTES = 32
 GENERATED_MAIN_CPP = "generated-src/firmware/.esphome/build/greenhouse/src/main.cpp"
 OMITTED_MAIN_CPP = b"// Generated main.cpp omitted from archive; use the source snapshot and ELF for diagnostics.\n"
 LOCATIONS_SCHEMA = "verdify.firmware-credential-locations/v1"
@@ -150,6 +159,17 @@ def controller_network(environ: Mapping[str, str]) -> dict[str, str]:
     return values
 
 
+def api_input(environ: Mapping[str, str]) -> bytes:
+    """The bytes ESPHome compiles for the API input, refused by its rules without naming the value."""
+    try:
+        value = base64.b64decode(environ.get(API_INPUT, ""), validate=True)
+    except (binascii.Error, ValueError):
+        value = b""
+    if len(value) != API_INPUT_BYTES or not any(value):
+        raise ValueError(f"{API_INPUT} is absent or not base64 of {API_INPUT_BYTES} bytes that are not all zero")
+    return value
+
+
 def write_secrets(path: Path, environ: Mapping[str, str]) -> None:
     """Write secrets.yaml from the environment with real escaping. Values never reach a log."""
     lines = [f"{key}: {yaml_double_quoted(value)}\n" for key, value in controller_network(environ).items()]
@@ -157,6 +177,8 @@ def write_secrets(path: Path, environ: Mapping[str, str]) -> None:
         if not environ.get(name):
             raise ValueError(f"{name} absent")
         lines.append(f"{key}: {yaml_double_quoted(environ[name])}\n")
+    # Before ESPHome reads the file: its message about a malformed value may quote the value.
+    api_input(environ)
     with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="ascii") as stream:
         stream.writelines(lines)
 
@@ -202,6 +224,42 @@ def check_credentials(main_cpp: Path, binary: Path, environ: Mapping[str, str]) 
         }
     if not all(entry["equals_secret"] and entry["in_binary"] for entry in report.values()):
         raise ValueError("compile-time credential check failed: " + json.dumps(report, sort_keys=True))
+    return report
+
+
+def byte_arrays(source: bytes, setter: str) -> list[tuple[bytes, bytes]]:
+    """The object and the byte array of each call of the setter. An argument that is no single plain array gives b""."""
+    arrays = []
+    for owner, name in re.findall(rb"(\w*)(?:\.|->)" + setter.encode() + rb"\(([^;]*)\);", source):
+        declared = re.findall(
+            rb"\buint8_t (?:const )?" + re.escape(name) + rb"\[\] PROGMEM = \{([0-9A-Fa-fxX,\s]*)\};", source
+        )
+        try:
+            (body,) = declared
+            arrays.append((owner, bytes(int(item, 0) for item in body.decode("ascii").split(","))))
+        except ValueError:
+            arrays.append((owner, b""))
+    return arrays
+
+
+def check_api_input(main_cpp: Path, binary: Path, environ: Mapping[str, str]) -> dict:
+    """Prove, value-blind, that the API component got the selected input, that no component got another, and that the
+    binary carries it.
+
+    Separate from CREDENTIAL_SETTERS, which also fixes the location index and the parity check of signed releases:
+    a way back that was signed before this check stays usable.
+    """
+    expected = api_input(environ)
+    calls = byte_arrays(main_cpp.read_bytes(), API_SETTER)
+    entry = {
+        "calls": len(calls),
+        "api_calls": sum(owner == API_COMPONENT for owner, _ in calls),
+        "equals_secret": bool(calls) and all(value == expected for _, value in calls),
+        "in_binary": binary.read_bytes().count(expected),
+    }
+    report = {API_SETTER: entry}
+    if not (entry["api_calls"] == 1 and entry["equals_secret"] and entry["in_binary"]):
+        raise ValueError("compile-time API input check failed: " + json.dumps(report, sort_keys=True))
     return report
 
 
@@ -321,8 +379,12 @@ def credential_parity(root: Path, candidate: str, running: str, rotate_ota: bool
     return report
 
 
-def write_manifest(root: Path, revision: str, firmware_version: str, toolchain: str) -> dict:
+def write_manifest(
+    root: Path, revision: str, firmware_version: str, toolchain: str, api_field: str = API_FIELDS[0]
+) -> dict:
     directory = release_directory(root, revision)
+    if api_field not in API_FIELDS:
+        raise ValueError("invalid API input field")
     if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", firmware_version):
         raise ValueError("invalid firmware version")
     if not re.fullmatch(r"[^\s]+@sha256:[0-9a-f]{64}", toolchain):
@@ -348,6 +410,9 @@ def write_manifest(root: Path, revision: str, firmware_version: str, toolchain: 
         "toolchain": toolchain,
         "files": files,
     }
+    if api_field != API_FIELDS[0]:
+        # Signed with the rest: such an image cuts off every client that still uses the default field.
+        result["api_input_field"] = api_field
     with (directory / "release.json").open("x") as stream:
         json.dump(result, stream, sort_keys=True, separators=(",", ":"))
         stream.write("\n")
@@ -456,19 +521,17 @@ def finish(directory: Path, revision: str, expected: str, public_key: Path, flas
         )
         if rc:
             raise RuntimeError("OTA transport failed")
-    print(
-        json.dumps(
-            {
-                "source_revision": revision,
-                "firmware_version": manifest["firmware_version"],
-                "manifest_sha256": expected,
-                "elf_sha256": manifest["files"]["firmware.elf"]["sha256"],
-                "verified_artifact_bytes": True,
-                "device_contact": flash,
-            },
-            sort_keys=True,
-        )
-    )
+    receipt = {
+        "source_revision": revision,
+        "firmware_version": manifest["firmware_version"],
+        "manifest_sha256": expected,
+        "elf_sha256": manifest["files"]["firmware.elf"]["sha256"],
+        "verified_artifact_bytes": True,
+        "device_contact": flash,
+    }
+    if "api_input_field" in manifest:
+        receipt["api_input_field"] = manifest["api_input_field"]
+    print(json.dumps(receipt, sort_keys=True))
 
 
 def main() -> int:
@@ -511,7 +574,9 @@ def main() -> int:
         if args.action == "secrets-yaml":
             write_secrets(args.output, os.environ)
         elif args.action == "check-credentials":
-            print(json.dumps(check_credentials(args.main_cpp, args.binary, os.environ), sort_keys=True))
+            report = check_credentials(args.main_cpp, args.binary, os.environ)
+            report.update(check_api_input(args.main_cpp, args.binary, os.environ))
+            print(json.dumps(report, sort_keys=True))
         elif args.action == "archive-source":
             environ = dict(os.environ)
             if not all(environ.get(name) for name in CREDENTIAL_SETTERS.values()) and args.secrets_file:
@@ -535,7 +600,8 @@ def main() -> int:
                 )
             )
         elif args.action == "manifest":
-            write_manifest(args.root, args.revision, args.firmware_version, args.toolchain)
+            field = os.environ.get("API_KEY_FIELD", API_FIELDS[0])
+            write_manifest(args.root, args.revision, args.firmware_version, args.toolchain, field)
             print(
                 json.dumps(
                     {

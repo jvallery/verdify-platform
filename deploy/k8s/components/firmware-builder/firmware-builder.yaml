@@ -154,6 +154,9 @@ spec:
                 secretKeyRef:
                   name: verdify-app-secrets
                   key: ESP32_API_KEY
+            # The field above by name. The release helper changes both together (--api-key) and refuses a template without it.
+            - name: API_KEY_FIELD
+              value: ESP32_API_KEY
             - name: WIFI_SSID
               valueFrom:
                 secretKeyRef:
@@ -227,7 +230,7 @@ spec:
               if [ -z "${FW_VERSION}" ]; then
                 FW_VERSION="$(date +%Y.%-m.%-d.%H%M).${SHORT_SHA}"
               fi
-              echo "[builder] fw_version=${FW_VERSION}"
+              echo "[builder] fw_version=${FW_VERSION} api_input_field=${API_KEY_FIELD}"
 
               # /work is a bounded memory-backed emptyDir, charged to the builder.
               # Values written to secrets.yaml are NEVER echoed.

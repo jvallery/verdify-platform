@@ -137,7 +137,7 @@ RELEASE_PROGRAM = Path(__file__).resolve().parents[2] / "deploy/k8s/components/f
 DUMMY_CREDENTIALS = {
     key.upper(): value
     for key, value in (line.split(": ", 1) for line in DUMMY.splitlines())
-    if key in ("wifi_ssid", "wifi_password", "ota_password")
+    if key in ("wifi_ssid", "wifi_password", "ota_password", "api_encryption_key")
 }
 
 
@@ -147,6 +147,15 @@ def credential_gate(main_cpp, binary):
     release = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(release)
     release.check_credentials(main_cpp, binary, DUMMY_CREDENTIALS)
+    release.check_api_input(main_cpp, binary, DUMMY_CREDENTIALS)
+    # The same output must be refused for any other API input, or the check proves nothing.
+    other = {**DUMMY_CREDENTIALS, "API_ENCRYPTION_KEY": base64.b64encode(DUMMY_API_KEY_TEXT[::-1]).decode()}
+    try:
+        release.check_api_input(main_cpp, binary, other)
+    except ValueError:
+        pass
+    else:
+        raise RuntimeError("the release builder's check accepts an API input that was not compiled in")
     print(f"FIRMWARE_CREDENTIAL_CHECK target={TARGET} PASS", flush=True)
 
 
