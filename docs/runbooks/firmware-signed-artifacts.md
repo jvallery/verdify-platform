@@ -40,12 +40,12 @@ must have it, each use must equal the selected field, and the image must hold
 it. The report holds names, counts and booleans only.
 
 A build compiles in the field `ESP32_API_KEY` of `verdify-app-secrets`, the one
-the ingestor reads. `firmware-release-job.py build --api-key ESP32_API_KEY_NEXT`
+the ingestor reads outside a key rotation. `firmware-release-job.py build --api-key ESP32_API_KEY_NEXT`
 selects the staged field instead, for that one Job. The option takes one of
 these two names, never a value, and every other action refuses it. It does not
 create the field: without it the Job's container does not start and nothing is
 signed. It does not change what the ingestor or another client uses, so an image
-built this way must not be flashed before every client can use the staged field.
+built this way is flashed only by the order under "API key rotation" below.
 Its signed `release.json` and the receipt of a `verify` Job name the field as
 `api_input_field`; an image without that entry has the default. Credential parity
 does not compare the API input, so read the receipt before a flash. Archives are
@@ -571,6 +571,204 @@ Argo manages it.
 `Authentication invalid` on a rotation flash means the key does not match the
 running image: stop, re-read which version the controller reports, and pick the
 key from the table.
+
+### API key rotation
+
+The controller accepts one API key, the one in the image it runs. It has two clients: the ingestor and the ESPHome
+entry of Home Assistant. A new key therefore comes with a release, and both clients change after the controller has
+started with it, never before. The same release carries a new OTA password; its steps are under
+"OTA password rotation (#1009)" and are not repeated here. One session stays with the change from the flash to the end
+of step 6 below.
+
+**Between the flash and the switch of the ingestor the database gets nothing from the controller.** That is expected. The
+controller goes on by itself with its climate law and its stored settings and program. But
+`wait-for-firmware-version.sh`, the table of "6. The device decides", the sweep, the pin and the preflight read the
+database, so none of them can judge the new image before the ingestor has the new key. Telemetry alerts may open.
+
+| Field | Before the promotion | After it |
+|---|---|---|
+| `ESP32_API_KEY` in `verdify-app-secrets` | the old key | the new key |
+| `ESP32_API_KEY_NEXT` in `verdify-app-secrets` | the new key | the new key, until step 8 drops it |
+| `ota_password` in `verdify-firmware-ota` | the old password | the new password |
+| `ota_password_next` in `verdify-firmware-ota` | the new password | gone |
+| `ota_password_previous` in `verdify-firmware-ota` | not used here | the old password |
+
+**How the ingestor changes.** Its Deployment names the staged field, by a one-line pull request in
+`deploy/k8s/base/ingestor-deployment.yaml` (`key: ESP32_API_KEY` becomes `key: ESP32_API_KEY_NEXT`) and a whole sync. The
+other way, to put the new value into `ESP32_API_KEY` and restart the pod, was not chosen. It needs a merge in the secret
+bundle in the middle of the change, and a second one for the way back. If it merges early, any restart of the
+ingestor cuts the link. With the reference both keys stay in place, and one command goes either way. A whole sync without
+other changes took 2 to 3 minutes (2026-12-31), and the restart of the ingestor costs one to two minutes of readings.
+The strategy stays `Recreate` with one replica, so there is never a second writer.
+
+Set the variables of "Signed flash procedure" and define these two functions. The first is the fallback for a sync
+that does not work:
+
+```sh
+ingestor_key() {    # the name of a field, never a value
+  k patch deployment verdify-ingestor -p '{"spec":{"template":{"spec":{"containers":[{"name":"ingestor","env":[{"name":"ESP32_API_KEY","valueFrom":{"secretKeyRef":{"name":"verdify-app-secrets","key":"'"$1"'"}}}]}]}}}}'
+}
+ingestor_field() {  # the field that the live Deployment names
+  k get deployment verdify-ingestor -o jsonpath='{.spec.template.spec.containers[?(@.name=="ingestor")].env[?(@.name=="ESP32_API_KEY")].valueFrom.secretKeyRef.key}{"\n"}'
+}
+```
+
+#### Prepare, without contact with the controller
+
+1. Stage both new values in the secret bundle, as inactive fields. `k describe secret verdify-app-secrets` and
+   `k describe secret verdify-firmware-ota` show names and sizes only.
+2. Build with both: `python3 scripts/firmware-release-job.py build --revision "$CAND_REV" --name JOB_NAME --api-key ESP32_API_KEY_NEXT --ota-key ota_password_next --submit`.
+3. Verify both releases (step 1 of the signed flash). The receipt of the candidate must show
+   `"api_input_field": "ESP32_API_KEY_NEXT"`. The running release must not show that field name, unless
+   it is itself the release of an earlier rotation that was promoted.
+4. Run credential parity with `--rotate-ota`. It does not compare the API key: only the receipt shows it.
+5. Open the switch pull request and let its checks pass. Do not merge it yet.
+6. Have the Home Assistant side ready. Its procedure is in the Home Assistant repository, in the ESPHome deploy guide
+   under "Greenhouse key change". Load its two functions, `send_key` and `reload_entry`, and see that the entry is loaded
+   and that no dialog for it is open.
+
+#### The change
+
+Keep the shell open to the end. Run the sync block of [laptop-operator.md](laptop-operator.md) section 2 in a subshell
+(`bash`, then `exit`), because its `set -e` would close this one at the next failed command. Home Assistant's functions
+run in a second shell, at the root of a clone of its repository.
+
+1. **Merge the switch, close to the flash.** From this merge until step 5 is done, any other whole sync would switch the
+   ingestor. So see first that `verdify-prod-dark` is Synced and Healthy at the newest `main` with no operation running,
+   that no other release is on its way and that the image pull request stays open, and tell the others who sync. Then
+   merge, and compare the two revisions:
+
+   ```sh
+   SWITCH_REV=FULL_SHA                          # the merge of the switch
+   git fetch -q origin main
+   BACK_REV=$(git rev-parse --verify "$SWITCH_REV^")    # main right before it: the ingestor with the old key
+   d=$(mktemp -d)
+   for r in "$BACK_REV" "$SWITCH_REV"; do mkdir "$d/$r"; git archive "$r" | tar -x -C "$d/$r"; kustomize build "$d/$r/deploy/k8s/overlays/prod" > "$d/$r.yaml"; done
+   diff "$d/$BACK_REV.yaml" "$d/$SWITCH_REV.yaml"    # exactly one line: the key of the reference
+   ```
+
+   More than that line means that something else merged in between: revert the switch, release the other change, and begin
+   again.
+2. **Preflight, wet gate, save the way back, flash** (steps 3 to 5 of the signed flash). The flash uses the default OTA
+   key, because the controller still runs the old password. Save the way back with `--ota-key ota_password_next`: it is
+   needed only when the new image runs. Record U0, and the time right before the Job as T:
+
+   ```sh
+   T=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+   ```
+
+3. **See which image runs,** from the ingestor's log, not from the database. First run `ingestor_field`: it must print
+   `ESP32_API_KEY`, and the table below holds only then. If it prints `ESP32_API_KEY_NEXT`, somebody has synced already and
+   the meaning is reversed: `Connected to ESP32` is the new image, `Invalid encryption key` the old one.
+   The ingestor tries again every 30 seconds. Give it five minutes after the Job has ended:
+
+   ```sh
+   k logs deploy/verdify-ingestor -c ingestor --since-time="$T" | sed -nE 's/^([^ ]+) .*(Invalid encryption key|Connected to ESP32).*/\1 \2/p; t; s/^([^ ]+) .*ESP32 connection error.*/\1 other connection error/p' | tail -20
+   ```
+
+   | Log since T | Meaning | Next |
+   |---|---|---|
+   | `Invalid encryption key` at two or more times, 30 seconds apart, as the newest entries | The controller answers and refuses the old key: the new image runs. This is also the proof that the old key is refused. Save the lines | Step 4 |
+   | `Connected to ESP32` as the newest entry, or the connection never broke | The old image runs | Do not switch a client. Read the `RV` rows of "6. The device decides". To end here: "Way back", point A. If `Invalid encryption key` stands anywhere since T, the new image ran and the controller went back by itself: point B without its flash |
+   | Only other connection errors for five minutes | Dark: neither image answers | Do not switch a client. "Way back", point B |
+
+4. **Switch both clients at once.** Neither waits for the other.
+   - *Ingestor:* submit the whole sync at `SWITCH_REV` with the procedure of [laptop-operator.md](laptop-operator.md)
+     section 2. If the sync fails or stops before it reaches the ingestor, do not repeat it blindly: run
+     `ingestor_key ESP32_API_KEY_NEXT`. Git already says the same, so the next sync changes nothing.
+   - *Home Assistant:* send it the new key from the field `ESP32_API_KEY_NEXT`, by its own procedure. It asks for a key only after it
+     has met the refusal, so this can take some minutes.
+5. **Prove both clients.** `k rollout status deployment/verdify-ingestor --timeout=180s`, then
+   `bash scripts/wait-for-firmware-version.sh "$V" --timeout 300`. The table of "6. The device decides" holds from here, with its times counted
+   from the ingestor's connection. `bash scripts/k3s-smoke.sh device-monitor` shows exactly one connection. In Home
+   Assistant the entry is loaded and its readings carry a time after the restart.
+
+   A client that had the new key and is refused, or an ingestor with the old key that connects, means that the
+   controller went back to the old image by itself: go to "Way back", without the flash. If the ingestor is not connected 15
+   minutes after the refusal of step 3, go back with the flash. The 15 minutes are a judgement call. The row there
+   follows from what is live, not from the step that you were at.
+6. **Post-flash checks, close-out and pin** (steps 7 and 8 of the signed flash). Count the times of the table from the
+   ingestor's connection where that is later than B.
+7. **Prove that the old OTA password is refused, once.** Do this before the promotion and after the wet gate, with the bytes
+   that run already, so that an upload that is accepted by mistake changes nothing but the restart:
+
+   ```sh
+   python3 scripts/firmware-release-job.py flash --revision "$CAND_REV" --expected "$CAND_MANIFEST" --name JOB_NAME --submit
+   k wait job/JOB_NAME --for=condition=Failed --timeout=660s
+   k logs job/JOB_NAME -c flash-reviewed-artifact    # must say: Authentication invalid
+   ```
+
+   The variables of the preflight must still be exported. If the preflight refuses, wait until its cause is gone: no override here.
+   The default key is still the old password here. The Job ends Failed, which is right: delete it by name. `uptime_s`
+   goes on. If the upload is accepted, the password did not change: stop, and do not promote.
+8. **Promote,** when all of the above has passed. Nothing is urgent here: the state before the promotion is stable, also
+   through restarts and whole syncs, because `main` names the staged field. But make no default build in between, since it
+   would carry the old key. The promotion needs a free moment for encrypted changes: ask the maintainer first
+   whether encrypted files can merge now, and wait until they can.
+   1. One change in the secret bundle: `ESP32_API_KEY` takes the value of `ESP32_API_KEY_NEXT`, which stays, and the OTA
+      fields change as step 6 of the OTA rotation says. Record the commit before it as `OLD_SECRETS`,
+      for the way back. The ingestor does not restart and notices nothing.
+   2. After the sync of the Secrets, save the way back again, without `--ota-key`.
+   3. Revert the switch pull request and sync the whole Application. The ingestor restarts and must connect: that proves
+      that `ESP32_API_KEY` holds the new key. On `Invalid encryption key`, run `ingestor_key ESP32_API_KEY_NEXT`,
+      and let nobody sync the Application until the value is corrected.
+   4. When no workload names the staged field, drop it from the secret bundle. A pod whose field is missing does not start:
+
+      ```sh
+      k get deploy,statefulset,cronjob,job,pod -o json | jq -r '.items[] | select(.spec | tostring | contains("ESP32_API_KEY_NEXT")) | .kind + "/" + .metadata.name'
+      ```
+
+      It must print nothing but finished build Jobs of the rotation and their Pods.
+
+#### Way back
+
+The image goes first, then the clients: a client can only use the key of the image that runs. Send the old release as
+"Rollback" says, with the OTA key of the table, which the commands there do not show. For B, C and D:
+
+```sh
+python3 scripts/firmware-release-job.py flash --revision "$RB_REV" --expected "$RB_MANIFEST" --ota-key ota_password_next --name JOB_NAME --submit
+```
+
+When the ingestor is not connected, the preflight refuses for stale telemetry. Then put the written override of
+"Rollback" before this command, or send the saved file when the helper cannot run.
+
+**Choose the row by what is live:** the field that `ingestor_field` prints, and whether Home Assistant answered
+`reauth_successful`. If the controller went back by itself, the same row holds without the flash. If only Home Assistant is
+switched, take row B for the ingestor and row D for Home Assistant.
+
+| Point | State | OTA key of the flash | Ingestor afterwards | Home Assistant afterwards |
+|---|---|---|---|---|
+| A | The switch is merged, and the new image never ran | no flash | Nothing, if `ingestor_field` prints `ESP32_API_KEY`; otherwise `ingestor_key ESP32_API_KEY`. Revert the switch pull request | Nothing |
+| B | The new image runs, or the controller is dark, and no client is switched | `ota_password_next` | Nothing: it connects by itself within a minute or two. Revert the switch pull request | `reload_entry`, no key |
+| C | The ingestor is switched, Home Assistant is not | `ota_password_next` | Back to `ESP32_API_KEY` | `reload_entry`, no key |
+| D | Both are switched, no promotion | `ota_password_next` | Back to `ESP32_API_KEY` | Send the old key from `ESP32_API_KEY` |
+| E | After the promotion | default | First the Secrets, then the pod: below | Send the old key from `ESP32_API_KEY` as it was at `OLD_SECRETS` |
+
+**See that the old image runs** before you touch a client. An ingestor with the old key connects by itself. An ingestor
+with the new key logs `Invalid encryption key`. `Authentication invalid` on this flash in the dark case can mean that the
+old image is still there. This is the one exception to "Stop retrying" in the table under "Rollback": wait 120 s and
+try once with the default key. If that is refused too, stop and report.
+
+**The ingestor back to `ESP32_API_KEY` (C and D).** Submit the whole sync at `BACK_REV`, then revert the switch pull request, so
+that `main` says the same. If anything else has merged after the switch, revert first and sync at that merge instead,
+because `BACK_REV` would take the other change back as well. When the sync does not work, `ingestor_key ESP32_API_KEY` and
+the revert do the same. Until the revert is merged, a whole sync of `main` would cut the ingestor off again.
+
+**After the promotion (E).** The flash does not wait for the Secrets: the controller goes on by itself meanwhile. After it, make one
+change in the secret bundle that gives `ESP32_API_KEY`, `ota_password` and `ota_password_next` the values they had at
+`OLD_SECRETS`, and `ESP32_API_KEY_NEXT` the new key. A plain `git revert` works only while nothing else has changed
+the encrypted files. After its sync, restart the ingestor:
+
+- the switch is already reverted: `k rollout restart deployment/verdify-ingestor`;
+- it is not: `ingestor_key ESP32_API_KEY`, and revert the switch.
+
+If no encrypted file can merge at that moment, the ingestor stays disconnected until one can. So promote only when all
+checks have passed.
+
+**Afterwards,** for B to E: `wait-for-firmware-version.sh "$RV"`, the sweep, `device-monitor`, the pin back to `$RV`, and readings in
+Home Assistant with a new time. The controller answers to the old password again. `ota_password` holds it, so a later
+flash uses the default key; at E that is true only after the change in the secret bundle has synced, and until then the
+key is `ota_password_previous`. The staged values stay, and the signed release can be sent again.
 
 ### Rollback
 

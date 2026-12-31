@@ -184,7 +184,7 @@ def pin_expected_version(kube: list[str], version: str, submit: bool) -> dict:
 
 
 OTA_KEYS = ("ota_password", "ota_password_next", "ota_password_previous")
-# The fields of verdify-app-secrets a build may compile in. The ingestor always reads the first one.
+# The fields of verdify-app-secrets a build may compile in. The ingestor reads the first one outside a key rotation.
 API_KEYS = ("ESP32_API_KEY", "ESP32_API_KEY_NEXT")
 
 
