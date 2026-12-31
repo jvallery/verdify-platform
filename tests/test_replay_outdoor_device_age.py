@@ -175,7 +175,8 @@ def test_a_refresh_continues_the_stored_export(tmp_path):
     answers = {
         "ranked_climate": "ts\ttemp_avg\n2026-12-23 05:00:20+00\t71\n",
         "setpoint_snapshot": 'ts\tconfig_payload\n2026-12-23 05:00:00+00\t"{""temp_high"": 79}"\n',
-        "system_state": "ts\tentity\tvalue\n",
+        "observational_source_events": "ts\tevent_id\n",  # before system_state, which its query names too
+        "system_state": "ts\tentity\tvalue\n2026-12-23 05:00:00+00\toccupancy\toccupied\n",
         "equipment_state": "ts\tequipment\tstate\n",
     }
     for name, answer in answers.items():
@@ -202,5 +203,8 @@ def test_a_refresh_continues_the_stored_export(tmp_path):
         ("71", "79", ""),
     ]
     assert "c.ts > TIMESTAMPTZ '2026-10-02 05:00:10.5+00' AND" in (tmp_path / "ranked_climate.sql").read_text()
+    # The stored file is public: a new row does not say whether somebody was in the greenhouse.
+    assert rows[-1]["occupied"] == ""
+    assert "occupancy" not in (tmp_path / "system_state.sql").read_text()
     # Only the readbacks of the new rows, with the newest value of each setting before them.
     assert "TIMESTAMPTZ '2026-12-23T05:00:20+00:00'" in (tmp_path / "setpoint_snapshot.sql").read_text()
