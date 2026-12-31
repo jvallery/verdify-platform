@@ -1,5 +1,5 @@
 #!/bin/bash
-# export-replay-overrides.sh — Export climate + occupancy + outdoor sensors +
+# export-replay-overrides.sh — Export climate + outdoor sensors +
 # equipment_state + mode_reason as-of joins for the replay harness.
 #
 # Originally built for Sprint 16 OBS-1e. Phase-0 stabilization plan extended
@@ -58,6 +58,7 @@ fi
 #   eq_<relay>            — forward-filled equipment_state at row ts (0/1)
 #   mode_reason           — sprint-15.1 diagnostic enum; drives invariant #10
 #   greenhouse_state      — for invariant #6 transition counting
+#   occupied              — empty in every new row: the file is public, and no replay reads it
 # The production database, read only, unless VERDIFY_DB_BACKEND names another way (lib/psql-verdify.sh).
 . "$(dirname "${BASH_SOURCE[0]}")/lib/psql-verdify.sh"
 # Export each ordered source once, then perform the as-of merge locally.  The
@@ -229,7 +230,7 @@ COPY (
             ) AS previous_value
         FROM system_state
         WHERE greenhouse_id = 'vallery'
-          AND entity IN ('occupancy', 'greenhouse_state', 'mode_reason')
+          AND entity IN ('greenhouse_state', 'mode_reason')
     )
     SELECT greenhouse_id, ts, entity, value
     FROM ordered
@@ -478,9 +479,7 @@ try:
                 value = config.get(parameter, "")
                 output[output_name] = "" if value is None else value
 
-            output["occupied"] = (
-                "t" if system.get("occupancy") == "occupied" else "f"
-            )
+            output["occupied"] = ""  # the repository is public: nobody's presence is exported
             output["greenhouse_state"] = system.get("greenhouse_state", "")
             output["mode_reason"] = system.get("mode_reason", "")
             for name in equipment_names:

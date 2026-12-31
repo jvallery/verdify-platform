@@ -12,6 +12,8 @@
 // Besides the recorded traces it runs three injected ones made from the same rows: the temperature lifted to
 // 100 F and above for a span, lowered to 40 F and below for a span, and NaN indoor and outdoor readings.
 // It reports the drying start/stop pairs and the starts per relay.
+// The record must hold at least 28 days since the present law took over (kPresentLawSince); `make replay-corpus-refresh`
+// continues it. A run with max_rows reads only the oldest rows and leaves this check out.
 //
 // Usage: gzip -dc firmware/test/data/replay_overrides.csv.gz | test_climate_law_replay [max_rows]
 
@@ -29,6 +31,11 @@
 #include <vector>
 
 namespace L = climate_law;
+
+// The first recorded state of the present climate law on the controller (UTC). A new law moves it.
+static const char* const kPresentLawSince = "2026-11-16 22:03:00+00";
+static constexpr double kPresentLawMinDays = 28.0;
+static constexpr int kMaxHoldS = 300;  // a row counts until the next one, at most this long
 
 struct Row {
     double t_s;  // seconds since the first row
@@ -55,6 +62,19 @@ static double parse_ts(const std::string& s) {
     const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     const double days = double(era) * 146097 + double(doe) - 719468;
     return days * 86400.0 + h * 3600.0 + mi * 60.0 + sec;
+}
+
+// How long a row holds: until the next row, 1 s to kMaxHoldS (a longer gap is a restart of the trace's clock).
+static int hold_s(const std::vector<Row>& rows, size_t i) {
+    const double next = i + 1 < rows.size() ? rows[i + 1].t_s : rows[i].t_s + 60;
+    const long secs = std::lround(next - rows[i].t_s);
+    return secs < 1 ? 1 : secs > kMaxHoldS ? kMaxHoldS : int(secs);
+}
+
+// A row the law can be judged on: indoor readings and the recorded band.
+static bool usable(const Row& w) {
+    return std::isfinite(w.T) && std::isfinite(w.vpd) && std::isfinite(w.dp) && std::isfinite(w.band.low) &&
+           std::isfinite(w.band.high) && std::isfinite(w.band.vpd_low) && std::isfinite(w.band.vpd_high);
 }
 
 static int failures = 0;
@@ -90,11 +110,7 @@ static Stats run_trace(const std::vector<Row>& rows, const char* name) {
     double fan_run[2] = {0, 0};
     for (size_t i = 0; i < rows.size(); ++i) {
         const Row& w = rows[i];
-        // hold each row until the next (at most 5 minutes; a longer gap is a restart of the trace's clock)
-        const double next = i + 1 < rows.size() ? rows[i + 1].t_s : w.t_s + 60;
-        int secs = int(std::lround(next - w.t_s));
-        if (secs < 1) secs = 1;
-        if (secs > 300) secs = 300;
+        const int secs = hold_s(rows, i);
         L::Inputs u{};
         u.T = w.T;
         u.vpd = w.vpd;
@@ -225,6 +241,15 @@ int main(int argc, char** argv) {
         return 1;
     }
     std::printf("climate law replay: %zu recorded rows\n", rows.size());
+    if (max_rows <= 0) {
+        const double since = parse_ts(kPresentLawSince) - t0;
+        double days = 0;
+        for (size_t i = 0; i < rows.size(); ++i)
+            if (rows[i].t_s >= since && usable(rows[i])) days += hold_s(rows, i) / 86400.0;
+        std::printf("  %.1f days of usable rows since the present law (%s)\n", days, kPresentLawSince);
+        if (days < kPresentLawMinDays)
+            fail("fewer than 28 days of usable rows under the present law (make replay-corpus-refresh)", kPresentLawSince);
+    }
     run_trace(rows, "recorded");
     // injected traces: a span lifted to 100 F and above, lowered to 40 F and below, and NaN readings
     const size_t span_from = rows.size() / 3, span_to = span_from + std::min<size_t>(rows.size() / 10, 600);
