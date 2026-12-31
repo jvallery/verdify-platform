@@ -732,9 +732,12 @@ python3 scripts/firmware-release-job.py flash --revision "$RB_REV" --expected "$
 When the ingestor is not connected, the preflight refuses for stale telemetry. Then put the written override of
 "Rollback" before this command, or send the saved file when the helper cannot run.
 
-**Choose the row by what is live:** the field that `ingestor_field` prints, and whether Home Assistant answered
-`reauth_successful`. If the controller went back by itself, the same row holds without the flash. If only Home Assistant is
-switched, take row B for the ingestor and row D for Home Assistant.
+**Choose the row by what is live.** First the promotion: `k describe secret verdify-firmware-ota` shows names and sizes
+only. If it does not list `ota_password_next`, the promotion has synced: row E, whatever `ingestor_field` prints. If the
+promotion is merged but has not synced, wait for the sync, then take row E. Only before that choose between A and D, by the
+field that `ingestor_field` prints and by whether Home Assistant answered `reauth_successful`. If only Home Assistant is
+switched, take row B for the ingestor and row D for Home Assistant. If the controller went back by itself, the same row
+holds without the flash.
 
 | Point | State | OTA key of the flash | Ingestor afterwards | Home Assistant afterwards |
 |---|---|---|---|---|
