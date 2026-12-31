@@ -289,4 +289,4 @@ images:
     digest: sha256:38cfc6f661dbadcccfe2d6b98dac0bd89c4caecf9bb14a24856019215df08a92
   - name: ghcr.io/verdifyconsultancy/verdify-lab-publisher-k3s
     newName: registry.vallery.net/verdifyconsultancy/verdify-lab-publisher-k3s
-    digest: sha256:119b5eed1b26274aa740b31b8f74df7306c3ff23c151de88a478a7d539d57f0f
+    digest: sha256:c049d7da079196a90468ef78e1ccaaf77ef538c917d026e5f47b2f9b069be6e9
