@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -130,6 +131,25 @@ DUMMY = (
 )
 
 
+# The release builder's own program. It finds the credentials in the C++ that ESPHome generates, and a new ESPHome may
+# write them in another form (2026.12 did). The dummies have the same form as the real ones.
+RELEASE_PROGRAM = Path(__file__).resolve().parents[2] / "deploy/k8s/components/firmware-builder/firmware_release.py"
+DUMMY_CREDENTIALS = {
+    key.upper(): value
+    for key, value in (line.split(": ", 1) for line in DUMMY.splitlines())
+    if key in ("wifi_ssid", "wifi_password", "ota_password")
+}
+
+
+def credential_gate(main_cpp, binary):
+    """Refuse a build in which the release builder would not find the credentials it was compiled with."""
+    spec = importlib.util.spec_from_file_location("firmware_release", RELEASE_PROGRAM)
+    release = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(release)
+    release.check_credentials(main_cpp, binary, DUMMY_CREDENTIALS)
+    print(f"FIRMWARE_CREDENTIAL_CHECK target={TARGET} PASS", flush=True)
+
+
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -229,6 +249,7 @@ def main():
         binary = project / "build/firmware.ota.bin"
         if not binary.is_file() or not binary.stat().st_size:
             raise RuntimeError("compiler succeeded without OTA-format binary")
+        credential_gate(project / "src/main.cpp", binary)
         image_size_gate(binary.stat().st_size)
         partition_table = partition_table_gate(project / "build/partition_table/partition-table.bin")
         sdkconfig = sdkconfig_gate(project / "sdkconfig.greenhouse")

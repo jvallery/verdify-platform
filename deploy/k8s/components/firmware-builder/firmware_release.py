@@ -178,8 +178,10 @@ def c_string_bytes(literal: bytes) -> bytes:
 
 
 def setter_literals(source: bytes, setter: str) -> list[bytes]:
-    pattern = rb"(?:\.|->)" + setter.encode() + rb'\(("(?:[^"\\]|\\.)*")\);'
-    return [c_string_bytes(literal) for literal in re.findall(pattern, source, flags=re.S)]
+    # Since 2026.12 ESPHome writes the Wi-Fi ones as ESPHOME_F("..."), which is the plain literal on the ESP32.
+    text = rb'"(?:[^"\\]|\\.)*"'
+    pattern = rb"(?:\.|->)" + setter.encode() + rb"\((ESPHOME_F\()?(" + text + rb")(?(1)\))\);"
+    return [c_string_bytes(literal) for _, literal in re.findall(pattern, source, flags=re.S)]
 
 
 def check_credentials(main_cpp: Path, binary: Path, environ: Mapping[str, str]) -> dict:
