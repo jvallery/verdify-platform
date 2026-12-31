@@ -216,6 +216,24 @@ def test_a_commit_outside_main_is_refused(folder, action, submit):
     assert result.stdout == ""
 
 
+@pytest.mark.parametrize("action", ["verify", "flash", "inspect", "pin"])
+@pytest.mark.parametrize("field", ["ESP32_API_KEY", "ESP32_API_KEY_NEXT"])
+def test_the_api_key_field_is_refused_outside_a_build(folder, action, field):
+    result = folder.run(action, folder.on_main, "--api-key", field, "--submit")
+    assert result.returncode == 64 and "--api-key is for a build only" in result.stderr
+    assert folder.created() is None and not (folder.stub / "calls").exists()
+
+
+def test_a_staged_build_is_created_and_an_unknown_field_is_not(folder):
+    for field in ("", "ANOTHER_FIELD"):
+        refused = folder.run("build", folder.on_main, "--api-key", field, "--submit")
+        assert refused.returncode == 64 and "takes the name of a field" in refused.stderr
+        assert "ANOTHER_FIELD" not in refused.stdout + refused.stderr
+        assert folder.created() is None
+    assert folder.run("build", folder.on_main, "--api-key", "ESP32_API_KEY_NEXT", "--submit").returncode == 0
+    assert folder.created()["metadata"]["annotations"]["verdify.io/api-secret-key"] == "ESP32_API_KEY_NEXT"
+
+
 def test_the_way_back_is_never_built(folder):
     """Not even when the caller names the listed manifest."""
     for extra in ([], ["--expected", MANIFEST]):

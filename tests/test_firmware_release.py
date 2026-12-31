@@ -684,6 +684,18 @@ def generated_main(credentials=CREDENTIALS, wrapped=False, **literals) -> bytes:
     return b"\n".join(lines) + b"\n"
 
 
+API_BYTES = base64.b64decode(CREDENTIALS["API_ENCRYPTION_KEY"])
+
+
+def generated_api(value=API_BYTES, name=b"noise_psk") -> bytes:
+    """What ESPHome generates for the API input: one global array and the setter that points at it."""
+    items = ", ".join(str(b) for b in value).encode()
+    return (
+        b"static constexpr uint8_t " + name + b"[] PROGMEM = {" + items + b"};\n"
+        b"  ha_api->set_noise_psk(" + name + b");\n"
+    )
+
+
 def image_of(*values: bytes) -> bytes:
     return b"\xe9firmware\0" + b"\0pad\0".join(values) + b"\0tail"
 
@@ -711,10 +723,15 @@ def write_build(tmp_path, main: bytes, image: bytes):
 )
 def test_secrets_yaml_loads_back_exactly_and_is_private(tmp_path, value):
     path = tmp_path / "secrets.yaml"
-    environ = {**dict.fromkeys(release.SECRET_KEYS.values(), value), **NETWORK}
+    api = CREDENTIALS["API_ENCRYPTION_KEY"]  # The one input with a fixed form.
+    environ = {**dict.fromkeys(release.SECRET_KEYS.values(), value), "API_ENCRYPTION_KEY": api, **NETWORK}
     release.write_secrets(path, environ)
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
-    assert yaml.safe_load(path.read_text()) == {**dict.fromkeys(release.SECRET_KEYS, value), **NETWORK_YAML}
+    assert yaml.safe_load(path.read_text()) == {
+        **dict.fromkeys(release.SECRET_KEYS, value),
+        "api_encryption_key": api,
+        **NETWORK_YAML,
+    }
     # Never overwrites a file it did not create.
     with pytest.raises(OSError):
         release.write_secrets(path, environ)
@@ -779,18 +796,76 @@ def test_check_credentials_refuses_before_archive_and_stays_value_blind(tmp_path
 
 def test_check_credentials_command_reports_and_refuses_with_its_exit_code(tmp_path, monkeypatch, capsys):
     encoded = [value.encode() for value in CREDENTIALS.values()]
-    main_cpp, binary = write_build(tmp_path, generated_main(), image_of(*encoded))
+    main_cpp, binary = write_build(tmp_path, generated_main() + generated_api(), image_of(*encoded, API_BYTES))
     for name, value in CREDENTIALS.items():
         monkeypatch.setenv(name, value)
     argv = ["firmware_release.py", "check-credentials", "--main-cpp", str(main_cpp), "--binary", str(binary)]
     monkeypatch.setattr("sys.argv", argv)
     assert release.main() == 0
-    assert json.loads(capsys.readouterr().out)["set_auth_password"]["equals_secret"] is True
+    report = json.loads(capsys.readouterr().out)
+    assert report["set_auth_password"]["equals_secret"] is True
+    assert report["set_noise_psk"] == {"arrays": 1, "equals_secret": True, "in_binary": 1}
+    # The API input alone is wrong: the command the builder runs before the signature still stops.
+    binary.write_bytes(image_of(*encoded))
+    assert release.main() == 64
+    assert "compile-time API input check failed" in capsys.readouterr().err
     binary.write_bytes(image_of(b"unrelated"))
     assert release.main() == 64
     captured = capsys.readouterr()
     assert "compile-time credential check failed" in captured.err
     assert not any(value in captured.out + captured.err for value in CREDENTIALS.values())
+
+
+OTHER_API_BYTES = bytes(range(100, 132))
+
+
+def assert_no_api_value(text):
+    for value in (API_BYTES, OTHER_API_BYTES):
+        assert base64.b64encode(value).decode() not in text
+        assert ", ".join(map(str, value[:4])) not in text
+
+
+@pytest.mark.parametrize(
+    "generated,compiled",
+    [
+        pytest.param(generated_api(OTHER_API_BYTES), OTHER_API_BYTES, id="the other field was compiled in"),
+        pytest.param(b"", API_BYTES, id="no API input"),
+        pytest.param(generated_api() + generated_api(OTHER_API_BYTES, b"noise_psk_2"), API_BYTES, id="two inputs"),
+        pytest.param(generated_api(API_BYTES[:31]), API_BYTES, id="short array"),
+        pytest.param(generated_api().replace(b"{0, 1", b"{0, 999"), API_BYTES, id="not a byte"),
+        pytest.param(b"ha_api->set_noise_psk(noise_psk);\n", API_BYTES, id="no array"),
+        pytest.param(generated_api().replace(b"psk(noise_psk)", b"psk(f(noise_psk))"), API_BYTES, id="unknown form"),
+        pytest.param(generated_api(), OTHER_API_BYTES, id="not in the binary"),
+    ],
+)
+def test_the_api_input_check_refuses_a_missing_or_wrong_input_without_its_value(tmp_path, generated, compiled):
+    main_cpp, binary = write_build(tmp_path, generated_main() + generated, image_of(compiled))
+    with pytest.raises(ValueError, match="compile-time API input check failed") as refused:
+        release.check_api_input(main_cpp, binary, CREDENTIALS)
+    assert_no_api_value(str(refused.value))
+
+
+@pytest.mark.parametrize("other_form", [False, True], ids=["decimal", "hex"])
+def test_the_api_input_check_passes_the_selected_input(tmp_path, other_form):
+    generated = generated_api()
+    if other_form:
+        items = ", ".join(f"0x{b:02X}" for b in API_BYTES).encode()
+        generated = b"static uint8_t const psk_2[] PROGMEM = {" + items + b"};\nid.set_noise_psk(psk_2);\n"
+    main_cpp, binary = write_build(tmp_path, generated, image_of(API_BYTES))
+    report = release.check_api_input(main_cpp, binary, CREDENTIALS)
+    assert report == {"set_noise_psk": {"arrays": 1, "equals_secret": True, "in_binary": 1}}
+
+
+@pytest.mark.parametrize("value", ["", "not base64!", base64.b64encode(b"short").decode(), "A" * 43 + "="])
+def test_a_malformed_api_input_stops_before_the_compile_without_its_value(tmp_path, value):
+    environ = {**CREDENTIALS, **NETWORK, "API_ENCRYPTION_KEY": value}
+    path = tmp_path / "secrets.yaml"
+    with pytest.raises(ValueError, match="API_ENCRYPTION_KEY") as refused:
+        release.write_secrets(path, environ)
+    assert not path.exists()
+    assert not value or value not in str(refused.value)
+    with pytest.raises(ValueError, match="API_ENCRYPTION_KEY"):
+        release.check_api_input(*write_build(tmp_path, generated_api(), image_of(API_BYTES)), environ)
 
 
 def parity_tree(tmp_path, running_values):
@@ -1037,6 +1112,54 @@ def test_ota_key_selects_the_rotation_key_and_refuses_others(action, component):
     assert ota_keys(jobs.make_job(template, action, SHA, expected, "fixture")) == {"ota_password"}
     with pytest.raises(ValueError, match="invalid OTA key"):
         jobs.make_job(template, action, SHA, expected, "fixture", "wifi_password")
+
+
+def job_template(component):
+    docs = yaml.safe_load_all((COMPONENT / component).read_text())
+    return next(d for d in docs if d["kind"] == "CronJob")
+
+
+def test_a_staged_api_key_changes_only_the_builders_input():
+    template = job_template("firmware-builder.yaml")
+    before = json.dumps(template)
+    default = jobs.make_job(template, "build", SHA, "", "fixture")
+    assert default == jobs.make_job(template, "build", SHA, "", "fixture", api_key="ESP32_API_KEY")
+    assert "ESP32_API_KEY_NEXT" not in json.dumps(default) and "verdify.io/api-secret-key" not in json.dumps(default)
+
+    staged = jobs.make_job(template, "build", SHA, "", "fixture", api_key="ESP32_API_KEY_NEXT")
+    assert json.dumps(template) == before
+    assert staged["metadata"]["annotations"].pop("verdify.io/api-secret-key") == "ESP32_API_KEY_NEXT"
+    env = {e["name"]: e for e in staged["spec"]["template"]["spec"]["initContainers"][0]["env"]}
+    ref = {"name": "verdify-app-secrets", "key": "ESP32_API_KEY_NEXT"}
+    assert env["API_ENCRYPTION_KEY"]["valueFrom"] == {"secretKeyRef": ref}
+    assert env["API_KEY_FIELD"]["value"] == "ESP32_API_KEY_NEXT"
+    # Exactly these two and nothing else.
+    env["API_KEY_FIELD"]["value"] = "ESP32_API_KEY"
+    env["API_ENCRYPTION_KEY"]["valueFrom"]["secretKeyRef"]["key"] = "ESP32_API_KEY"
+    assert staged == default
+
+
+@pytest.mark.parametrize("action", ["verify", "flash"])
+def test_only_a_build_takes_a_staged_api_key(action):
+    template = job_template("firmware-flasher.yaml")
+    with pytest.raises(ValueError, match="only a build"):
+        jobs.make_job(template, action, SHA, "b" * 64, "fixture", api_key="ESP32_API_KEY_NEXT")
+
+
+@pytest.mark.parametrize("field", ["", "esp32_api_key_next", "DB_PASSWORD", "ota_password_next"])
+def test_no_other_field_is_selected(field):
+    with pytest.raises(ValueError, match="invalid API key field"):
+        jobs.make_job(job_template("firmware-builder.yaml"), "build", SHA, "", "fixture", api_key=field)
+
+
+@pytest.mark.parametrize("name", ["API_KEY_FIELD", "API_ENCRYPTION_KEY"])
+def test_a_builder_template_without_the_staged_input_is_refused_but_still_builds_the_default(name):
+    template = job_template("firmware-builder.yaml")
+    builder = template["spec"]["jobTemplate"]["spec"]["template"]["spec"]["initContainers"][0]
+    builder["env"] = [e for e in builder["env"] if e["name"] != name]
+    with pytest.raises(ValueError, match="sync release tooling"):
+        jobs.make_job(template, "build", SHA, "", "fixture", api_key="ESP32_API_KEY_NEXT")
+    jobs.make_job(template, "build", SHA, "", "fixture")
 
 
 def test_verify_receipt_carries_the_elf_hash_the_c1_pin_needs(signed, tmp_path, capsys):

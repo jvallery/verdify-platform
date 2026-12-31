@@ -92,6 +92,10 @@ class FirmwareProfileTest(unittest.TestCase):
             'ap.set_ssid(ESPHOME_F("{WIFI_SSID}"));\nap.set_password(ESPHOME_F("{WIFI_PASSWORD}"));\n'
             'ota->set_auth_password("{OTA_PASSWORD}");\n'
         ).format(**MODULE.DUMMY_CREDENTIALS)
+        self.main_cpp += (
+            f"static constexpr uint8_t noise_psk[] PROGMEM = {{{', '.join(map(str, MODULE.DUMMY_API_KEY_TEXT))}}};\n"
+            "ha_api->set_noise_psk(noise_psk);\n"
+        )
 
     def tearDown(self):
         os.chdir(self.old)
@@ -130,7 +134,10 @@ class FirmwareProfileTest(unittest.TestCase):
             (out / "build/partition_table").mkdir(parents=True, exist_ok=True)
             (out / "src").mkdir(exist_ok=True)
             (out / "build/firmware.ota.bin").write_bytes(
-                b"NONDEPLOYABLE\0" + b"\0".join(v.encode() for v in MODULE.DUMMY_CREDENTIALS.values()) + b"\0"
+                b"NONDEPLOYABLE\0"
+                + b"\0".join(v.encode() for v in MODULE.DUMMY_CREDENTIALS.values())
+                + b"\0"
+                + MODULE.DUMMY_API_KEY_TEXT
             )
             (out / "src/main.cpp").write_text(self.main_cpp)
             (out / "build/partition_table/partition-table.bin").write_bytes(self.partition_table)

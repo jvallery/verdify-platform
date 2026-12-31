@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import binascii
 import hashlib
 import ipaddress
 import json
@@ -52,6 +53,10 @@ NETWORK_KEYS = {
 }
 # ESPHome setter in the generated main.cpp -> the environment variable it must carry.
 CREDENTIAL_SETTERS = {"set_ssid": "WIFI_SSID", "set_password": "WIFI_PASSWORD", "set_auth_password": "OTA_PASSWORD"}
+# The API input is no string in main.cpp: ESPHome decodes it to one byte array and passes that to this setter.
+API_SETTER = "set_noise_psk"
+API_INPUT = "API_ENCRYPTION_KEY"
+API_INPUT_BYTES = 32
 GENERATED_MAIN_CPP = "generated-src/firmware/.esphome/build/greenhouse/src/main.cpp"
 OMITTED_MAIN_CPP = b"// Generated main.cpp omitted from archive; use the source snapshot and ELF for diagnostics.\n"
 LOCATIONS_SCHEMA = "verdify.firmware-credential-locations/v1"
@@ -150,6 +155,17 @@ def controller_network(environ: Mapping[str, str]) -> dict[str, str]:
     return values
 
 
+def api_input(environ: Mapping[str, str]) -> bytes:
+    """The bytes ESPHome compiles for the API input, refused by its rules without naming the value."""
+    try:
+        value = base64.b64decode(environ.get(API_INPUT, ""), validate=True)
+    except (binascii.Error, ValueError):
+        value = b""
+    if len(value) != API_INPUT_BYTES or not any(value):
+        raise ValueError(f"{API_INPUT} is absent or not base64 of {API_INPUT_BYTES} bytes that are not all zero")
+    return value
+
+
 def write_secrets(path: Path, environ: Mapping[str, str]) -> None:
     """Write secrets.yaml from the environment with real escaping. Values never reach a log."""
     lines = [f"{key}: {yaml_double_quoted(value)}\n" for key, value in controller_network(environ).items()]
@@ -157,6 +173,8 @@ def write_secrets(path: Path, environ: Mapping[str, str]) -> None:
         if not environ.get(name):
             raise ValueError(f"{name} absent")
         lines.append(f"{key}: {yaml_double_quoted(environ[name])}\n")
+    # Before ESPHome reads the file: its message about a malformed value may quote the value.
+    api_input(environ)
     with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="ascii") as stream:
         stream.writelines(lines)
 
@@ -202,6 +220,40 @@ def check_credentials(main_cpp: Path, binary: Path, environ: Mapping[str, str]) 
         }
     if not all(entry["equals_secret"] and entry["in_binary"] for entry in report.values()):
         raise ValueError("compile-time credential check failed: " + json.dumps(report, sort_keys=True))
+    return report
+
+
+def byte_arrays(source: bytes, setter: str) -> list[bytes]:
+    """The byte array behind each call of the setter. An argument that is no single plain array gives b""."""
+    arrays = []
+    for name in re.findall(rb"(?:\.|->)" + setter.encode() + rb"\(([^;]*)\);", source):
+        declared = re.findall(
+            rb"\buint8_t (?:const )?" + re.escape(name) + rb"\[\] PROGMEM = \{([0-9A-Fa-fxX,\s]*)\};", source
+        )
+        try:
+            (body,) = declared
+            arrays.append(bytes(int(item, 0) for item in body.decode("ascii").split(",")))
+        except ValueError:
+            arrays.append(b"")
+    return arrays
+
+
+def check_api_input(main_cpp: Path, binary: Path, environ: Mapping[str, str]) -> dict:
+    """Prove, value-blind, that the build carries exactly the selected API input, once in main.cpp and in the binary.
+
+    Separate from CREDENTIAL_SETTERS, which also fixes the location index and the parity check of signed releases:
+    a way back that was signed before this check stays usable.
+    """
+    expected = api_input(environ)
+    arrays = byte_arrays(main_cpp.read_bytes(), API_SETTER)
+    entry = {
+        "arrays": len(arrays),
+        "equals_secret": arrays == [expected],
+        "in_binary": binary.read_bytes().count(expected),
+    }
+    report = {API_SETTER: entry}
+    if not (entry["equals_secret"] and entry["in_binary"]):
+        raise ValueError("compile-time API input check failed: " + json.dumps(report, sort_keys=True))
     return report
 
 
@@ -511,7 +563,9 @@ def main() -> int:
         if args.action == "secrets-yaml":
             write_secrets(args.output, os.environ)
         elif args.action == "check-credentials":
-            print(json.dumps(check_credentials(args.main_cpp, args.binary, os.environ), sort_keys=True))
+            report = check_credentials(args.main_cpp, args.binary, os.environ)
+            report.update(check_api_input(args.main_cpp, args.binary, os.environ))
+            print(json.dumps(report, sort_keys=True))
         elif args.action == "archive-source":
             environ = dict(os.environ)
             if not all(environ.get(name) for name in CREDENTIAL_SETTERS.values()) and args.secrets_file:
