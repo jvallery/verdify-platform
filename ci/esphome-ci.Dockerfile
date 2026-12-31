@@ -15,10 +15,10 @@
 # (path impact, profile esphome-ci); repin the ci-esphome job_image in estate-ci
 # runners.yaml.
 #
-# Base: ESPHome 2026.11.1 (#1989), the zot mirror of the upstream index digest
+# Base: ESPHome 2026.12.3 (#1989), the zot mirror of the upstream index digest
 # (estate-ci mirrors.txt). Copies nothing from the repository.
 # ============================================================================
-FROM registry.vallery.net/jvallery/estate-ci/mirror/ghcr.io/esphome/esphome@sha256:eb1a5383cb1ce62df8683d7d728deaa5d8d78f0de0c6dccc9e3215cda53a1c6f
+FROM registry.vallery.net/jvallery/estate-ci/mirror/ghcr.io/esphome/esphome@sha256:0031eae10309bf8c5afaac5648098f10462d6641ac79c2b3af9fd17cf0232cad
 
 # #1965: take the Debian security updates the base image lacks (it ships none
 # of its own), and fail the build if linux-libc-dev or passwd is older than the
