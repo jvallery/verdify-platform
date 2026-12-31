@@ -63,6 +63,7 @@ resources. No hook runs, so no migration and no password change does either, and
 - PVC/Longhorn health: all PVCs Bound, no degraded Longhorn volumes.
 - Public behavior: lab site + API endpoints respond normally.
 - The next scheduled run of each periodic job (`verdify-db-backup`, `verdify-db-base-backup`,
+  `verdify-backup-observe-dump`, `verdify-backup-observe-base`,
   `verdify-db-restore-drill` on Mondays, `verdify-band-curve-refresh`, `verdify-lab-publisher`, `verdify-greenhouse-brief`, `verdify-vision`) succeeds.
 
 Note the revision, the operation result and the smoke output on the release's pull request.

@@ -3,7 +3,7 @@ repos:
     # Must stay within one minor of the ruff in uv.lock, which CI installs.
     # v0.11 and v0.15 disagree on how `mcp.server.fastmcp` is classified in isort —
     # leaving them apart causes a commit/CI ping-pong on mcp/server.py import order.
-    rev: v0.15.10
+    rev: v0.17.8
     hooks:
       - id: ruff
         args: [--config, pyproject.toml, --fix, --exit-non-zero-on-fix]

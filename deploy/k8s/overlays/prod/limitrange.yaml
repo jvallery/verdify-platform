@@ -11,10 +11,11 @@
 #     explicitly from their own per-surface patches, not from here.
 #   * The `default` MEMORY limit (1Gi) is HIGH enough that no current
 #     verdify-prod container exceeds it EXCEPT ones that already declare their
-#     own memory limit (api/mcp/planner 1Gi, grafana, hermes 4Gi) — a container
+#     own memory limit (verdify-db 6Gi, hermes 4Gi, ...) — a container
 #     that already sets a limit is untouched by the LimitRange default. So the
-#     only containers that would adopt the 1Gi mem default are tiny ones
-#     (mqtt 2Mi, exporters ~10-20Mi) — no OOM risk.
+#     only containers that adopt the 1Gi mem default are the short ones without
+#     a limit: the wait-for-db init containers, the hermes seed-config init
+#     container and the verdify-migrate Job.
 #   * NO CPU `max` EITHER. A LimitRange `max.cpu` is ENFORCED by INJECTING that
 #     ceiling as the container's CPU LIMIT when the container declares no CPU
 #     limit of its own (verified by server dry-run: the ingestor template gets
@@ -23,8 +24,8 @@
 #     harms ESP32 keepalive). So this LimitRange governs MEMORY ceilings only
 #     and intentionally sets NO CPU `default` and NO CPU `max`. The stateless
 #     surfaces get their CPU limits explicitly from ha-serving-resources.yaml.
-#   * mem `max` is well above the largest existing limit (hermes 4Gi) so nothing
-#     running is rejected. min is tiny.
+#   * mem `max` (6Gi) equals the largest existing limit (verdify-db and the
+#     firmware builder) so nothing running is rejected; raise it before them. min is tiny.
 # Verify after apply: no pod enters OOMKilled / CPUThrottlingHigh, and a server
 # dry-run create of the ingestor template yields NO cpu limit.
 apiVersion: v1

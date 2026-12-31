@@ -33,7 +33,7 @@ No service here sends a message to a person by itself. The one exception is the 
 | The lamps' light limits differ from the values held on the dashboard, or else from the policy | next check | `lighting_cfg_threshold_drift` |
 | The daily reviewer wrote a climate value | next check | `reviewer_wrote_climate` |
 
-Rules outside this repository watch the services and ring by themselves: [the controller out of contact](../runbooks/controller-is-dead.md), crashed or without valid wall probes; more or fewer than one connection to it; the database down; its backup older than 26 hours; a public site down; and the alert path itself blind.
+Rules outside this repository watch the services and ring by themselves: [the controller out of contact](../runbooks/controller-is-dead.md), crashed or without valid wall probes; more or fewer than one connection to it; the database down; its backup older than 26 hours; the controller's free memory under 10 KiB in every one-minute low of the last two minutes (`VerdifyControllerHeapMinuteCritical`); a public site down; and the alert path itself blind.
 
 One of them watches the heat, since 23 December 2026: the gas furnace has been switched on for 15 minutes, the house is under 60 °F, and it is at least 1 °F colder than 10 minutes ago. It rings before `house_cold`, and the first steps are on the page [The house is cold](../runbooks/house-is-cold.md). When the electric heater alone fails, nothing rings, because the furnace is strong enough without it. On a mild day the electric heater can hide a furnace without a flame. So the dashboard also warns when the furnace was on for a whole hour above 25 °F outdoors (`furnace_saturated`).
 
@@ -44,9 +44,7 @@ One of them watches the heat, since 23 December 2026: the gas furnace has been s
 - **A light meter in the house that sticks at 0.** The lamps then stay on through their hours, for about $10 more a month in December and about $40 in June (calculated). A silent meter is reported (`sensor_offline`), and the lamps go by the weather station on the roof.
 - **Plants that do badly.** The sensors measure the air, the water and the soil, not the leaves.
 
-## To change an alert
-
-### Periodic ingestor task health
+## Periodic ingestor task health
 
 The operator API's existing `/metrics` exposes
 `verdify_ingestor_task_last_success_timestamp_seconds{task}` for every name in
@@ -80,7 +78,7 @@ in the separate refresh job and do not use these pools. Cancellation does not
 confirm a device write: the single-writer queue, lease and readback rules still
 decide its outcome.
 
-### Product alert changes
+## To change an alert
 
 - The condition and the severity are in the check's own code, with a test beside it: `tests/test_coverage_alerts*.py` for the rules, `tests/test_dashboard_db_*alerts*.py` for the queries.
 - A new type or a new `rule` needs its name in `verdify_schemas/alerts.py`. An alert that does not fit the model is stored as `alert_validation_failed` with the same severity, so a critical one still rings, without its own words.

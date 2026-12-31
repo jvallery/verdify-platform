@@ -12,6 +12,21 @@ asyncpg = pytest.importorskip("asyncpg")
 CHART = "verdify_grafana_runtime"
 LOGIN = CHART + "_login"
 LIGHTING = Path(__file__).resolve().parents[1] / "grafana/provisioning/dashboards/json/lighting.json"
+# The rows without occupancy that the scenario writes: each of these sources must show them, or its check saw nothing.
+VISIBLE_ROWS = {
+    "alert_log": 1,
+    "climate_action_log": 2,
+    "equipment_state": 2,
+    "maintenance_log": 1,
+    "sensor_registry": 1,
+    "setpoint_changes": 2,
+    "setpoint_snapshot": 2,
+    "system_state": 2,
+    "v_setpoint_velocity": 1,
+    "fn_read_v_setpoint_velocity()": 1,
+    "v_lighting_traceability_now": 1,
+    "fn_read_v_lighting_traceability_now()": 1,
+}
 
 
 async def check_chart_readers(chart):
@@ -31,16 +46,14 @@ async def check_chart_readers(chart):
     }
     sources = [name for (name,) in relations]
     sources.extend(f"{name}({arguments.get(name, '')})" for (name,) in functions)
-    assert {
-        "system_state",
-        "equipment_state",
-        "v_lighting_traceability_now",
-        "fn_read_v_lighting_traceability_now()",
-    } <= set(sources)
+    assert VISIBLE_ROWS.keys() <= set(sources)
     for source in sources:
-        assert not await chart.fetchval(
-            rf"SELECT EXISTS (SELECT FROM {CHART}.{source} r WHERE r::text ~* 'occup|\mocc\M|fixture_reason')"
-        ), source
+        rows, leaks = await chart.fetchrow(
+            rf"""SELECT count(*), count(*) FILTER (WHERE r::text ~* 'occup|\mocc\M|fixture_reason')
+            FROM {CHART}.{source} r"""
+        )
+        assert leaks == 0, source
+        assert rows >= VISIBLE_ROWS.get(source, 0), source
     for source in ("v_lighting_traceability_now", "fn_read_v_lighting_traceability_now()"):
         rows = await chart.fetch(
             f"SELECT occupancy_active, occupancy_lux_demand, expected_on, firmware_reason FROM {source}"
@@ -80,9 +93,14 @@ def test_chart_state_projection(campaign_dsn):
                     }.items()
                 ],
             )
-            await owner.execute("INSERT INTO equipment_state(ts,equipment,state) VALUES ($1,'occupancy',true)", ts)
+            await owner.execute(
+                "INSERT INTO equipment_state(ts,equipment,state) VALUES ($1,'occupancy',true), ($1,'heat1',false)", ts
+            )
             for name in ("setpoint_changes", "setpoint_snapshot"):
-                await owner.execute(f"INSERT INTO {name}(ts,parameter,value) VALUES ($1,'sw_occupancy_inhibit',1)", ts)
+                await owner.execute(
+                    f"INSERT INTO {name}(ts,parameter,value) VALUES ($1,'sw_occupancy_inhibit',1), ($1,'temp_low',60)",
+                    ts,
+                )
             await owner.execute(
                 """INSERT INTO climate_action_log(ts,climate_action,priority_axis,moisture_assist_state,
                 wet_assist_block_reason,fog_block_reason,source_system_state,candidate_summary,relay_truth)
@@ -104,8 +122,8 @@ def test_chart_state_projection(campaign_dsn):
         await owner.execute("""INSERT INTO alert_log(alert_type,message,details)
             VALUES ('sensor_offline','occupancy',NULL), ('test','test','{"tag":"occupancy"}')""")
         await owner.execute("""INSERT INTO sensor_registry(sensor_id,type,source_table,expected_interval_s)
-            VALUES ('occupancy','binary','equipment_state',30)""")
-        await owner.execute("INSERT INTO maintenance_log(equipment) VALUES ('occupancy')")
+            VALUES ('occupancy','binary','equipment_state',30), ('heat1','binary','equipment_state',30)""")
+        await owner.execute("INSERT INTO maintenance_log(equipment) VALUES ('occupancy'), ('heat1')")
         assert await owner.fetchval("SELECT occupancy_active FROM v_lighting_traceability_now WHERE light_key='main'")
         assert (
             await owner.fetchval("SELECT firmware_reason FROM v_lighting_traceability_now WHERE light_key='main'")

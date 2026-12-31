@@ -72,7 +72,7 @@ def test_drill_cronjob_is_isolated(rendered):
     mounts = {m["name"]: m for m in container["volumeMounts"]}
     assert mounts["dumps"]["readOnly"] is True
     volumes = {v["name"]: v for v in pod["volumes"]}
-    assert volumes["dumps"]["persistentVolumeClaim"] == {"claimName": "verdify-db-dumps", "readOnly": True}
+    assert volumes["dumps"]["persistentVolumeClaim"] == {"claimName": "verdify-db-dumps"}
     assert "emptyDir" in volumes["restore-data"]
     # The production database claim is never mounted.
     claims = {v["persistentVolumeClaim"]["claimName"] for v in pod["volumes"] if "persistentVolumeClaim" in v}

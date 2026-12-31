@@ -150,7 +150,7 @@ kubectl --context vallery -n verdify-prod exec job/verdify-backup-pair-restore-c
 
 CronJob `verdify-prod/verdify-db-restore-drill` (component
 `deploy/k8s/components/db-restore-drill`) runs the same restore every Monday at
-02:47 UTC, on a pair about 17 hours old. At run time
+02:47 UTC, on the pair of 02:17 UTC, about 30 minutes old. At run time
 `scripts/run-scheduled-restore-drill.sh` selects the newest stem that has its
 `.sha256` commit marker, runs `restore-backup-pair.sh` (pair verification,
 role replay, restore, Timescale chunk-ownership guard and fixtures, audit, the
@@ -175,7 +175,7 @@ exceeded:
 |---|---|---|
 | Achieved RPO: drill start minus the pair's stem time | 26 h (24 h plus dump schedule jitter) | `DRILL_MAX_RPO_SECONDS=93600` |
 | Measured RTO: drill start to the end of restore and audit | 1 h | `DRILL_MAX_RTO_SECONDS=3600` |
-| Drill interval | 7 days; `VerdifyDBRestoreDrillStale` (monitoring-stack) fires after 8 days without a successful run | CronJob schedule |
+| Drill interval | 7 days; `VerdifyDbRestoreDrillStale` (monitoring-stack) fires after 8 days without a successful run | CronJob schedule |
 
 Read the receipt from the Job log or the Pod termination message:
 

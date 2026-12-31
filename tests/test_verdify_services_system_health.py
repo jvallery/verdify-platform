@@ -21,6 +21,7 @@ import pytest
 import yaml
 
 from verdify_services import system_health as sh
+from verdify_services.reads import HEARTBEAT_STALE_S
 
 ROOT = Path(__file__).resolve().parents[1]
 OPENAPI = yaml.safe_load((ROOT / "docs/design/dashboard/openapi/dashboard-api.v1.yaml").read_text())
@@ -523,6 +524,24 @@ def test_delivery_from_live_rows():
     assert body["dispatcher_stage"] == "ordinary"
     assert body["readback_pass"] == {"at": "2026-11-17T15:59:20Z", "stored": 2, "of": 102}
     assert not any("24 hours" in sql for sql, _ in conn.calls)
+
+
+@pytest.mark.parametrize("age", [HEARTBEAT_STALE_S, HEARTBEAT_STALE_S + 1, None])
+def test_the_dispatcher_stage_is_unknown_when_the_ingestor_is_dead(age):
+    """The stage is written only when it changes: a dead ingestor leaves "ordinary" behind."""
+    statements = sh.DELIVERY_STATEMENTS[24]
+    state = [row for row in STATE if row["entity"] != "ingestor_heartbeat"]
+    if age is not None:
+        state.append({"entity": "ingestor_heartbeat", "ts": NOW - timedelta(seconds=age), "value": "alive"})
+    rows = {
+        statements["delivery"]: [],
+        statements["latency"]: {"p50_s": None, "p95_s": None, "confirmed": 0},
+        statements["failing"]: [],
+        sh.STATE_ROWS_SQL: state,
+    }
+    result = run(sh.delivery(FakeConn(rows, {statements["oldest"]: 0.0})))
+    assert result.dispatcher_stage == ("ordinary" if age == HEARTBEAT_STALE_S else None)
+    assert result.readback_pass.stored == 2  # it carries its own time
 
 
 def test_no_confirmations_and_no_state_are_null():

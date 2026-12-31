@@ -5,8 +5,10 @@
 # RE-RUNNABLE: on a populated DB the runner verifies the core schema and, when
 # the owning overlay explicitly enables VERDIFY_MIGRATE_LEDGER, applies only
 # pending numbered migrations under an advisory lock with exact SHA receipts.
-# On a fresh DB it first builds the schema snapshot and repairs hypertable
-# metadata. The hook-delete-policy replaces the Job on every sync.
+# On an empty DB without that flag it loads db/schema.sql and stamps every
+# migration in the ledger, in one transaction (ordinary tables, no hypertables).
+# With the flag, as in production, it refuses an empty DB: restore a copy first.
+# The hook-delete-policy replaces the Job on every sync.
 # Exception: a candidate image containing C0 migrations 240–248 delegates to
 # the explicitly contracted nine-file exact-boundary profile BEFORE
 # replay/bootstrap, including on a fresh DB. Migration 240 changes the
@@ -71,12 +73,12 @@ spec:
       containers:
         - name: migrate
           # verdify-migrate (db/Dockerfile.migrate): a thin psql client carrying
-          # db/schema.sql + migration 000. Pinned to a sha-<gitsha> by the
+          # db/schema.sql + the migrations. Pinned to a sha-<gitsha> by the
           # overlay/CI image-pin; `latest` here is the kustomize validation tag.
           image: ghcr.io/verdifyconsultancy/verdify-migrate  # pinned to a @sha256 digest by the kustomization images: transformer
           # Real runner: verify a populated DB then apply explicitly enabled
-          # ledgered migrations, or build schema.sql + migration 000 only for a
-          # genuinely fresh DB. DB_HOST/DB_NAME/DB_USER come from verdify-config;
+          # ledgered migrations, or build schema.sql + the ledger only for an
+          # empty DB without ledger delivery. DB_HOST/DB_NAME/DB_USER come from verdify-config;
           # DB_PASS comes from the Secret reference below.
           command: ["/usr/local/bin/migrate.sh"]
           envFrom:

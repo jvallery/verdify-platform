@@ -3,11 +3,11 @@
 # allow-db-from-base-backup: the base-backup pod's one connection to verdify-db
 # (pg_backup_start/pg_backup_stop); the data itself is read from the volume.
 #
-# verdify-db-archive-egress: the archive endpoint for the three pods that use it:
-# verdify-db (barman-cloud-wal-archive), the base backup and the PITR drill
-# (read-only key). verdify-db and the base backup are also under
-# egress-local-only, so this rule keeps their path explicit; the drill is
-# excluded from egress-local-only and has only this rule and DNS
+# verdify-db-archive-egress: the archive endpoint for the four pods that use it:
+# verdify-db (barman-cloud-wal-archive), the base backup, and with the read-only key
+# the PITR drill and the backup observer. All but the drill are also under
+# egress-local-only, which opens this namespace and DNS only, so this rule is their
+# one way to the archive; the drill is excluded from it and has only this rule and DNS
 # (components/db-pitr-drill).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

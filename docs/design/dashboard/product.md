@@ -148,7 +148,7 @@ enables them (Round 2b E).
   state; keep the single device writer and the security posture; ship irrigation firmware when it is ready.
 - **Context:** Jason or agent sessions; verdify-platform has
   no repo pod. Desktop and CLI; Argo CD GitOps; in-cluster CI (Kaniko to the maintainer's registry,
-  digest pins); cross-repo steps in jvallery/agents, jvallery/network-infra, jvallery/monitoring-stack and
+  digest pins); cross-repo steps in jvallery/estate-platform, jvallery/network-infra, jvallery/monitoring-stack and
   jvallery/homeassistant.
 - **Needs:**
   - **P4-N1** Release the UI on its own train, independent of the `verdify-prod-dark` sync.
@@ -534,7 +534,7 @@ API-IRR-NN) are the `operationId`s in the [OpenAPI](openapi/dashboard-api.v1.yam
 *P1, P2 · MVP · Water, Now.* As an operator, I want Stop on a line and Stop all water, so that I can end any water fast, including at 3 a.m. on a phone.
 - Stop on a line and Stop all water are one tap with no dialog (API-IRR-07), work on every line from the start (through the bridge before the engine, US-WAT-23), are never heap-deferred and never blocked by `DASHBOARD_WRITES_ENABLED`; the result comes within 20 s of the press.
 - Stop ends what is running and disables nothing: the result reads "Stopped every running valve. Stop does not end fog for the climate. VPD misting, fog, the next scheduled run and the clean-water flush after fertilizer can still start on their own; to keep a line off, disable it", with Disable for each line that was running (US-WAT-09). Before the irrigation firmware it reads "Stopped every running valve. Stop does not end fog for the climate. VPD misting and fog can still start on their own." with no Disable, because until then a disable is only stored.
-- While the ingestor heartbeat is stale, Stop is still stored (202) and reads "Stop saved but not sent: ingestor not running since HH:MM. Running drips end on their own timer; close the spigot if water must stop now." If a read made after the Stop still lists an open wet relay 20 s after the press, or the controller is not reporting, the Stop area reads "The controller hasn't confirmed the stop. Close the spigot to stop water now." If the Stop or every read after it got no answer, it reads "It is not known whether the water stopped. Close the spigot to stop water now, or press Stop again." An empty list proves it only with controller data at most 120 s old; with nothing seen running the result reads "No valve reads open. If water still flows, close the spigot."
+- While the ingestor heartbeat is stale, Stop is still stored (202). If the ingestor or the controller is not reporting, a valve does not read off within 20 s of the press, or the Stop or every read after it got no answer, the result reads "It is not known whether the water stopped. Close the spigot to stop water now, or press Stop again." A Stop that was refused reads "Stop not sent" with the reason and "Close the spigot to stop water now." An empty list proves it only with controller data at most 120 s old; with nothing seen running the result reads "No valve reads open. If water still flows, close the spigot."
 
 #### US-WAT-14 · Pause and resume
 *P1, P2 · MVP · Water.* As the owner-operator, I want to pause lines until a time and resume early, so that rain, work or a sick plant need no schedule edits.
@@ -759,7 +759,7 @@ the audiences by [architecture](architecture.md) §5.6.
 #### US-AGT-03 · Every agent has a name, and any one can be cut off
 *P3, P1, P4 · MVP · MCP.* As the owner-operator, I want every agent write attributed to that agent and any one agent easy to cut off, so that Activity tells me which agent did what and a misbehaving agent cannot keep overriding me.
 - A new `agent` audience joins `KNOWN_AUDIENCES` (`mcp/server.py`); each agent's own token resolves to source `agent:<name>` (the admin token to `agent:admin`), Iris stays `iris`, and a write with no resolvable identity is refused.
-- Agents run in the cluster and reach `http://verdify-mcp.verdify-prod.svc:8000/mcp` from a pod admitted by the one added `allow-mcp-from-named-agents` NetworkPolicy; agents outside the cluster use `https://mcp.verdify.ai/mcp` with their own key ([decisions](decisions.md) Q-06). Token values live in the jvallery/agents KSOPS lane, never in Git or a browser.
+- Agents run in the cluster and reach `http://verdify-mcp.verdify-prod.svc:8000/mcp` from a pod admitted by the one added `allow-mcp-from-named-agents` NetworkPolicy; agents outside the cluster use `https://mcp.verdify.ai/mcp` with their own key ([decisions](decisions.md) Q-06). Token values live in the jvallery/estate-platform KSOPS lane, never in Git or a browser.
 - Removing an agent's key from Secret `verdify-mcp-agents` refuses that agent within 3 minutes of the change syncing, and adding one admits a new `agent:<name>`, both without restarting MCP; Iris and the other agents keep working, and Activity filtered to `agent:<name>` shows no write after the removal.
 
 #### US-AGT-04 · A clear yes or no
@@ -797,7 +797,7 @@ Since then (2026-11-17): `set_setting` is for named agents and admin and takes o
 
 #### US-PLAT-01 · Its own namespace and Argo app
 *P4 · MVP · platform.* As the platform maintainer, I want the dashboard in its own namespace with its own Argo app, so that UI releases never ride the device-gated `verdify-prod-dark` sync.
-- Namespace `verdify-dashboard` renders `deploy/k8s/dashboard/` through an auto-synced Application and AppProject declared in jvallery/agents; syncing it never touches `verdify-prod` or the ingestor.
+- Namespace `verdify-dashboard` renders `deploy/k8s/dashboard/` through an auto-synced Application and AppProject declared in jvallery/estate-platform; syncing it never touches `verdify-prod` or the ingestor.
 - PSA restricted, and NetworkPolicies as on `verdify-prod`: default-deny ingress with an allow from traefik-apps to web, and `egress-local-only`, which keeps every pod inside the cluster (the operator API, auth.vallery.net through traefik-apps, and DNS).
 
 #### US-PLAT-02 · dashboard.verdify.ai reaches the dashboard

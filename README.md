@@ -104,7 +104,7 @@ make lint      # Ruff
 make help      # lists the targets that have a description
 ```
 
-- **Python packages:** `pyproject.toml` is the source for dependencies, lint rules and test settings, and `uv.lock` holds the exact versions and hashes. After you change a dependency, run `uv lock` (uv 0.12 or newer) and commit both files. The images of the setpoint server and the lab publisher keep their own lists.
+- **Python packages:** `pyproject.toml` is the source for dependencies, lint rules and test settings, and `uv.lock` holds the exact versions and hashes. After you change a dependency, run `uv lock` (uv 0.12 or newer) and commit both files. The images of the API, the MCP server, the ingestor and the setpoint server install their own group from `uv.lock`.
 - **Dashboard:** `dashboard/package.json` names the exact Node and pnpm versions. In `dashboard/`, run `pnpm install --frozen-lockfile`, then `pnpm lint`, `pnpm typecheck`, `pnpm test` or `pnpm build`.
 - **Manifests:** `kustomize build deploy/k8s/overlays/prod` renders production. The render must contain no Secret.
 
@@ -147,7 +147,6 @@ The focused commands for each area are in [docs/agents/contracts.md](docs/agents
 1. Read [AGENTS.md](AGENTS.md). It is the guide for people and coding agents, and it lists the hazards.
 2. Make the smallest complete change on a branch from `main`, and say in the pull request what it changes and why.
 3. Thirteen required checks run on the maintainer's own runners ([docs/ci/ci-contexts.md](docs/ci/ci-contexts.md)). A pull request merges when they are green.
-4. A change to `verdify_schemas/`, `ingestor/entity_map.py` or `mcp/server.py` names the restart that it needs in the pull request.
 
 **From a fork:** the checks refuse pull requests from forks, because the runners are private. A maintainer reads the change and pushes it as a branch of this repository.
 
@@ -194,8 +193,8 @@ The complete list is in [docs/runbooks/README.md](docs/runbooks/README.md).
 
 ## Rollback and recovery
 
-- **Production:** revert the merge of the image pull request, but keep a migration image that contains every applied migration. Then sync and run the smoke checks again.
-- **Dashboard:** revert its image pull request. To switch off dashboard writes without a release, set `DASHBOARD_WRITES_ENABLED` to `false` in [`deploy/k8s/dashboard/`](deploy/k8s/dashboard).
+- **Production:** revert the merge of the image pull request, in a pull request whose title begins with "rollback" (a check refuses older images without it), but keep a migration image that contains every applied migration. Then sync and run the smoke checks again.
+- **Dashboard:** revert its image pull request, with such a title too. To switch off dashboard writes without a release, set `DASHBOARD_WRITES_ENABLED` to `false` in [`deploy/k8s/dashboard/`](deploy/k8s/dashboard).
 - **Firmware:** flash the previous build of the band-edge law, as [the runbook](docs/runbooks/firmware-signed-artifacts.md) describes. Older firmware is not a way back, because the host no longer sends the settings that it expects.
 - **Database:** there is a nightly dump, a daily base backup and a continuous WAL archive, and a restore of the nightly dump is rehearsed every week. [db-backup-pair-restore.md](docs/runbooks/db-backup-pair-restore.md) has the procedures. A dropped table comes back only from its archive ([drop-archives.md](docs/runbooks/drop-archives.md)).
 

@@ -284,20 +284,6 @@ def copy_migrations(directory, paths=MIGRATIONS):
         shutil.copyfile(path, directory / path.name)
 
 
-def assert_applied(query, paths=MIGRATIONS):
-    rows = json.loads(
-        query("""SELECT coalesce(jsonb_agg(to_jsonb(m) ORDER BY filename), '[]')
-        FROM schema_migrations m WHERE stamp_method='runner'""")
-    )
-    assert len(rows) == len(paths)
-    for row, path in zip(rows, paths, strict=True):
-        assert row["filename"] == f"db/migrations/{path.name}"
-        assert row["source"] == "db/migrations"
-        assert row["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
-        assert row["seq"] == int(path.name.split("-")[0])
-        assert row["applied_by"] == "scorecard_fixture" and row["duration_ms"] >= 0
-
-
 def install_actual_attestation_probe(query):
     """Actual 217 digest/attestor, synthetic catalog closure, no security normalization.
 

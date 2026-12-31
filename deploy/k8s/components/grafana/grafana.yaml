@@ -468,12 +468,11 @@ spec:
         - protocol: TCP
           port: 3000
 ---
-# DB reachability: the base allow-db-from-app only admits api/mcp/ingestor/migrate
-# (+planner) to verdify-db:5432. This legacy Grafana datasource still uses the
-# application credential, so NetworkPolicy does NOT make it read-only. The site
-# unification canary must not reuse this trust boundary; DEC-SITE-015 requires a
-# reporting-only store/login before public graph cutover. This prod-only policy
-# merely preserves current reachability while the image security patch is validated.
+# DB reachability: the base allow-db-from-app does not admit Grafana to
+# verdify-db:5432, so this policy admits it and the band-curve-refresh job
+# (grafana-maintenance). What they may read or do there is set by their own database
+# logins: the datasource uses verdify_grafana_runtime_login, not the application
+# credential (deploy/k8s/SECRETS.md).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

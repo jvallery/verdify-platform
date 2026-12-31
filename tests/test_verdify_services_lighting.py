@@ -16,6 +16,7 @@ from verdify_services import series as s
 from verdify_services.problems import ServiceError
 
 MIN = timedelta(minutes=1)
+DAY = timedelta(days=1)
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -24,6 +25,34 @@ def at(text: str) -> datetime:
 
 
 POLICY = {"lux_on": 40000.0, "hysteresis": 8000.0, "start_hour": 7.0, "cutoff_hour": 20.0, "target_min": 780.0}
+
+
+def polled(changes, start, end):
+    """The readback as the poller stores it: a row every five minutes, with the state of the newest change (else off)."""
+    times = sorted({*(start + n * 5 * MIN for n in range(1, (end - start) // (5 * MIN))), *(ts for ts, _ in changes)})
+    return [(ts, [False, *(state for at, state in changes if at <= ts)][-1]) for ts in times]
+
+
+def test_hours_without_a_readback_are_not_on_time():
+    """Home Assistant away: the newest row says on, and nobody knows the light after ten minutes."""
+    day = date(2026, 11, 5)
+    midnight = s.denver_midnight(day)
+    six, noon = midnight + timedelta(hours=6), midnight + timedelta(hours=12)
+    rows = polled([(six, True)], midnight, six + timedelta(minutes=30))
+    away = lt.on_spans(False, midnight, rows, midnight, noon)
+    assert away[-1] == (six + timedelta(minutes=35), noon, None)
+    facts = lt.day_facts(away, {}, POLICY, day, now=noon)
+    assert (facts.on_s, facts.starts, facts.qualified_min) == (35 * 60, 1, 0)
+    # It comes back at noon and the light is still on: the same run. Off before and on after the gap is a start.
+    evening = midnight + timedelta(hours=18)
+    back = [*rows, *polled([(noon, True)], noon, evening)]
+    facts = lt.day_facts(lt.on_spans(False, midnight, back, midnight, evening), {}, POLICY, day, now=evening)
+    assert (facts.on_s, facts.starts) == (35 * 60 + 6 * 3600, 1)
+    dark = [*polled([], midnight, six), *polled([(noon, True)], noon, evening)]
+    facts = lt.day_facts(lt.on_spans(False, midnight, dark, midnight, evening), {}, POLICY, day, now=evening)
+    assert (facts.on_s, facts.starts) == (6 * 3600, 1)
+    # No row near midnight: the day begins unknown, not with yesterday's state.
+    assert lt.on_spans(True, None, [], midnight, noon) == [(midnight, noon, None)]
 
 
 def test_local_hours_follow_the_denver_wall_clock_across_the_fall_back():
@@ -43,7 +72,7 @@ def test_a_day_counts_on_time_starts_and_minutes_with_enough_light_or_the_light_
         (midnight + timedelta(hours=18), True),
         (midnight + timedelta(hours=21), False),
     ]
-    spans = lt.on_spans(False, rows, midnight, midnight + timedelta(days=1))
+    spans = lt.on_spans(False, midnight, polled(rows, midnight, midnight + DAY), midnight, midnight + DAY)
     # Bright from 12:00 to 14:00 (120 minutes), one dim minute at 12:30.
     lux = {seven + timedelta(hours=5) + n * MIN: 50000.0 for n in range(120)}
     lux[seven + timedelta(hours=5, minutes=30)] = 39999.0
@@ -66,7 +95,7 @@ def test_today_counts_up_to_now_and_a_day_without_a_policy_readback_has_no_minut
     day = date(2026, 11, 5)
     midnight = s.denver_midnight(day)
     now = lt.local_hour(day, 9)
-    spans = lt.on_spans(True, [], midnight, now)
+    spans = lt.on_spans(True, midnight, polled([(midnight, True)], midnight, now), midnight, now)
     facts = lt.day_facts(spans, {}, POLICY, day, now=now)
     assert (facts.partial, facts.on_s, facts.starts, facts.window_min, facts.qualified_min) == (
         True,
@@ -201,7 +230,13 @@ def test_lighting_days_reads_the_policy_state_and_lux_once_and_answers_each_circ
         [
             ("setpoint_snapshot", policy_rows),
             ("fn_equip_at", [{"equipment": "grow_light_main", "state": False}]),
-            ("SELECT equipment, ts, state", [{"equipment": "grow_light_main", "ts": seven, "state": True}]),
+            (
+                "SELECT equipment, ts, state",
+                [
+                    {"equipment": "grow_light_main", "ts": ts, "state": state}
+                    for ts, state in polled([(seven, True)], s.denver_midnight(days[0]), now)
+                ],
+            ),
             # From 07:20 on the lamps go by the meter in the house, which sees 10 minutes of sun.
             # In the minute without a reading the controller still holds the last one.
             ("system_state", [{"ts": seven + n * MIN, "value": "house"} for n in range(20, 420, 5)]),
@@ -224,7 +259,7 @@ def test_lighting_days_reads_the_policy_state_and_lux_once_and_answers_each_circ
         "grow_light_grow",
     )
     assert [day.date for day in main.days] == days and [day.partial for day in main.days] == [False, True]
-    # Main has been on since 07:00 today; grow never had a row, so it reads off.
+    # Main has been on since 07:00 today; grow never had a row, so nothing is known of it.
     assert (main.days[0].on_s, main.days[1].on_s, main.days[1].starts) == (0, 7 * 3600, 1)
     assert (main.days[1].window_min, main.days[1].qualified_min) == (7 * 60, 7 * 60)
     assert (grow.days[1].on_s, grow.days[1].qualified_min) == (0, 31)

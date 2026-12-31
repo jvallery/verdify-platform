@@ -65,9 +65,9 @@ spec:
       # VERDIFY_WRITER_LEASE_ENABLED=1): with device writes on, a pod with no
       # projected SA token, or with the flag off, refuses to start.
       serviceAccountName: verdify-ingestor
-      # No node-class selector (node classes follow hardware, and node4/
-      # node5 move from general to gpu). The prod overlay pins the writer to the
-      # node4/node5 egress set by hostname (ingestor-resilience.patch.yaml).
+      # No node-class selector: node classes follow hardware and can change. The
+      # prod overlay pins the writer by hostname to the two workers whose addresses
+      # the device network admits (ingestor-resilience.patch.yaml).
       nodeSelector:
         kubernetes.io/os: linux
         agentfleet.vallery.net/control-plane: "false"

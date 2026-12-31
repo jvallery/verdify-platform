@@ -57,7 +57,7 @@ class ClimateSnapshot(BaseModel):
 #   - the #371 DB function / daily_summary column names, and
 #   - the #365 planner reader.
 # Rename any side without the others and the drift guards fail loud
-# (tests/test_mcp_responses.py + tests/test_drift_guards.py) instead of the
+# (tests/test_mcp_responses.py + tests/test_dashboard_db_drift_guards.py) instead of the
 # planner reward silently going NULL.
 OUTCOME_COMPOSITE_METRICS: frozenset[str] = frozenset(
     {
@@ -240,7 +240,8 @@ class EquipmentStateRow(BaseModel):
 
     equipment: str
     state: bool
-    since: str  # HH:MM:SS — Denver-local time string
+    since: str  # "2026-12-31T14:00:05-07:00", Denver-local
+    climate_age_seconds: int | None = None  # age of the newest climate row; null: no row
 
 
 class ForecastSummaryRow(BaseModel):
@@ -248,7 +249,8 @@ class ForecastSummaryRow(BaseModel):
 
     model_config = ConfigDict(extra="ignore")
 
-    time: str  # "Sun 14:00" Denver-local
+    time: str  # "2026-12-31T14:00:00-07:00", Denver-local
+    fetched_at: str | None = None  # when the forecast was fetched, Denver-local
     temp: Decimal | None = None
     rh: Decimal | None = None
     vpd: Decimal | None = None
@@ -275,7 +277,7 @@ class SetpointSummary(BaseModel):
     parameter: str
     value: Decimal
     source: str
-    updated: str  # HH:MM Denver-local
+    updated: str  # "2026-12-31T14:00:05-07:00", Denver-local
 
 
 class PlanStatusJournal(BaseModel):

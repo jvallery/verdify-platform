@@ -11,7 +11,8 @@ For each digest below deploy/ that differs from the base on main, of an image th
 
 A pull request whose title begins with rollback (also after a prefix such as "deploy:") may go back to an older digest, also to one whose log GitHub has
 deleted (after 90 days), if a commit on main pinned that digest for the same image before. The text does not count:
-many a text says how to roll back.
+many a text says how to roll back. The migrate image is the exception: a rollback too may not move it to an older
+build, because it has to hold every migration that the database has applied (docs/runbooks/prod-promotion.md).
 
 Copies of upstream images (registry.vallery.net/jvallery/mirror-*) are not built here: they are listed and not
 checked. Any other image fails, and so does a digest that belongs to no image name, or an image built here that is
@@ -41,6 +42,7 @@ from concurrent.futures import ThreadPoolExecutor
 import yaml
 
 OURS = "registry.vallery.net/verdifyconsultancy/"
+MIGRATE = OURS + "verdify-migrate"  # never goes back, whatever the title says
 UPSTREAM_COPY = "registry.vallery.net/jvallery/mirror-"
 WORKFLOWS = (".github/workflows/weekly-rebuild.yml", ".github/workflows/build.yml")  # searched in this order
 EVENTS = ("push", "schedule", "workflow_dispatch")
@@ -314,6 +316,10 @@ def old_commit(builds, image, digest, path):
     return commit or pinned
 
 
+KEEP_MIGRATE = (
+    "A rollback keeps the digest of verdify-migrate that main has now: an older image can lack a migration that the "
+    "database has applied. Take that digest back into this pull request and roll back the other images only."
+)
 UTC = {**os.environ, "TZ": "UTC"}
 
 
@@ -334,6 +340,9 @@ def check(builds, moved, wrong, text, rollback):
         commit, run, why = builds.find(image, digest, hints(text, image, digest))
         if commit is None:
             pinned = first_pin(image, digest, path)
+            if rollback and pinned and image == MIGRATE:
+                problems.append(f"{name}: main pinned it before, in {pinned[:12]}. {KEEP_MIGRATE}")
+                continue
             if rollback and pinned:
                 print(f"ok: {name} is a rollback to the digest that {pinned[:12]} pinned on main")
                 continue
@@ -345,7 +354,7 @@ def check(builds, moved, wrong, text, rollback):
             )
             continue
         print(f"built from main: {name}, commit {commit[:12]}, run {run}")
-        if rollback:
+        if rollback and image != MIGRATE:
             print("  rollback: its age is not compared")
             continue
         for old, old_path in sorted(replaced):
@@ -355,7 +364,12 @@ def check(builds, moved, wrong, text, rollback):
             elif not is_ancestor(old_from, commit):
                 problems.append(
                     f"{name}: built from {commit[:12]}, older than {old_from[:12]} of {old[:19]}, which it replaces. "
-                    "If this is a rollback, begin the title of the pull request with Rollback and run the check again."
+                    + (
+                        KEEP_MIGRATE
+                        if image == MIGRATE
+                        else "If this is a rollback, begin the title of the pull request with Rollback and run the "
+                        "check again."
+                    )
                 )
             else:
                 print(f"  not older than {old[:19]} ({old_from[:12]})")

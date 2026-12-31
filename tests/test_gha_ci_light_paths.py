@@ -49,6 +49,14 @@ images:
     newName: registry.vallery.net/verdifyconsultancy/verdify-api
     digest: {D1}
 """
+DATABASE_RUNBOOK = """# Database
+
+Read:
+
+    scripts/verdify-db.sh prod -c "SELECT 1"
+
+Done.
+"""
 
 
 def git(repo: Path, *args: str) -> str:
@@ -65,6 +73,7 @@ def repo(tmp_path: Path):
         "deploy/k8s/dashboard/kustomization.yaml": KUSTOMIZATION,
         "docs/notes/free.md": "# Free\n",
         "docs/notes/read-by-a-test.md": "# Read\n",
+        "docs/runbooks/database.md": DATABASE_RUNBOOK,
         "tests/test_reader.py": 'PATH = "docs/notes/read-by-a-test.md"\n',
         "docs/design/dashboard/openapi/notes.md": "# API\n",
         "research/notes.md": "# Research\n",
@@ -142,6 +151,21 @@ def test_unreferenced_markdown_is_the_docs_class(repo):
 
 def test_markdown_a_test_reads_runs_everything(repo):
     assert repo({"docs/notes/read-by-a-test.md": "# Changed\n"})["light"] == "none"
+
+
+@pytest.mark.parametrize(
+    ("path", "edit", "light"),
+    [
+        ("docs/runbooks/database.md", DATABASE_RUNBOOK.replace("Done.", "Finished."), "docs"),
+        ("docs/runbooks/database.md", DATABASE_RUNBOOK.replace("SELECT 1", "DROP TABLE x"), "none"),
+        ("docs/runbooks/database.md", None, "none"),
+        ("docs/runbooks/new.md", DATABASE_RUNBOOK, "none"),
+        ("docs/runbooks/new.md", "# New\n", "docs"),
+        ("docs/notes/new.md", DATABASE_RUNBOOK, "docs"),  # the test reads the runbooks only
+    ],
+)
+def test_a_changed_database_command_of_a_runbook_runs_everything(repo, path, edit, light):
+    assert repo({path: edit})["light"] == light
 
 
 @pytest.mark.parametrize(

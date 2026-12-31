@@ -1,4 +1,4 @@
--- Campaign schema: db/migrations/360-name-hydroponic-planting.sql 2b47946204f23dc8ff102a8ee75cacbc00b23e272f430be0f6ca6ec130f6cec5
+-- Campaign schema: db/migrations/361-probe-backfill-warns.sql 7c103b646c6e96c02d0b51c3f32d240d6d9459642f3ec6605985eef1211df973
 --
 -- PostgreSQL database dump
 --
@@ -7743,8 +7743,13 @@ CREATE FUNCTION verdify_matview_refresh_runtime.fn_refresh_band_compliance() RET
        AND NOT EXISTS (SELECT 1 FROM public.daily_band_compliance_probe p WHERE p.date = b.date)
      ORDER BY b.date LIMIT 7
    LOOP
-    PERFORM public.fn_band_compliance_probe_store(v_day);
-    v_refreshed := v_refreshed + 1;
+    BEGIN
+     PERFORM public.fn_band_compliance_probe_store(v_day);
+     v_refreshed := v_refreshed + 1;
+    EXCEPTION WHEN OTHERS THEN
+     -- An old day again: it warns and is tried again on the next run, and today's grade stays.
+     RAISE WARNING 'probe compliance % not stored: %', v_day, SQLERRM;
+    END;
    END LOOP;
   END IF;
   RETURN v_refreshed;

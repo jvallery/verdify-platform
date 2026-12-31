@@ -212,11 +212,10 @@ class FirmwareProfileTest(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             self.invoke(failing)
 
-    def test_both_toolchains_of_the_move_compile_and_are_recorded(self):
-        # The job image moves after this merges, so both compile; the receipt names the installed one and its index.
+    def test_the_accepted_toolchain_compiles_and_is_recorded(self):
+        # The receipt names the installed release and the upstream index of its job image.
         self.assertEqual(MODULE.VERSION, "2026.12.3")
         expected = {
-            "2026.11.1": "ghcr.io/esphome/esphome@sha256:eb1a5383cb1ce62df8683d7d728deaa5d8d78f0de0c6dccc9e3215cda53a1c6f",
             "2026.12.3": "ghcr.io/esphome/esphome@sha256:0031eae10309bf8c5afaac5648098f10462d6641ac79c2b3af9fd17cf0232cad",
         }
         self.assertEqual(MODULE.ACCEPTED_TOOLCHAINS, expected)
@@ -229,9 +228,9 @@ class FirmwareProfileTest(unittest.TestCase):
             # The toolchain is ESPHome's default, so nothing selects one.
             self.assertEqual({tuple(c[:3]) for c, _ in self.commands}, {("esphome", "-s", "fw_version")})
 
-    def test_2026_6_5_is_refused_before_compilation(self):
+    def test_the_release_before_is_refused_before_compilation(self):
         with self.assertRaisesRegex(RuntimeError, "wrong ESPHome"):
-            self.invoke(version="2026.6.5")
+            self.invoke(version="2026.11.1")
         self.assertFalse(self.commands)
 
     def test_a_build_without_the_api_correction_is_refused(self):

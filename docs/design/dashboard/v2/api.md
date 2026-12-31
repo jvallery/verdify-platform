@@ -369,7 +369,7 @@ Delivery
   latency                { p50_s, p95_s: number | null, confirmed: int }
   failing                { param: string, label: string, failed: int, last_failed_at: datetime, last_confirmed_at: datetime | null }[]
                                              settings with a failed push in the window, worst first, at most 50
-  dispatcher_stage       string | null
+  dispatcher_stage       string | null       null while the ingestor heartbeat is older than 180 s: nothing sends then
   readback_pass          { at: datetime | null, stored: int | null, of: int | null }
 ```
 
