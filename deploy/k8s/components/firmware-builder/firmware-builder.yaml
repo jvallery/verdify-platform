@@ -130,7 +130,7 @@ spec:
           - name: builder
             # The compile check's job image (ci/esphome-ci.Dockerfile, #1990), so a release compiles in the image
             # CI compiles in. Move it with that job image.
-            image: registry.vallery.net/verdifyconsultancy/verdify-esphome-ci@sha256:2394457fee0e7261d71a3b66cade92f4d55f62a42c8ef1455f0687b2a2c411c0
+            image: registry.vallery.net/verdifyconsultancy/verdify-esphome-ci@sha256:144e1db8d3520ac1d1bff1ca468af553c5786d9c4414c26dd8d5fecae0d9f3c5
             # The root filesystem stays writable: the image keeps ESP-IDF under /opt/verdify-esp-idf and leaves that
             # folder writable for the compile (ci/esphome-ci.Dockerfile), and an emptyDir there would hide the
             # toolchain. Make it read-only only after a compile in this image has shown which paths it writes.
@@ -235,7 +235,7 @@ spec:
               python3 /release-tools/firmware_release.py secrets-yaml --output /work/firmware/secrets.yaml
 
               ESPHOME_VERSION="$(python3 -c 'import importlib.metadata as m; print(m.version("esphome"))')"
-              test "${ESPHOME_VERSION}" = "2026.11.1" || { echo "[builder] unreviewed ESPHome ${ESPHOME_VERSION}" >&2; exit 64; }
+              test "${ESPHOME_VERSION}" = "2026.12.3" || { echo "[builder] unreviewed ESPHome ${ESPHOME_VERSION}" >&2; exit 64; }
               cd /work/firmware
               echo "[builder] compiling with ESPHome ${ESPHOME_VERSION} and the ESP-IDF of this image"
               esphome -s fw_version "${FW_VERSION}" compile greenhouse.yaml
@@ -258,7 +258,7 @@ spec:
                 bash scripts/archive-firmware-artifacts.sh "${FW_VERSION}"
               (cd "/artifacts/${FW_REVISION}" && sha256sum -c SHA256SUMS)
               python3 /release-tools/firmware_release.py manifest --revision "${FW_REVISION}" \
-                --firmware-version "${FW_VERSION}" --toolchain "registry.vallery.net/verdifyconsultancy/verdify-esphome-ci@sha256:2394457fee0e7261d71a3b66cade92f4d55f62a42c8ef1455f0687b2a2c411c0"
+                --firmware-version "${FW_VERSION}" --toolchain "registry.vallery.net/verdifyconsultancy/verdify-esphome-ci@sha256:144e1db8d3520ac1d1bff1ca468af553c5786d9c4414c26dd8d5fecae0d9f3c5"
 
               echo "[builder] compile and archive complete; no device contact"
             volumeMounts:

@@ -81,7 +81,7 @@ spec:
               name: verdify-firmware-release-tools
           automountServiceAccountToken: false
           initContainers:
-          - image: registry.vallery.net/verdifyconsultancy/verdify-esphome-ci@sha256:2394457fee0e7261d71a3b66cade92f4d55f62a42c8ef1455f0687b2a2c411c0
+          - image: registry.vallery.net/verdifyconsultancy/verdify-esphome-ci@sha256:144e1db8d3520ac1d1bff1ca468af553c5786d9c4414c26dd8d5fecae0d9f3c5
             securityContext:
               allowPrivilegeEscalation: false
               readOnlyRootFilesystem: true
@@ -157,7 +157,7 @@ spec:
                 cpu: 500m
                 memory: 256Mi
           containers:
-          - image: registry.vallery.net/verdifyconsultancy/verdify-esphome-ci@sha256:2394457fee0e7261d71a3b66cade92f4d55f62a42c8ef1455f0687b2a2c411c0
+          - image: registry.vallery.net/verdifyconsultancy/verdify-esphome-ci@sha256:144e1db8d3520ac1d1bff1ca468af553c5786d9c4414c26dd8d5fecae0d9f3c5
             securityContext:
               allowPrivilegeEscalation: false
               readOnlyRootFilesystem: true

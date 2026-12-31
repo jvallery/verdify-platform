@@ -105,6 +105,8 @@ the revision, and the two must fit. Sync production before you build the first
 revision with a changed builder. The change to ESPHome's native ESP-IDF toolchain
 (#2223) is one: the builder from before it cannot build a revision from after it, nor
 the other way round. A Job that does not fit fails before it archives or signs anything.
+The change to ESPHome 2026.12.3 is another: the builder now accepts only that release, so
+it builds no revision from before #2640.
 The builder also checks the archive format before assembling settings or
 compiling: a source revision with an older archiver cannot make a new archive.
 This check applies only to builds; an existing signed release can still be
@@ -129,6 +131,13 @@ boot loader and its partition table, so `firmware/partitions.csv` is the table i
 has, and the compile check refuses a build with another table or with other
 settings for the boot loader (`FIRMWARE_PARTITION_TABLE` and `FIRMWARE_SDKCONFIG`
 in its log).
+
+The stored settings stay through an update and through the way back. ESPHome 2026.12
+stores them in a new form that a build of 2026.11 cannot read. Our builds keep the old
+form: `CONFIG_NVS_LEGACY_DUP_KEYS_COMPATIBILITY` in `greenhouse.yaml` and the entity
+keys in `api_batch_patch/patch.py`. Remove neither while a signed release of 2026.11
+may still be sent back; `tests/test_firmware_settings_way_back.py` shows what is lost
+without them.
 
 Select action `flash` only for a release whose build and verify Jobs passed.
 Keep the rollback artifact and save the way back first (steps 2 and 5). `flash --submit` runs the preflight itself and

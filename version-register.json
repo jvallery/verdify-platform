@@ -196,16 +196,16 @@
       "kind": "tool",
       "notes": "Published toolchain image for firmware compilation. Runner configuration is managed separately.",
       "installed": {
-        "version": "ESPHome 2026.11.1 with its native ESP-IDF toolchain, without PlatformIO",
-        "digest": "sha256:2394457fee0e7261d71a3b66cade92f4d55f62a42c8ef1455f0687b2a2c411c0",
+        "version": "ESPHome 2026.12.3 with its native ESP-IDF toolchain, without PlatformIO",
+        "digest": "sha256:144e1db8d3520ac1d1bff1ca468af553c5786d9c4414c26dd8d5fecae0d9f3c5",
         "image": "verdifyconsultancy/verdify-esphome-ci",
-        "source": "ci/esphome-ci.Dockerfile at 8cf5dd2d16f1785c4109b4245aa569dfa6439f04 (build.yml run 51683753530)",
-        "read_at": "2026-12-24"
+        "source": "ci/esphome-ci.Dockerfile at dc0551cb79d4e9782c0d7caa0df4ca4606771f4c (build.yml run 52873935984)",
+        "read_at": "2026-12-30"
       },
       "upstream": {
         "project": "https://github.com/esphome/esphome/releases",
-        "latest": "2026.11.3",
-        "checked": "2026-12-12"
+        "latest": "2026.12.3",
+        "checked": "2026-12-30"
       },
       "support": {
         "policy": "rolling",
@@ -299,11 +299,11 @@
       "component": "esphome",
       "kind": "tool",
       "installed": {
-        "version": "2026.11.1",
-        "digest": "sha256:2394457fee0e7261d71a3b66cade92f4d55f62a42c8ef1455f0687b2a2c411c0",
+        "version": "2026.12.3",
+        "digest": "sha256:144e1db8d3520ac1d1bff1ca468af553c5786d9c4414c26dd8d5fecae0d9f3c5",
         "image": "verdifyconsultancy/verdify-esphome-ci",
-        "source": "deploy/k8s/components/firmware-builder/firmware-builder.yaml and firmware-flasher.yaml (suspended jobs built from ci/esphome-ci.Dockerfile on upstream index sha256:eb1a5383cb1ce62df8683d7d728deaa5d8d78f0de0c6dccc9e3215cda53a1c6f)",
-        "read_at": "2026-12-24"
+        "source": "deploy/k8s/components/firmware-builder/firmware-builder.yaml and firmware-flasher.yaml (suspended jobs built from ci/esphome-ci.Dockerfile on upstream index sha256:0031eae10309bf8c5afaac5648098f10462d6641ac79c2b3af9fd17cf0232cad)",
+        "read_at": "2026-12-30"
       },
       "upstream": {
         "project": "https://github.com/esphome/esphome/releases",

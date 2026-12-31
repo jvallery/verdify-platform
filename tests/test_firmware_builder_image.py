@@ -13,7 +13,7 @@ FLASHER = ROOT / "deploy/k8s/components/firmware-builder/firmware-flasher.yaml"
 # The compile check's job image (#1990), built by ci/esphome-ci.Dockerfile. It follows that image after a move.
 ESPHOME_IMAGE = (
     "registry.vallery.net/verdifyconsultancy/verdify-esphome-ci"
-    "@sha256:2394457fee0e7261d71a3b66cade92f4d55f62a42c8ef1455f0687b2a2c411c0"
+    "@sha256:144e1db8d3520ac1d1bff1ca468af553c5786d9c4414c26dd8d5fecae0d9f3c5"
 )
 COSIGN_IMAGE = (
     "registry.vallery.net/jvallery/mirror-ghcr-io-sigstore-cosign-cosign:v3.1.7-311272447182"
@@ -45,11 +45,11 @@ def test_builder_compiles_with_the_esp_idf_of_the_image_and_checks_the_api_corre
     builder = cronjob(MANIFEST)["spec"]["jobTemplate"]["spec"]["template"]["spec"]["initContainers"][0]
     script = builder["args"][0]
     env = {entry["name"]: entry.get("value") for entry in builder["env"]}
-    assert 'test "${ESPHOME_VERSION}" = "2026.11.1"' in script
+    assert 'test "${ESPHOME_VERSION}" = "2026.12.3"' in script
     compiles = [line.strip() for line in script.splitlines() if "esphome " in line and " compile " in line]
     assert compiles == ['esphome -s fw_version "${FW_VERSION}" compile greenhouse.yaml']
     # A release is built only with an ESPHome that the compile check accepts too.
-    assert '    "2026.11.1": "ghcr.io/esphome/' in (ROOT / "ci/gha/firmware_secretless_compile.py").read_text()
+    assert '\nVERSION = "2026.12.3"\n' in (ROOT / "ci/gha/firmware_secretless_compile.py").read_text()
     # The program is part of the revision that is built; without the correction it ends the Job.
     assert 'python3 components/api_batch_patch/patch.py "${ESPHOME_DATA_DIR}/build/greenhouse"' in script
     assert (ROOT / "firmware/components/api_batch_patch/patch.py").is_file()
