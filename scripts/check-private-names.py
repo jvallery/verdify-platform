@@ -42,12 +42,7 @@ EXCEPTIONS: dict[str, tuple[set[str], str]] = {
     "db/migrations/186-noaa-solar-phase-parity.sql": ({"position"}, APPLIED),
     "db/migrations/248-shelly-source-interval-accounting.sql": ({"device"}, APPLIED),
     "db/migrations/291-energy-daily-load-magnitude.sql": ({"device"}, APPLIED),
-    "deploy/k8s/base/ingestor-deployment.yaml": ({"host"}, PLACEMENT),
-    "deploy/k8s/components/greenhouse-brief/cronjob.yaml": ({"host"}, PLACEMENT),
-    "deploy/k8s/overlays/prod/ha-stateless-spread.patch.yaml": ({"host"}, PLACEMENT),
     "deploy/k8s/overlays/prod/ingestor-resilience.patch.yaml": ({"host"}, PLACEMENT),
-    "deploy/k8s/overlays/prod/kustomization.yaml": ({"host"}, PLACEMENT),
-    "deploy/k8s/overlays/prod/verdify-outbound.yaml": ({"host"}, PLACEMENT),
     "tests/test_ingestor_setpoint_placement.py": ({"host"}, PLACEMENT),
     "tests/test_verdify_traefik_placement.py": ({"host"}, PLACEMENT),
 }

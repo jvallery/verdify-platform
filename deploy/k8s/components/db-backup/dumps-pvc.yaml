@@ -18,15 +18,15 @@
 # never accidentally carves a new dynamic volume.
 #
 # READ-ONLY INTENT: the dumps volume is the system-of-record for backups. The
-# nightly CronJob is the ONLY writer (it mounts this RW to drop new .dump files
-# and prune old ones); every OTHER consumer (a human, a restore Job, an audit)
+# nightly CronJob is the only scheduled writer (it mounts this RW to drop new .dump
+# files and prune old ones), and the drop-archive Job, run by hand, writes archive/
+# (drop-archive-job.yaml); every OTHER consumer (a human, a restore Job, an audit)
 # mounts it readOnly. The accessMode is ReadWriteMany so the single writer +
-# many readers can coexist (NFS supports RWX); the CronJob volumeMount is the
-# sole readOnly:false mount in this component. "read-only NFS PVC" in the M3.3
-# spec = read-only to everyone EXCEPT the backup writer.
+# many readers can coexist (NFS supports RWX). "read-only NFS PVC" in the M3.3
+# spec = read-only to everyone EXCEPT these two writers.
 #
-# NOT AUTO-ENABLED: referenced by no overlay; Root opts an env in. Merging this
-# provisions nothing on the live staging app.
+# ENABLED in overlays/prod through the db-backup component: this is the live
+# production claim.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

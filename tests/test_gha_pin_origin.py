@@ -18,6 +18,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = "registry.vallery.net/verdifyconsultancy/verdify-dashboard-web"
+MIGRATE = "registry.vallery.net/verdifyconsultancy/verdify-migrate"
 DB = "registry.vallery.net/verdifyconsultancy/verdify-timescaledb"
 COPY = "registry.vallery.net/jvallery/mirror-docker-io-library-nginx"
 PINS = "deploy/k8s/dashboard/kustomization.yaml"
@@ -203,6 +204,26 @@ def test_an_older_digest_needs_a_title_that_begins_with_rollback(world, capsys, 
     assert world.check({PINS: kustomization(OLD)}, title=title, body=body) == code
     out = capsys.readouterr().out
     assert ("begin the title of the pull request with Rollback" in out) is bool(code)
+
+
+@pytest.mark.parametrize("back_to", [OLD, LOST])
+def test_a_rollback_keeps_the_migrate_image(world, capsys, back_to):
+    """The database has the migrations of the newer image; the older one lacks them."""
+    pins = "deploy/k8s/overlays/prod/kustomization.yaml"
+
+    def pinned(web, migrate):
+        return kustomization(web) + kustomization(migrate).partition("images:\n")[2].replace(WEB, MIGRATE)
+
+    git(world.path, "checkout", "-q", "main")
+    for number, commit, digest in ((5, world.first, OLD), (6, world.second, NEW)):
+        world.run(number, commit, digest, image=MIGRATE)
+    for digest in (LOST, OLD, NEW):
+        world.commit("pin", {pins: pinned(digest, digest)})
+    world.main()
+    title = "deploy: rollback of the release"
+    assert world.check({pins: pinned(OLD, back_to)}, title) == 1
+    assert "keeps the digest of verdify-migrate" in capsys.readouterr().out
+    assert world.check({pins: pinned(OLD, NEW)}, title) == 0
 
 
 def test_a_rollback_to_a_digest_without_a_log_needs_a_pin_on_main(world, capsys):

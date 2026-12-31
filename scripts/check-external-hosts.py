@@ -6,7 +6,8 @@ Scans the tracked files under SCAN_PATHS for URLs (http, https, ws, wss) and fai
 host that deploy/external-hosts.yaml does not list with its decision. Estate and in-cluster names
 (vallery.net, verdify.ai, *.svc, *.local, localhost, IP literals) are local. Comment-only lines are
 skipped, so documentation links in comments do not need a row. The allow-list also fails when it
-lists a host that no scanned file names any more, so retired rows get removed.
+lists a host that no scanned file names any more, so retired rows get removed, and when a scan path
+holds no file, so a folder that moved does not leave the scan unnoticed.
 """
 
 from __future__ import annotations
@@ -32,17 +33,15 @@ SCAN_PATHS = (
     "db",
     "deploy",
     "firmware",
-    "hermes",
     "ingestor",
     "mcp",
     "scripts",
     "site/quartz",
     "site/quartz.config.ts",
-    "twin",
     "verdify_public",
     "verdify_schemas",
     "verdify_services",
-    ":(top,glob)*.py",
+    ":(top,glob)*.py",  # may match nothing: no Python file stands at the top now
 )
 SUFFIXES = {
     "",
@@ -99,6 +98,14 @@ def tracked_files() -> list[str]:
     return [name for name in out.decode().split("\0") if name]
 
 
+def path_errors(files: list[str], paths: tuple[str, ...]) -> list[str]:
+    return [
+        f"SCAN_PATHS: {path} holds no tracked file, so nothing in it was checked"
+        for path in paths
+        if not path.startswith(":(") and not any(name == path or name.startswith(f"{path}/") for name in files)
+    ]
+
+
 def scan(files: list[str], root: Path = ROOT) -> dict[str, list[str]]:
     found: dict[str, list[str]] = {}
     for name in files:
@@ -137,7 +144,8 @@ def check(found: dict[str, list[str]], allowed: dict) -> list[str]:
 
 def main() -> int:
     allowed = (yaml.safe_load(ALLOWLIST.read_text()) or {}).get("hosts") or {}
-    errors = check(scan(tracked_files()), allowed)
+    files = tracked_files()
+    errors = path_errors(files, SCAN_PATHS) + check(scan(files), allowed)
     if errors:
         sys.stderr.write("External host guard:\n  " + "\n  ".join(errors) + "\n")
         return 1

@@ -12,11 +12,7 @@ from pathlib import Path
 VERSION = "2026.12.3"
 IMAGE = "ghcr.io/esphome/esphome@sha256:0031eae10309bf8c5afaac5648098f10462d6641ac79c2b3af9fd17cf0232cad"
 # Each accepted toolchain and the upstream index its job image is built on. The report records the installed one.
-# 2026.11.1 stays until the job image of the compile check has moved to VERSION too; the release builder has.
-ACCEPTED_TOOLCHAINS = {
-    "2026.11.1": "ghcr.io/esphome/esphome@sha256:eb1a5383cb1ce62df8683d7d728deaa5d8d78f0de0c6dccc9e3215cda53a1c6f",
-    VERSION: IMAGE,
-}
+ACCEPTED_TOOLCHAINS = {VERSION: IMAGE}
 # The reviewed correction of ESPHome's API sources. As a program it refuses a build that was compiled without it.
 CORRECTION = "firmware/components/api_batch_patch/patch.py"
 TARGET = "greenhouse"  # firmware/greenhouse.yaml, the one image

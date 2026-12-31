@@ -16,11 +16,12 @@
 #    ingestor-healthz.py remains a manual climate-age check. Generous
 #    thresholds: ~120 s warmup, then 5 x 30 s of stale beats before a restart.
 #
-# 2. SOFT nodeAffinity AWAY from the storage-flaky node6 (audit D3: node6
+# 2. SOFT nodeAffinity AWAY from one storage-flaky worker (audit D3: its
 #    iSCSI/NFS FailedMount churned the writer twice in ~50 min and timed out the
 #    lab-publisher). PREFERRED, not required: the writer must stay on a
 #    device-VLAN-reachable node, and the real fix is storage-infra repairing
-#    node6 (coordination request filed). This is a stopgap scheduling nudge.
+#    that worker (coordination request filed). This is a stopgap scheduling nudge.
+#    The required rule (3, below) already leaves that worker out.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -35,9 +36,9 @@ spec:
       affinity:
         nodeAffinity:
           # 3. EGRESS SET: the writer's ESP32/Shelly egress source set is
-          #    the node4/node5 SNAT addresses (staged gateway rule GAP #11), so it
-          #    is pinned to those hosts by name, not by node class (node classes
-          #    now follow hardware, and node4/node5 become gpu).
+          #    the SNAT addresses of these two workers (staged gateway rule GAP #11), so
+          #    it is pinned to those hosts by name, not by node class (node classes
+          #    follow hardware and can change).
           requiredDuringSchedulingIgnoredDuringExecution:
             nodeSelectorTerms:
               - matchExpressions:

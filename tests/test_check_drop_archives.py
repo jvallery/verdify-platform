@@ -183,3 +183,40 @@ def test_conditional_create_does_not_prove_table_is_new():
     """
     assert cda.dropped_objects(sql) == []
     assert cda.dropped_objects(sql, include_data_loss=True) == [("column", "entries.id"), ("table", "entries")]
+
+
+def test_deleted_rows_chunks_and_schemas_need_a_record(tmp_path):
+    sql = """
+    DELETE FROM ONLY public.samples WHERE ts < now();
+    DROP SCHEMA IF EXISTS old_runtime, history CASCADE;
+    SELECT public.drop_chunks('public.readings', older_than => interval '1 year');
+    DO $$ BEGIN EXECUTE 'DELETE FROM public.notes'; PERFORM drop_chunks(relation => 'climate'); END $$;
+    """
+    migrations, record = fixture(tmp_path, sql)
+    result = run(migrations, record)
+    assert result.returncode == 1
+    for name in ("schema old_runtime", "schema history", *("rows of " + t for t in ("samples", "readings", "notes"))):
+        assert name in result.stderr
+    names = ", ".join(f"`{name}`" for name in ("samples", "old_runtime", "history", "readings", "notes", "climate"))
+    record.write_text(HEADER + f"| 400 | {names} | archive/sample | {SHA} |\n")
+    assert run(migrations, record).returncode == 0
+
+
+def test_chunks_of_a_table_that_is_not_named_count():
+    assert cda.dropped_objects("SELECT drop_chunks(t, now()) FROM old;", include_data_loss=True) == [
+        ("rows of", "<unnamed>")
+    ]
+
+
+def test_deletes_that_take_nothing_away_are_not_counted():
+    sql = """
+    -- DELETE FROM samples;
+    DROP SCHEMA empty_runtime;
+    GRANT DELETE ON samples TO writer;
+    CREATE TEMP TABLE scratch (id int);
+    DELETE FROM scratch;
+    CREATE OR REPLACE FUNCTION public.fn_store(d date) RETURNS void LANGUAGE sql AS $body$
+        DELETE FROM public.daily WHERE date = d;
+    $body$;
+    """
+    assert cda.dropped_objects(sql, include_data_loss=True) == []

@@ -1,7 +1,7 @@
 # Weekly isolated restore drill (#1549). Runs Mondays 02:47 UTC on the newest
-# nightly pair, which is about 17 hours old then. Drill age reaches Prometheus through
+# nightly pair, which is about 30 minutes old then. Drill age reaches Prometheus through
 # kube-state-metrics CronJob status (channel ksm), like VerdifyDBBackupStale;
-# monitoring-stack alerts VerdifyDBRestoreDrillStale after 8 days.
+# monitoring-stack alerts VerdifyDbRestoreDrillStale after 8 days.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -180,8 +180,8 @@ spec:
           volumes:
             - name: dumps
               persistentVolumeClaim:
+                # Read-only on the mount above, not here (as in db-backup/artifact-observer.yaml).
                 claimName: verdify-db-dumps
-                readOnly: true
             - name: restore-data
               emptyDir:
                 sizeLimit: 40Gi  # the copy takes about 10 GB

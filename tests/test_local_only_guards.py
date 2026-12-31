@@ -119,6 +119,14 @@ def test_host_guard_scans_the_dashboard_runtime():
     assert any(name.startswith("dashboard/bff/") for name in files)
 
 
+def test_host_guard_refuses_a_path_that_holds_nothing(monkeypatch, capsys):
+    assert hosts.path_errors(["Makefile", "api/main.py"], ("Makefile", "api", ":(top,glob)*.py")) == []
+    assert len(hosts.path_errors(["apis/main.py"], ("api",))) == 1
+    monkeypatch.setattr(hosts, "SCAN_PATHS", (*hosts.SCAN_PATHS, "dashboard/src"))
+    assert hosts.main() == 1
+    assert "dashboard/src holds no tracked file" in capsys.readouterr().err
+
+
 def test_host_guard_requires_removing_retired_rows():
     assert hosts.check({}, {"gone.example.net": {"scope": "runtime", "decision": "#1"}})
 

@@ -104,8 +104,9 @@ spec:
                 name: verdify-backup-observer
             - name: dumps
               persistentVolumeClaim:
+                # No readOnly here: the volume would then be mounted read-only, which failed on the first try of
+                # every run. The mount above is read-only.
                 claimName: verdify-db-dumps
-                readOnly: true
 ---
 apiVersion: batch/v1
 kind: CronJob

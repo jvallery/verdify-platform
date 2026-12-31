@@ -34,7 +34,10 @@ Every pod runs at one of the cluster's three ladder classes:
 - `estate-production`: `verdify-api`, `-mcp`, `-lab`, `-lab-cache-origin`, `-traefik`, `-grafana`,
   `-ingestor`, `-setpoint-server`, `-operator-api`, the StatefulSet `verdify-db` and the CronJob `verdify-db-base-backup`.
 - `estate-app`: `verdify-db-exporter`, `-grafana-render-cache`, `-hermes-iris`, `-outbound`, the CronJobs
-  `verdify-db-backup` and `verdify-firmware-flasher`, and `verdify-dashboard-web`.
+  `verdify-db-backup` and `verdify-firmware-flasher`, `verdify-dashboard-web`, and the six hook Jobs of a sync:
+  `verdify-migrate`, `verdify-runtime-role-bootstrap`, `verdify-mcp-runtime-role-bootstrap`,
+  `verdify-experiment-v2-credential-bootstrap`, `verdify-six-runtime-role-bootstrap` and
+  `verdify-maintenance-runtime-role-bootstrap`.
 - `estate-batch`: the other CronJobs.
 
 The unclassed workloads get theirs from `deploy/k8s/overlays/prod/ladder-priority.patch.yaml`.

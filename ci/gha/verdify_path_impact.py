@@ -210,6 +210,9 @@ LIGHT_PIN_PATHS = (
 # The dashboard OpenAPI folder is read by code (schema tests, the dashboard build).
 LIGHT_DOC_ROOTS = ("docs/", "research/")
 LIGHT_DOC_EXCLUDED = ("docs/design/dashboard/openapi/",)
+# tests/test_verdify_db_sh.py reads these commands in every runbook, by a search and not by file name.
+RUNBOOK_ROOT = "docs/runbooks/"
+DATABASE_COMMAND = re.compile(r"verdify-db\.sh prod\b[^\n]*(?:\n[^\n`]*)?")
 REGULAR_FILE = "100644"
 LIGHT_DOC_REFERENCE_ROOTS = ("tests", "verdify_schemas/tests", "scripts", "ci", ".github", "Makefile")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
@@ -443,14 +446,24 @@ def _doc_path(path):
     return path.startswith(LIGHT_DOC_ROOTS) and not path.startswith(LIGHT_DOC_EXCLUDED)
 
 
+def _database_commands(root, revision, path):
+    """The production database commands that a runbook shows at revision; none when it is absent there."""
+    return DATABASE_COMMAND.findall(blob(root, revision, path)) if _mode(root, revision, path) else []
+
+
 def light_docs(root, base, head, paths):
-    """Every path is plain documentation Markdown that no test, script or CI file names."""
+    """Every path is plain documentation Markdown that no test, script or CI file names, and no path is a runbook
+    whose database commands change."""
     if not paths or any(not _doc_path(path) for path in paths):
         return False
     for path in paths:
         # Present at head: a plain file. Deleted: it was a plain file at base.
         mode = _mode(root, head, path) or _mode(root, base, path)
         if mode != REGULAR_FILE:
+            return False
+        if path.startswith(RUNBOOK_ROOT) and _database_commands(root, base, path) != _database_commands(
+            root, head, path
+        ):
             return False
     references = _doc_references(root, head)
     return not any(PurePosixPath(path).name in references for path in paths)

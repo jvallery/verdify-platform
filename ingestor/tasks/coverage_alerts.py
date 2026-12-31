@@ -1,7 +1,8 @@
 """Alert coverage, host releases 2 and 3 (RULINGS N3c, Q4; contracts/alert-coverage.md).
 
 Each check is one bounded read and one pure function. Every alert here is a warning (it does not page) except
-reviewer_wrote_climate (gap 9, critical) and relay_counters_backstep (gap 19, info). A failing check logs, skips its
+relay_chip_down, case_sensor_only, outdoor_none_indoor_degraded, reviewer_wrote_climate and the third esp32_reboot
+within an hour (critical, they page) and relay_counters_backstep (info). A failing check logs, skips its
 alert and keeps its open rows open; it never ends the monitor pass. Old or missing evidence opens nothing and closes
 nothing: ``_UNPROVEN`` says when a check that raises nothing has not seen a recovery either.
 """

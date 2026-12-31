@@ -1,13 +1,14 @@
-# The climate band, and how Control → Band sets it
+# The climate band, and how Climate → Band sets it
 
 Issue #1334. Research and numbers: [`docs/research/w5/vpd-band.md`](../../research/w5/vpd-band.md) (section H and the
 recommended design). Decisions: [decisions](decisions.md), the rows of 2026-11-05. The dashboard is plant-agnostic: the
-band is a temperature target and a VPD target, never a crop.
+band is a range of temperature and a range of VPD, never a crop.
 
 ## What the band is
 
 The band is the range the controller holds the house in. It has six series: temperature low, target and high, and VPD
-low, target and high. Each series is set at four points of the sun's day:
+low, target and high. The controller reads the low and high edges only. Each series has a value at four points of the
+sun's day:
 
 | anchor | solar phase | when |
 |---|---|---|
@@ -53,8 +54,8 @@ between the noon and midnight values, with no overshoot.
 
 ## Who may change what
 
-- **The band (the 24 anchors)** is set only under the owner's own sign-in: Control -> Band, or a single setting in
-  Settings. The settings service refuses every other actor: another operator, an agent and Iris
+- **The band (the 24 anchors)** is set only under the owner's own sign-in, in Climate → Band. The settings
+  service refuses every other actor: another operator, an agent and Iris
   (`tests/test_law_owner_only_settings.py`).
 - **The drying cost limit** (`dry_cost_limit_kwh_per_kg`, 0 to 1.5 kWh of heat per kg of water, default 0.7) is the
   owner's one price beside the band: a drying run with outdoor air starts only while the heat it carries out per
@@ -62,26 +63,28 @@ between the noon and midnight values, with no overshoot.
   the band at night: the night VPD floor above is the band's own.
 - **Zones** ride their own VPD target curves for the misters. They are not part of this editor yet.
 
-## The editor (Control → Band)
+## The editor (Climate → Band)
 
-The simple profile (research Option A):
+The editor sets edges, never a target:
 
 | field | meaning |
 |---|---|
-| Temperature day target, night target | the `temp_target` noon and midnight anchors |
-| Temperature width ± (one value, optionally a separate night value) | `temp_low = target − width`, `temp_high = target + width` |
-| VPD day target, night target | the `vpd_target` noon and midnight anchors |
-| VPD range below and above, day and night | `vpd_low = target − below`, `vpd_high = target + above` |
+| Temperature low edge and high edge, by day | the `temp_low` and `temp_high` noon anchors |
+| Temperature low edge and high edge, at night | the `temp_low` and `temp_high` midnight anchors |
+| VPD low edge and high edge, by day | the `vpd_low` and `vpd_high` noon anchors |
+| VPD low edge and high edge, at night | the `vpd_low` and `vpd_high` midnight anchors |
 
-Changing any temperature field recompiles the six temperature anchors (noon and midnight from the fields, sunrise and
-sunset at their midpoint, each on the push quantum of 0.1 °F); any VPD field does the same for the VPD anchors (0.01
-kPa). Advanced shows the 24 raw anchors; uneven shoulders warn when the overshoot passes 0.5 °F or 0.03 kPa.
+Changing any temperature field sends the four temperature edges, and the server puts sunrise and sunset halfway between
+day and night, each on the push quantum of 0.1 °F; any VPD field does the same for the VPD edges (0.01 kPa). "Set sunrise
+and sunset separately" shows the eight edge anchors of that axis instead, and each changed one is sent as it is. Uneven
+shoulders warn when the overshoot passes 0.5 °F or 0.03 kPa. The stored targets have no field: a target that would leave
+the new edges moves to their midpoint in the same save. API-23 and API-24 still take the older form with targets and
+widths.
 
 **Preview (API-23, `GET /v1/band/profile`).** Read-only. The server overlays the draft on the anchors as
 `fn_crop_band_value` resolves them and evaluates both with the controller's curve at 10-min steps of the day's
 `fn_solar_phase`, so the preview is the device's curve. It also returns:
 
-- the curve with the night bias, as the controller runs it;
 - an expected night VPD ribbon (p25–p75): indoor dewpoint fitted on the last 14 days' deep-night hours with no vent,
   fan, fog or mister running (`Td_in = a + b·T_in + c·T_out + e·Td_out`), applied to the draft temperature target and the
   forecast;
@@ -116,5 +119,6 @@ under one `activity_log` row, `band.write`. Last write wins; the manual flag wor
 `desired_state` insert wakes the dispatcher, whose anchor sync (`ingestor/tasks/band_anchors.py`) pushes the changed
 anchors. Nothing in the dashboard or the operator API talks to the controller.
 
-**Live check (#1334 acceptance).** On dashboard.verdify.ai change the night temperature target, see the curve move,
-Save, and within two dispatcher cycles see `band_temp_target_mid` confirmed in Settings and Band in force follow.
+**Live check (#1334 acceptance).** On dashboard.verdify.ai change the temperature low edge at night, see the curve
+move, Save, and within two dispatcher cycles see on the same page that the controller has confirmed the edge
+(`band_temp_low_mid`) and that the band in force follows.

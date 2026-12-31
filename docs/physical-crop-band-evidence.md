@@ -6,13 +6,16 @@ served house band. The graded controller credit (`compliance_v2_*`) is retired. 
 is a physical crop-band outcome.
 
 The MCP scorecard carries a **separate** typed physical crop-band field. It
-always returns `publication_not_qualified` with no physical percentage. The MCP
+returns `publication_not_qualified` with no physical percentage for every day
+without a published revision. The MCP
 server at migration 259 selects the ordinary login `verdify_mcp_runtime_login`;
 verify that login in the live pod after the migration and Secret bootstrap sync.
 No table grant, in-database validity flag, or hash can independently authenticate
-a physical probe revision. This change adds
-no physical evidence table, writer, DB read, historical backfill, or planner
-reward term.
+a physical probe revision. Migration 274 added the append-only table
+`physical_crop_band_revisions`, its writer `fn_publish_physical_crop_band_evidence`,
+which only the database owner can call, and the reader behind the MCP field,
+`fn_physical_crop_band_evidence`. It seeded no rows, and no service or job calls
+the writer. There is no historical backfill and no planner reward term.
 
 The typed `fixed-panel-crop-band-v1` diagnostic describes the future
 qualification contract: immutable crop targets as of each evaluated bin, a

@@ -3,7 +3,8 @@
 One entry per America/Denver day the window touches, up to now, for each circuit (main and grow):
 
 - ``on_s`` and ``starts``: the Lutron readback in ``equipment_state`` over the whole day (seeded with
-  ``fn_equip_at`` at the first day's midnight; no row yet reads off), as ``mv_equipment_runtime_daily`` counts them.
+  ``fn_equip_at`` at the first day's midnight). More than 600 s after a readback row the light is unknown, as on its
+  lane (API-05), and unknown time is not on time: a dead poller does not make lamp hours.
 - the policy the controller ran that day: its readback (``setpoint_snapshot``) of ``gl_<light>_lux_threshold``,
   ``_lux_hysteresis``, ``_sunrise_hour``, ``_sunset_hour`` (the cutoff) and ``_target_light_minutes``, in force at the
   day's end (or now). ``lux_off`` is the threshold plus the hysteresis.
@@ -110,11 +111,19 @@ def local_hour(day: date, hour: int) -> datetime:
 
 
 def on_spans(
-    seed: bool | None, rows: Iterable[tuple[datetime, bool | None]], start: datetime, end: datetime
-) -> list[tuple[datetime, datetime, bool]]:
-    """The light's runs over [start, end): seeded at ``start``, equal states collapsed; no state yet reads off."""
-    timeline = [(start, bool(seed)), *((ts, bool(state)) for ts, state in rows if start <= ts < end)]
-    return [(span.start, span.end, span.state) for span in series.lane_runs(timeline, end) if span.end > span.start]
+    seed: bool | None,
+    seeded_at: datetime | None,
+    rows: Iterable[tuple[datetime, bool | None]],
+    start: datetime,
+    end: datetime,
+) -> list[tuple[datetime, datetime, bool | None]]:
+    """The light's runs over [start, end): seeded at ``start``, equal states collapsed, None where the readback is stale.
+
+    ``seeded_at`` is the newest readback row in the 600 s before ``start``, or None."""
+    rows = [(ts, state) for ts, state in rows if start <= ts < end]
+    unknown = series.stale_spans((ts for ts, _ in rows), seeded_at, start, end)
+    word: dict[str, bool | None] = {"on": True, "off": False, "unknown": None}
+    return [(low, high, word[state]) for state, low, high in series.lane_intervals(seed, rows, unknown, start, end)]
 
 
 def lamp_light(
@@ -153,23 +162,27 @@ def lamp_light(
 
 
 def day_facts(
-    spans: Sequence[tuple[datetime, datetime, bool]],
+    spans: Sequence[tuple[datetime, datetime, bool | None]],
     lux: Mapping[datetime, float],
     policy: Mapping[str, float | None],
     day: date,
     now: datetime,
 ) -> LightingDay:
-    """One circuit's day: on time and starts over the whole day, and the qualified minutes inside its window."""
+    """One circuit's day: on time and starts over the whole day, and the qualified minutes inside its window.
+
+    A run counts as a start when the last known state before it was off."""
     day_start, day_end = series.denver_midnight(day), series.denver_midnight(day + timedelta(days=1))
     until = min(day_end, now)
     on_s = 0.0
     starts = 0
-    for index, (low, high, state) in enumerate(spans):
-        if not state:
-            continue
-        on_s += max(0.0, (min(high, until) - max(low, day_start)).total_seconds())
-        if index > 0 and day_start <= low < until and not spans[index - 1][2]:
-            starts += 1
+    before: bool | None = None
+    for low, high, state in spans:
+        if state:
+            on_s += max(0.0, (min(high, until) - max(low, day_start)).total_seconds())
+            if before is False and day_start <= low < until:
+                starts += 1
+        if state is not None:
+            before = state
 
     def whole(field: str) -> int | None:
         value = policy.get(field)
@@ -226,6 +239,7 @@ async def lighting_days(
     circuits: list[LightingCircuit] = []
     policy: dict[tuple[date, str], float | None] = {}
     seeds: dict[str, bool | None] = {}
+    seeded_at: dict[str, datetime] = {}
     rows: dict[str, list[tuple[datetime, bool | None]]] = {}
     if days:
         first = series.denver_midnight(days[0])
@@ -237,6 +251,10 @@ async def lighting_days(
             for row in await conn.fetch(POLICY_SQL, days, ats, POLICY_LOOKBACK, names):
                 policy[(row["day"], row["parameter"])] = series._number(row["value"])
             seeds = {row["equipment"]: row["state"] for row in await conn.fetch(series.SEED_SQL, equipment, first)}
+            seeded_at = {
+                row["equipment"]: row["ts"]
+                for row in await conn.fetch(series.LIGHT_SEED_SQL, equipment, first - series.LUTRON_FRESH, first)
+            }
             for row in await conn.fetch(series.EQUIPMENT_ROWS_SQL, equipment, first, end):
                 rows.setdefault(row["equipment"], []).append((row["ts"], row["state"]))
             sources = [
@@ -247,7 +265,7 @@ async def lighting_days(
             ((row["minute"], series._number(row["roof"]), series._number(row["house"])) for row in minutes), sources
         )
         for light, name, label in LIGHTS:
-            spans = on_spans(seeds.get(name), rows.get(name, []), first, end)
+            spans = on_spans(seeds.get(name), seeded_at.get(name), rows.get(name, []), first, end)
             circuits.append(
                 LightingCircuit(
                     light=light,

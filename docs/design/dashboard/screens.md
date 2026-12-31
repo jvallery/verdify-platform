@@ -120,10 +120,8 @@ never refetches.
   all four, both with no Disable (a disable applies only with that firmware). It says so only when the controller
   received the Stop and API-IRR-15 reads every valve in its scope off (`stop_readings`); a valve that is unknown or
   missing makes the result "It is not known whether the water stopped", at most 20 s after the press. Verdify has no main shutoff:
-  a hose, sink or break upstream needs the spigot. If the relays have not read OFF within 30 s, or the controller is
-  not reporting, it reads "The controller hasn't confirmed the stop. Close the spigot to stop water now". While the
-  ingestor is not running, Stop still saves (202) and reads "Stop saved but not sent: ingestor not running since 03:12.
-  Running drips end on their own timer; close the spigot if water must stop now".
+  a hose, sink or break upstream needs the spigot. It reads the same when the controller or the ingestor is not
+  reporting; while the ingestor is not running, Stop still saves (202).
 - Every write shows in Activity with actor, source and reason.
 
 ### 1.5 States (every panel)

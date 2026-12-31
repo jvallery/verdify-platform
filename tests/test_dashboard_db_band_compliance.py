@@ -303,3 +303,39 @@ def test_an_old_day_that_fails_does_not_stop_today_and_a_failing_yesterday_does(
         run(fetch(dsn, "DROP TRIGGER test_refuse_day ON public.daily_band_compliance"))
     assert run(fetch(dsn, refresh, user=LOGIN))[0]["n"] == 3
     assert dict(run(fetch(dsn, state, [DAY])))[DAY] > noon
+
+
+def test_an_old_day_whose_probe_grade_fails_does_not_stop_today(dsn):
+    """361: the probe backfill of old days warns, as the older days do since 358."""
+    refresh = "SELECT verdify_matview_refresh_runtime.fn_refresh_band_compliance() AS n"
+    stored = "SELECT computed_at FROM public.daily_band_compliance WHERE date = $1"
+    probes = "SELECT count(*) AS n FROM public.daily_band_compliance_probe WHERE date = $1"
+    today = datetime.now(DENVER).date()
+    while run(fetch(dsn, refresh, user=LOGIN))[0]["n"] > 2:
+        pass
+    [had] = run(fetch(dsn, probes, DAY))
+    assert had["n"] > 0
+    run(fetch(dsn, "DELETE FROM public.daily_band_compliance_probe WHERE date = $1", DAY))
+    run(
+        fetch(
+            dsn,
+            "CREATE FUNCTION public.test_refuse_probe() RETURNS trigger LANGUAGE plpgsql AS "
+            f"$$ BEGIN IF NEW.date = '{DAY}' THEN RAISE EXCEPTION 'refused by the test'; END IF; RETURN NEW; END $$",
+        )
+    )
+    run(
+        fetch(
+            dsn,
+            "CREATE TRIGGER test_refuse_probe BEFORE INSERT ON public.daily_band_compliance_probe "
+            "FOR EACH ROW EXECUTE FUNCTION public.test_refuse_probe()",
+        )
+    )
+    try:
+        [before] = run(fetch(dsn, stored, today))
+        assert run(fetch(dsn, refresh, user=LOGIN))[0]["n"] == 2
+        [after] = run(fetch(dsn, stored, today))
+        assert after["computed_at"] > before["computed_at"]
+    finally:
+        run(fetch(dsn, "DROP TRIGGER test_refuse_probe ON public.daily_band_compliance_probe"))
+    run(fetch(dsn, refresh, user=LOGIN))
+    assert run(fetch(dsn, probes, DAY)) == [had]

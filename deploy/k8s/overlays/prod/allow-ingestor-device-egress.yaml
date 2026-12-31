@@ -51,18 +51,6 @@ spec:
     - protocol: TCP
       port: 8000
   - to:
-    - namespaceSelector:
-        matchLabels:
-          kubernetes.io/metadata.name: frigate
-      podSelector:
-        matchLabels:
-          app: frigate
-    ports:
-    - protocol: TCP
-      port: 5000
-    - protocol: TCP
-      port: 1984
-  - to:
     - podSelector:
         matchLabels:
           app.kubernetes.io/component: outbound

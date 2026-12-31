@@ -348,19 +348,21 @@ def test_the_cap_is_twelve_seconds_inside_the_bffs_fifteen():
     assert "UPSTREAM_TIMEOUT_MS = 15_000" in proxy
 
 
-def free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
+@pytest.fixture
+def refused_url():
+    """A local URL that refuses every connection: its port is bound, so no server can get it, and nobody listens."""
+    with socket.socket() as held:
+        held.bind(("127.0.0.1", 0))
+        yield f"http://127.0.0.1:{held.getsockname()[1]}"
 
 
 @pytest.mark.parametrize(
     "url",
-    [f"http://127.0.0.1:{free_port()}", "", "http://[not a url"],
+    [None, "", "http://[not a url"],
     ids=["refused", "not configured", "malformed"],
 )
-def test_no_connection_is_timeout_and_writes_its_row_too(sessions, operator, log, url):
-    settings = dataclasses.replace(SETTINGS, setpoint_server_url=url)
+def test_no_connection_is_timeout_and_writes_its_row_too(sessions, operator, log, refused_url, url):
+    settings = dataclasses.replace(SETTINGS, setpoint_server_url=refused_url if url is None else url)
     app = operator_api.create_app(settings=settings, pool=FakePool(sessions))
     lend(app, Db(log))
     with TestClient(app) as client:
@@ -378,11 +380,10 @@ def test_an_answer_this_contract_does_not_know_claims_nothing_about_the_light(st
     assert str(status) in caplog.text  # the log alone tells this from no answer
 
 
-def test_no_connection_logs_its_cause_by_type_and_not_the_url(caplog):
-    url = f"http://127.0.0.1:{free_port()}"
+def test_no_connection_logs_its_cause_by_type_and_not_the_url(caplog, refused_url):
     with caplog.at_level(logging.WARNING, logger=setpoint_server.__name__):
-        assert asyncio.run(setpoint_server.switch(url, "main", "on")) == "timeout"
-    assert "ConnectError" in caplog.text and url not in caplog.text
+        assert asyncio.run(setpoint_server.switch(refused_url, "main", "on")) == "timeout"
+    assert "ConnectError" in caplog.text and refused_url not in caplog.text
 
 
 # ── the real server's handler ───────────────────────────────────────────────
@@ -1095,10 +1096,10 @@ def test_a_failed_read_waits_on(quick, monkeypatch, fake, db):
 
 @pytest.mark.parametrize(("answer", "result"), [(502, "ha_failed"), (504, "not_confirmed"), (None, "timeout")])
 def test_a_setpoint_server_failure_is_logged_and_recorded_as_api20_records_its_503(
-    quick, monkeypatch, fake, db, caplog, answer, result
+    quick, monkeypatch, fake, db, caplog, refused_url, answer, result
 ):
     if answer is None:
-        fake.url = f"http://127.0.0.1:{free_port()}"  # no connection
+        fake.url = refused_url
     else:
         fake.status = answer
     Greenhouse(monkeypatch, states=[status("confirmed")], boards=[board("off", "on")])

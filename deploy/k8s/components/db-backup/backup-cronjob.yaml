@@ -5,17 +5,17 @@
 # READ-ONLY-ON-THE-DB: this is a BACKUP reader, NOT a second writer. It runs
 # pg_dump (SELECT-only against the live DB) — it NEVER writes the verdify DB and
 # therefore does NOT violate the single-writer invariant. It is the dumps-PVC's
-# only writer (it drops .dump files + prunes), but the verdify DB itself is read
+# only scheduled writer (it drops .dump files + prunes), but the verdify DB itself is read
 # exclusively.
 #
 # ENABLED in overlays/prod through the db-backup component; it writes to the
 # static NFS PV behind verdify-db-dumps.
 #
 # IMAGE: the SAME pinned timescaledb image as the DB StatefulSet + migration Job
-# (timescale/timescaledb:2.25.2-pg16). pg_dump must be >= the server version, so
+# (verdify-timescaledb, built from db/Dockerfile.timescaledb). pg_dump must be >= the server version, so
 # pinning the identical image guarantees the dump client never trails the engine
-# (same reasoning as db-statefulset.yaml). This is an upstream image, not an app
-# image, so the kustomization images: transformer leaves it untouched.
+# (same reasoning as db-statefulset.yaml). The digest stands in each manifest: the
+# kustomization images: transformer has no entry for this image.
 apiVersion: batch/v1
 kind: CronJob
 metadata:

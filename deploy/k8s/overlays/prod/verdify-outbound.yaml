@@ -91,7 +91,7 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       # The preferred hostname anti-affinity let both
-      # replicas share node6 (one host, one circuit). Hard hostname spread (4
+      # replicas share one worker (one host, one circuit). Hard hostname spread (4
       # schedulable workers >= 2 replicas, always satisfiable) plus a revision-scoped
       # power-circuit preference, the same pair as verdify-mcp/verdify-traefik.
       topologySpreadConstraints:

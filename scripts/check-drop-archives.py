@@ -12,6 +12,9 @@ What counts as a drop:
 - ``DROP TABLE``, ``DROP VIEW``, ``DROP MATERIALIZED VIEW``, ``DROP FUNCTION`` and ``DROP ROLE`` anywhere in the
   file outside comments, including inside dollar-quoted bodies and string literals (316 runs its drops from
   ``$ddl$`` blocks).
+- ``DROP SCHEMA ... CASCADE`` needs the schema listed. Without CASCADE it drops only an empty schema.
+- ``DELETE FROM`` and ``drop_chunks()`` need the table listed, because its rows are gone. A DELETE in the body of a
+  function that the file creates does not count: the migration only defines it.
 - TRUNCATE needs each table listed, and ALTER TABLE ... DROP COLUMN needs each column listed as ``table.column``.
 - Not an object the same file created before dropping it (a scratch object).
 - Not a view, materialized view or function the same file creates again: its definition is in Git and it holds
@@ -35,6 +38,8 @@ RECORD = ROOT / "docs" / "runbooks" / "drop-archives.md"
 FIRST_CHECKED = 323
 # The sealed 345 and 346 predate column checks. Their records do not cover every removed column.
 FIRST_COLUMN_CHECKED = 347
+# 340 took two empty harvest rows out before deleted rows were checked, and has no archive.
+FIRST_ROWS_CHECKED = 341
 
 NAME = r'"?[A-Za-z_][\w$]*"?(?:\s*\.\s*"?[A-Za-z_][\w$]*"?)?'
 DROP = re.compile(
@@ -52,6 +57,16 @@ DROP_COLUMN = re.compile(
 )
 TRUNCATE = re.compile(r"\bTRUNCATE(?!\s+(?:ON\b|TO\b|FROM\b))\s+(?:TABLE\s+)?", re.IGNORECASE)
 TRUNCATE_TARGET = re.compile(rf"\s*(?:ONLY\s+)?({NAME})\s*\*?\s*(,?)", re.IGNORECASE)
+DROP_SCHEMA = re.compile(
+    r"\bDROP\s+SCHEMA\s+(?:IF\s+EXISTS\s+)?(?P<names>[^;$']*?)\s*\bCASCADE\b", re.IGNORECASE | re.DOTALL
+)
+DELETE_FROM = re.compile(rf"\bDELETE\s+FROM\s+(?:ONLY\s+)?({NAME})", re.IGNORECASE)
+# The table is the first argument, or the one named relation; in a string literal the quotes are doubled.
+DROP_CHUNKS = re.compile(rf"\bdrop_chunks\s*\(\s*(?:relation\s*(?:=>|:=)\s*)?(?:'+({NAME})'+)?", re.IGNORECASE)
+FUNCTION_BODY = re.compile(
+    r"\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b[^;$]*?\bAS\s+(\$(?:[A-Za-z_]\w*)?\$)(.*?)\1",
+    re.IGNORECASE | re.DOTALL,
+)
 CREATES = (
     (
         "table",
@@ -183,6 +198,14 @@ def dropped_objects(sql: str, *, include_data_loss: bool = False) -> list[tuple[
             if not target.group(2):
                 break
             start = target.end()
+    for match in DROP_SCHEMA.finditer(text):
+        dropped.extend(("schema", normalize(raw)) for raw in split_names(match.group("names")))
+    executed = FUNCTION_BODY.sub(lambda match: " " * len(match.group(0)), text)
+    for pattern in (DELETE_FROM, DROP_CHUNKS):
+        for match in pattern.finditer(executed):
+            table = normalize(match.group(1) or "<unnamed>")
+            if not any(pos < match.start() for pos in created.get(("table", table), [])):
+                dropped.append(("rows of", table))
     return dropped
 
 
@@ -216,6 +239,8 @@ def check(migrations: Path, record: Path, first: int = FIRST_CHECKED) -> list[st
         dropped = dropped_objects(path.read_text(), include_data_loss=True)
         if number < FIRST_COLUMN_CHECKED:
             dropped = [key for key in dropped if key[0] != "column"]
+        if number < FIRST_ROWS_CHECKED:
+            dropped = [key for key in dropped if key[0] != "rows of"]
         if not dropped:
             continue
         if number not in rows:

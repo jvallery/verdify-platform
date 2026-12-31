@@ -6,8 +6,8 @@
 # a PROD posture, so they are applied here as strategic-merge patches scoped to
 # overlays/prod only. staging/dev keep replicas:1 + their existing strategy.
 #
-# Root cause (incident 2026-06-07): ~11 of 13 verdify-prod pods stacked on node7
-# (the smallest worker, 8c/16G) with nothing telling the scheduler to spread, so
+# Root cause (incident 2026-06-07): ~11 of 13 verdify-prod pods stacked on one
+# worker (the smallest) with nothing telling the scheduler to spread, so
 # a 2-"replica" namespace had the availability of a 1-replica one. The fix:
 #   1. replicas 1 -> 2 (N+1: survive one node loss/drain with >=1 ready endpoint).
 #   2. topologySpreadConstraints hostname maxSkew:1 whenUnsatisfiable:DoNotSchedule

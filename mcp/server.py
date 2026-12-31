@@ -119,6 +119,14 @@ MCP_DB_STATEMENT_TIMEOUT_MS = max(
 )
 
 
+_DENVER_TZ = ZoneInfo("America/Denver")
+
+
+def _local_time(ts: datetime | None) -> str | None:
+    """A stored time as America/Denver with its date and offset, so an old reading does not look like today's."""
+    return None if ts is None else ts.astimezone(_DENVER_TZ).isoformat(timespec="seconds")
+
+
 def _json(obj):
     """JSON serialize with asyncpg/Decimal support."""
     import decimal
@@ -1288,18 +1296,33 @@ async def scorecard(target_date: str = "", include_realized_dryout: bool = False
 
 @mcp.tool()
 async def equipment_state() -> str:
-    """Get current state of all greenhouse equipment (relays, misters, heaters, fans, vent)."""
+    """Get the last known state of all greenhouse equipment (relays, misters, heaters, fans, vent).
+
+    since is the local time (America/Denver, with date and offset) of the row that reported the state.
+    climate_age_seconds is the age of the newest climate reading, the same in every row: above 300 (or null) the
+    controller is not reporting, and the states are its last word, not the state now."""
     conn = await _db()
     try:
+        climate_age = await conn.fetchval(
+            "SELECT extract(epoch FROM now() - ts)::int FROM climate ORDER BY ts DESC LIMIT 1"
+        )
         rows = await conn.fetch("""
-            SELECT equipment, state, to_char(ts AT TIME ZONE 'America/Denver', 'HH24:MI:SS') as since
+            SELECT equipment, state, ts
             FROM (SELECT DISTINCT ON (equipment) equipment, state, ts
                   FROM equipment_state ORDER BY equipment, ts DESC) sub
             WHERE equipment IN ('fan1','fan2','vent','fog','heat1','heat2',
                 'mister_south','mister_west','mister_center')
             ORDER BY equipment
         """)
-        validated = [EquipmentStateRow.model_validate(dict(r)).model_dump(mode="json") for r in rows]
+        validated = [
+            EquipmentStateRow(
+                equipment=r["equipment"],
+                state=r["state"],
+                since=_local_time(r["ts"]),
+                climate_age_seconds=climate_age,
+            ).model_dump(mode="json")
+            for r in rows
+        ]
         return json.dumps(validated)
     finally:
         await conn.close()
@@ -1308,7 +1331,8 @@ async def equipment_state() -> str:
 @mcp.tool()
 async def forecast(hours: int = 72) -> str:
     """Get weather forecast summary for the next N hours (default 72).
-    Returns hourly temp, RH, VPD, cloud cover, solar radiation."""
+    Returns hourly temp, RH, VPD, cloud cover, solar radiation. time is the hour and fetched_at the moment the
+    forecast was fetched, both America/Denver with date and offset: an old fetched_at is an old forecast."""
     try:
         hours = max(1, min(int(hours), 168))
     except (TypeError, ValueError):
@@ -1318,13 +1342,13 @@ async def forecast(hours: int = 72) -> str:
         try:
             rows = await conn.fetch(
                 """
-            SELECT to_char(ts AT TIME ZONE 'America/Denver', 'Dy HH24:MI') as time,
+            SELECT ts, fetched_at,
                    round(temp_f::numeric,0) as temp, round(rh_pct::numeric,0) as rh,
                    round(vpd_kpa::numeric,2) as vpd, round(cloud_cover_pct::numeric,0) as cloud,
                    round(GREATEST(COALESCE(direct_radiation_w_m2,0),0)::numeric,0) as solar
             FROM (
                 SELECT DISTINCT ON (ts) ts, temp_f, rh_pct, vpd_kpa, cloud_cover_pct,
-                       direct_radiation_w_m2
+                       direct_radiation_w_m2, fetched_at
                 FROM weather_forecast
                 WHERE ts > now() AND ts < now() + ($1::int * interval '1 hour')
                 ORDER BY ts, fetched_at DESC
@@ -1343,7 +1367,12 @@ async def forecast(hours: int = 72) -> str:
                     "guidance": "Do not infer benign weather from an unavailable forecast.",
                 }
             )
-        validated = [ForecastSummaryRow.model_validate(dict(r)).model_dump(mode="json") for r in rows]
+        validated = [
+            ForecastSummaryRow.model_validate(
+                {**dict(r), "time": _local_time(r["ts"]), "fetched_at": _local_time(r["fetched_at"])}
+            ).model_dump(mode="json")
+            for r in rows
+        ]
         return json.dumps(validated)
     finally:
         await conn.close()
@@ -1359,7 +1388,9 @@ _SERVED_BAND_PARAMETERS = ("temp_low", "temp_high", "vpd_low", "vpd_high", "temp
 
 @mcp.tool()
 async def get_setpoints() -> str:
-    """Get all current active setpoints: the served band now (source band) and each other setting's newest value."""
+    """Get all current active setpoints: the served band now (source band) and each other setting's newest value.
+
+    updated is the local time (America/Denver, with date and offset) of that value; the band's is now."""
     conn = await _db()
     try:
         # The band has one source, fn_band_setpoints (RULINGS AF2): the settings ledger's band rows are not it.
@@ -1377,8 +1408,7 @@ async def get_setpoints() -> str:
                  WHERE parameter <> ALL($2::text[])
                  ORDER BY parameter, ts DESC
             )
-            SELECT parameter, round(value::numeric,3) as value, source,
-                   to_char(ts AT TIME ZONE 'America/Denver', 'HH24:MI') as updated
+            SELECT parameter, round(value::numeric,3) as value, source, ts
             FROM (SELECT * FROM band WHERE value IS NOT NULL UNION ALL SELECT * FROM ledger) sub
             WHERE parameter = ANY($1::text[])
             ORDER BY parameter
@@ -1386,7 +1416,10 @@ async def get_setpoints() -> str:
             sorted(ALL_TUNABLES),
             list(_SERVED_BAND_PARAMETERS),
         )
-        validated = [SetpointSummary.model_validate(dict(r)).model_dump(mode="json") for r in rows]
+        validated = [
+            SetpointSummary.model_validate({**dict(r), "updated": _local_time(r["ts"])}).model_dump(mode="json")
+            for r in rows
+        ]
         return json.dumps(validated)
     finally:
         await conn.close()
@@ -1395,9 +1428,6 @@ async def get_setpoints() -> str:
 # ═══════════════════════════════════════════════════════════════
 # REVIEW REQUEST
 # ═══════════════════════════════════════════════════════════════
-
-
-_DENVER_TZ = ZoneInfo("America/Denver")
 
 
 @mcp.tool()

@@ -24,7 +24,7 @@ from pydantic import AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Fiel
 from verdify_schemas.setting_help import setting_label
 from verdify_schemas.tunable_registry import REGISTRY
 from verdify_services import law, series
-from verdify_services.reads import _int_from_query
+from verdify_services.reads import HEARTBEAT_ENTITY, HEARTBEAT_STALE_S, _int_from_query
 
 # ── the shared statements (api/product_metrics.py runs the same text) ─────────
 
@@ -318,7 +318,7 @@ assert DELIVERY_STATEMENTS[24]["oldest"] == OLDEST_UNCONFIRMED_SQL
 
 CONTROLLER_ENTITIES = ("ingestor_counters",)
 DATA_ENTITIES = ("ingestor_heartbeat", "ingestor_counters")
-DELIVERY_ENTITIES = ("dispatcher_stage", "setpoint_snapshot_pass")
+DELIVERY_ENTITIES = ("dispatcher_stage", "setpoint_snapshot_pass", HEARTBEAT_ENTITY)
 _PASS = re.compile(r"stored=(\d+)\s+of=(\d+)")
 
 
@@ -814,7 +814,10 @@ async def delivery(conn: asyncpg.Connection, hours: DeliveryHours = 24) -> Deliv
         latency = await conn.fetchrow(statements["latency"])
         failing = await conn.fetch(statements["failing"])
         state = _by_entity(await conn.fetch(STATE_ROWS_SQL, list(DELIVERY_ENTITIES)))
-    stage = state.get("dispatcher_stage")
+    # The dispatcher writes its stage only when it changes, so the row's own age says nothing. Without a heartbeat no
+    # dispatcher runs, and its last word is not the state now.
+    heartbeat_age = _age(at, _get(state.get(HEARTBEAT_ENTITY), "ts"))
+    sending = heartbeat_age is not None and heartbeat_age <= HEARTBEAT_STALE_S
     return Delivery(
         from_=at - timedelta(hours=hours),
         to=at,
@@ -829,6 +832,6 @@ async def delivery(conn: asyncpg.Connection, hours: DeliveryHours = 24) -> Deliv
             confirmed=_int(_get(latency, "confirmed")) or 0,
         ),
         failing=failing_rows(failing),
-        dispatcher_stage=_get(stage, "value"),
+        dispatcher_stage=_get(state.get("dispatcher_stage"), "value") if sending else None,
         readback_pass=readback_pass(state.get("setpoint_snapshot_pass")),
     )

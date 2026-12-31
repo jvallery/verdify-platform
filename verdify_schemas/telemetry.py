@@ -324,7 +324,7 @@ class EquipmentStateEvent(BaseModel):
     """equipment_state hypertable row — on-change relay events.
 
     `equipment` is the closed set defined by the `EquipmentId` Literal. A
-    drift test in tests/test_drift_guards.py confirms it against the
+    drift test in tests/test_dashboard_db_drift_guards.py confirms it against the
     dispatcher's emission set.
     """
 
