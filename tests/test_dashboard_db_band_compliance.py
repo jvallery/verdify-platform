@@ -311,6 +311,15 @@ def test_an_old_day_whose_probe_grade_fails_does_not_stop_today(dsn):
     stored = "SELECT computed_at FROM public.daily_band_compliance WHERE date = $1"
     probes = "SELECT count(*) AS n FROM public.daily_band_compliance_probe WHERE date = $1"
     today = datetime.now(DENVER).date()
+    # The backfill begins on the day after the first audit row. This one, a day earlier, takes DAY into it.
+    run(
+        fetch(
+            dsn,
+            "INSERT INTO public.setpoint_snapshot (ts, parameter, value, greenhouse_id, zone, band_role) "
+            "SELECT ts - interval '1 day', parameter, value, greenhouse_id, zone, band_role FROM public.setpoint_snapshot "
+            "WHERE parameter = 'band_house_temp_low' ORDER BY ts LIMIT 1",
+        )
+    )
     while run(fetch(dsn, refresh, user=LOGIN))[0]["n"] > 2:
         pass
     [had] = run(fetch(dsn, probes, DAY))
@@ -337,5 +346,5 @@ def test_an_old_day_whose_probe_grade_fails_does_not_stop_today(dsn):
         assert after["computed_at"] > before["computed_at"]
     finally:
         run(fetch(dsn, "DROP TRIGGER test_refuse_probe ON public.daily_band_compliance_probe"))
-    run(fetch(dsn, refresh, user=LOGIN))
+    assert run(fetch(dsn, refresh, user=LOGIN))[0]["n"] == 3  # the backfill takes DAY again
     assert run(fetch(dsn, probes, DAY)) == [had]

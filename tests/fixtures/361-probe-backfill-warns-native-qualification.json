@@ -1,0 +1,47 @@
+{
+  "migration": "361-probe-backfill-warns.sql",
+  "measured_at": "2026-12-31T23:26:26Z",
+  "before": {
+    "api": "cd30aebfce6e0fb8ce5dddb9928898ee37a265977300b55a5a74fffcedc9b187",
+    "ingestor": "05ded38977545f521e24c53d359a34be2f6711ffd0f2691750ce9c0bf2acc007",
+    "mcp": "be5bacbf64cf8d7f6d544c776692df55b9ff63cb7f482f259e3d24ae54c1a877"
+  },
+  "qualified_successor": {
+    "api": "cd30aebfce6e0fb8ce5dddb9928898ee37a265977300b55a5a74fffcedc9b187",
+    "ingestor": "05ded38977545f521e24c53d359a34be2f6711ffd0f2691750ce9c0bf2acc007",
+    "mcp": "be5bacbf64cf8d7f6d544c776692df55b9ff63cb7f482f259e3d24ae54c1a877"
+  },
+  "after_rollback": {
+    "api": "cd30aebfce6e0fb8ce5dddb9928898ee37a265977300b55a5a74fffcedc9b187",
+    "ingestor": "05ded38977545f521e24c53d359a34be2f6711ffd0f2691750ce9c0bf2acc007",
+    "mcp": "be5bacbf64cf8d7f6d544c776692df55b9ff63cb7f482f259e3d24ae54c1a877"
+  },
+  "exact_final_migration_sha256": "7c103b646c6e96c02d0b51c3f32d240d6d9459642f3ec6605985eef1211df973",
+  "final_migration_qualification_pending": false,
+  "inside_transaction_receipts_match": true,
+  "final_migration_rollback_verified": true,
+  "native_probe_source_sha256": "f5e2b974ce4eefb72273dfb7f182e3848328cd6472ae43999fd0c06220ef95f8",
+  "qualification_source_sha256": "0abecadf5244a562ff9df2b98aea5532ee92d9216f85b8df421be4f77ff80e62",
+  "compressed_readers": {
+    "reads": 41,
+    "checked": 40,
+    "failures": [],
+    "all_passed": true
+  },
+  "target": "copy",
+  "copy_image": "registry.vallery.net/verdifyconsultancy/verdify-timescaledb@sha256:a8fec1e5ae8f97e34f314912d02322013ebf4c5ba9c6a099713a66c873ea9d27",
+  "readback": {
+    "application_name": "verdify-qualify-readback",
+    "relation_locks": [
+      "AccessShareLock"
+    ],
+    "ledger_and_digests_equal": true,
+    "server_version": {
+      "production": "16.16",
+      "copy": "16.16"
+    },
+    "ledger_rows": 360,
+    "ledger_max_seq": 360,
+    "ledger_sha256": "0bea91316c84096e7b8ba7dbc7dbfb6d697b5658f97831caee2c8a405c99b3df"
+  }
+}
