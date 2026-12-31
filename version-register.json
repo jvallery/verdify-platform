@@ -307,8 +307,8 @@
       },
       "upstream": {
         "project": "https://github.com/esphome/esphome/releases",
-        "latest": "2026.11.3",
-        "checked": "2026-12-12"
+        "latest": "2026.12.3",
+        "checked": "2026-12-30"
       },
       "support": {
         "policy": "rolling",

@@ -21,8 +21,9 @@ PATCH = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PATCH)
 
 
-# ESPHome 2026.11.1: the same guarantees on the exact upstream 2026.11.1 sources.
-FIXTURE_2026_11_1 = ROOT / "tests/fixtures/esphome_api_batch/2026.11.1"
+# The exact upstream sources of each reviewed release: the same guarantees hold on all of them.
+FIXTURES = ROOT / "tests/fixtures/esphome_api_batch"
+each_release = pytest.mark.parametrize("release", sorted(PATCH.RELEASES))
 
 
 def _compile_and_run(tmp_path, name, source, extra=(), *, check=True):
@@ -51,27 +52,20 @@ def _compile_and_run(tmp_path, name, source, extra=(), *, check=True):
     return subprocess.run([str(binary)], check=check, timeout=60)
 
 
-def _upstream_2026_11_1(root):
-    """The guarded files as ESPHome 2026.11.1 has them, in its package or in a generated project."""
-    for name in PATCH.UPSTREAM_HASHES_2026_11_1:
+def _upstream(root, release):
+    """The guarded files as that ESPHome has them, in its package or in a generated project."""
+    for name in PATCH.RELEASES[release]:
         (root / name).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(FIXTURE_2026_11_1 / Path(name).name, root / name)
+        shutil.copyfile(FIXTURES / release / Path(name).name, root / name)
     return root
 
 
-def test_2026_11_1_fixtures_are_the_bound_upstream_sources():
-    for name, digest in PATCH.UPSTREAM_HASHES_2026_11_1.items():
-        assert hashlib.sha256((FIXTURE_2026_11_1 / Path(name).name).read_bytes()).hexdigest() == digest
-    # 2026.11.1 is the one reviewed release (#1990): the 2026.6.5 table and its patches are gone.
-    assert PATCH.UPSTREAM_VERSION_2026_11_1 == "2026.11.1"
-    for retired in ("UPSTREAM_VERSION", "UPSTREAM_HASHES", "PATCHED_HASHES", "transform", "transform_iterator"):
-        assert not hasattr(PATCH, retired), retired
-    assert sorted(p.name for p in COMPONENT.glob("*.inc")) == [
-        "api_heap_snapshot_2026_11_1.inc",
-        "api_overflow_snapshot_2026_11_1.inc",
-        "deferred_batch_2026_11_1.inc",
-    ]
-    # Guarantees upstream 2026.11.1 already provides are verified, not transformed.
+@each_release
+def test_fixtures_are_the_bound_upstream_sources(release):
+    fixture = FIXTURES / release
+    for name, (upstream, _) in PATCH.RELEASES[release].items():
+        assert hashlib.sha256((fixture / Path(name).name).read_bytes()).hexdigest() == upstream
+    # Guarantees upstream already provides are verified, not transformed.
     for name in [
         "components/api/api_buffer.h",
         "components/api/api_buffer.cpp",
@@ -80,26 +74,28 @@ def test_2026_11_1_fixtures_are_the_bound_upstream_sources():
         "core/component_iterator.h",
         "core/component_iterator.cpp",
     ]:
-        assert PATCH.PATCHED_HASHES_2026_11_1[name] == PATCH.UPSTREAM_HASHES_2026_11_1[name]
-    upstream_iterator = (FIXTURE_2026_11_1 / "component_iterator.h").read_text()
+        assert PATCH.RELEASES[release][name][1] is None
+    upstream_iterator = (fixture / "component_iterator.h").read_text()
     assert "if (!this->advance_step_())\n        break;" in upstream_iterator
-    upstream_buffer = (FIXTURE_2026_11_1 / "api_buffer.cpp").read_text()
+    upstream_buffer = (fixture / "api_buffer.cpp").read_text()
     assert (
         "RAMAllocator<uint8_t>().reallocate" in upstream_buffer
         and "if (grown == nullptr)\n    return false;" in upstream_buffer
     )
     # A refused backlog message fails that peer in the upstream frame helper.
-    helper = (FIXTURE_2026_11_1 / "api_frame_helper.cpp").read_text()
+    helper = (fixture / "api_frame_helper.cpp").read_text()
     refused = helper.index("if (!this->overflow_buf_.enqueue_iov(")
     assert "this->state_ = State::FAILED;" in helper[refused : refused + 300]
     # The batch itself is still std::vector there, hence the fallible replacement.
-    assert "this->items.push_back(" in (FIXTURE_2026_11_1 / "api_deferred_batch.h").read_text()
+    assert "this->items.push_back(" in (fixture / "api_deferred_batch.h").read_text()
 
 
-def test_2026_11_1_upstream_vector_batch_aborts_on_allocation_failure(tmp_path):
+@each_release
+def test_upstream_vector_batch_aborts_on_allocation_failure(tmp_path, release):
+    fixture = FIXTURES / release
     # Offline reproduction of the no-exceptions throwing-new contract on the exact
-    # upstream 2026.11.1 DeferredBatch: an allocation failure aborts the process.
-    upstream = (FIXTURE_2026_11_1 / "api_deferred_batch.h").read_text()
+    # upstream DeferredBatch: an allocation failure aborts the process.
+    upstream = (fixture / "api_deferred_batch.h").read_text()
     start = upstream.index("struct DeferredBatch {")
     end = upstream.index("\n};\n", start) + len("\n};")
     source = (
@@ -125,11 +121,11 @@ int main() { EntityBase e[4]; DeferredBatch b; fail_at = 1; b.add_item(&e[0], 1,
     assert result.returncode == -signal.SIGABRT
 
 
-def test_2026_11_1_native_deferred_batch_faults_order_and_full_bursts(tmp_path):
-    patched = PATCH.transform_2026_11_1(
-        "components/api/api_deferred_batch.h", (FIXTURE_2026_11_1 / "api_deferred_batch.h").read_text()
-    )
-    assert PATCH.replacement_batch_2026_11_1().rstrip() in patched and "std::vector" not in patched
+@each_release
+def test_native_deferred_batch_faults_order_and_full_bursts(tmp_path, release):
+    fixture = FIXTURES / release
+    patched = PATCH.transform("components/api/api_deferred_batch.h", (fixture / "api_deferred_batch.h").read_text())
+    assert PATCH.replacement_batch().rstrip() in patched and "std::vector" not in patched
     source = (
         r"""
 #include <cassert>
@@ -150,11 +146,11 @@ struct EventResponse { static constexpr uint16_t MESSAGE_TYPE = 99; };
 #define USE_EVENT
 #define realloc fault_realloc
 """
-        + PATCH.replacement_batch_2026_11_1()
+        + PATCH.replacement_batch()
         + r"""
 #undef realloc
 int main() {
-  static_assert(sizeof(DeferredBatch::BatchItem::message_type) == 2);  // 2026.11.1 widened message types
+  static_assert(sizeof(DeferredBatch::BatchItem::message_type) == 2);  // message types are two bytes
   EntityBase entities[620];
   for (int i=0;i<620;++i) entities[i].key=i;
   // A full registered-state burst is accepted without an arbitrary cap, then drains FIFO in 34 slices.
@@ -189,7 +185,7 @@ int main() {
   fail_next=true; assert(!oom.add_item_front(&entities[2],3,8));
   assert(oom.items==old && oom.size()==1 && oom[0].entity==&entities[0]);
   // Events are never deduplicated; the front item shifts the queue and keeps its order
-  // (two events of one entity must not swap, as upstream 2026.11.1 requires).
+  // (two events of one entity must not swap, as upstream requires).
   assert(oom.add_item(&entities[0],99,8,7));
   assert(oom.add_item(&entities[0],99,8,5));
   assert(oom.add_item_front(&entities[2],3,8));
@@ -208,16 +204,14 @@ int main() {
 }
 """
     )
-    _compile_and_run(tmp_path, "batch_2026_11_1", source)
+    _compile_and_run(tmp_path, "batch", source)
 
 
-def test_2026_11_1_actual_callers_fail_closed_after_allocation_failure(tmp_path):
-    header = PATCH.transform_2026_11_1(
-        "components/api/api_connection.h", (FIXTURE_2026_11_1 / "api_connection.h").read_text()
-    )
-    cpp = PATCH.transform_2026_11_1(
-        "components/api/api_connection.cpp", (FIXTURE_2026_11_1 / "api_connection.cpp").read_text()
-    )
+@each_release
+def test_actual_callers_fail_closed_after_allocation_failure(tmp_path, release):
+    fixture = FIXTURES / release
+    header = PATCH.transform("components/api/api_connection.h", (fixture / "api_connection.h").read_text())
+    cpp = PATCH.transform("components/api/api_connection.cpp", (fixture / "api_connection.cpp").read_text())
 
     def extract(text, signature):
         start, end = PATCH.function_span(text, signature)
@@ -251,7 +245,7 @@ void *fault_realloc(void *p,size_t n) { if(fail_next){fail_next=false;return nul
 struct EntityBase { int key; };
 #define realloc fault_realloc
 """
-        + PATCH.replacement_batch_2026_11_1()
+        + PATCH.replacement_batch()
         + r"""
 #undef realloc
 #define LOG_STR(x) x
@@ -304,7 +298,7 @@ struct APIConnection {
         + schedule
         + r"""
 };
-// The 2026.11.1 iterator contract (try_advance stops at a refused step); the
+// The iterator contract (try_advance stops at a refused step); the
 // actual iterator is compiled in test_api_iterator_backpressure.
 struct ComponentIterator {
  APIConnection &conn;EntityBase &next;int advances=0;bool done=false;bool fatal_in_step=false;
@@ -379,19 +373,19 @@ int main(){
 }
 """
     )
-    _compile_and_run(tmp_path, "callers_2026_11_1", source)
+    _compile_and_run(tmp_path, "callers", source)
 
 
-def test_2026_11_1_send_backlog_allocation_failure_and_snapshot(tmp_path):
-    # The overflow transform is dropped for 2026.11.1: prove on the exact upstream
+@each_release
+def test_send_backlog_allocation_failure_and_snapshot(tmp_path, release):
+    fixture = FIXTURES / release
+    # The overflow transform is dropped: prove on the exact upstream
     # backlog that an allocation failure refuses the message and leaves the
     # backlog unchanged, and that the snapshot readback keeps its meaning.
-    h = PATCH.transform_2026_11_1(
-        "components/api/api_overflow_buffer.h", (FIXTURE_2026_11_1 / "api_overflow_buffer.h").read_text()
-    )
-    cpp = (FIXTURE_2026_11_1 / "api_overflow_buffer.cpp").read_text()
-    buf_h = (FIXTURE_2026_11_1 / "api_buffer.h").read_text()
-    buf_cpp = (FIXTURE_2026_11_1 / "api_buffer.cpp").read_text()
+    h = PATCH.transform("components/api/api_overflow_buffer.h", (fixture / "api_overflow_buffer.h").read_text())
+    cpp = (fixture / "api_overflow_buffer.cpp").read_text()
+    buf_h = (fixture / "api_buffer.h").read_text()
+    buf_cpp = (fixture / "api_buffer.cpp").read_text()
 
     def strip(text):
         return "\n".join(x for x in text.splitlines() if not x.startswith('#include "') and x != "#pragma once")
@@ -406,6 +400,8 @@ def test_2026_11_1_send_backlog_allocation_failure_and_snapshot(tmp_path):
 #include <cstring>
 #include <memory>
 #include <vector>
+// ESPHome's helper, which 2026.12 uses for the length of a queued message.
+template<typename T> T encode_value_le(const uint8_t *bytes) { return T(bytes[0] | (bytes[1] << 8)); }
 #include <sys/types.h>
 #include <sys/uio.h>
 #define USE_API
@@ -471,12 +467,12 @@ int main() {
 }
 """
     )
-    _compile_and_run(tmp_path, "backlog_2026_11_1", source)
+    _compile_and_run(tmp_path, "backlog", source)
 
 
-def _component(monkeypatch, tmp_path, version="2026.11.1", free=True):
+def _component(monkeypatch, tmp_path, version="2026.12.3", free=True):
     """The component on stand-ins for the ESPHome names it uses, and the files it registers for the build."""
-    installed = _upstream_2026_11_1(tmp_path / "esphome")
+    installed = _upstream(tmp_path / "esphome", version if version in PATCH.RELEASES else "2026.12.3")
     registered = {}
 
     def add_extra_build_file(name, path):
@@ -507,24 +503,24 @@ def _component(monkeypatch, tmp_path, version="2026.11.1", free=True):
     return component, installed, registered
 
 
-def test_the_component_puts_the_corrected_files_into_the_build(monkeypatch, tmp_path, caplog):
-    component, _, registered = _component(monkeypatch, tmp_path)
+@each_release
+def test_the_component_puts_the_corrected_files_into_the_build(monkeypatch, tmp_path, caplog, release):
+    component, _, registered = _component(monkeypatch, tmp_path, release)
     with caplog.at_level(logging.INFO):
         asyncio.run(component.to_code({}))
-    upstream, patched = PATCH.UPSTREAM_HASHES_2026_11_1, PATCH.PATCHED_HASHES_2026_11_1
-    changed = [name for name in patched if patched[name] != upstream[name]]
-    assert len(changed) == 6
+    changed = [name for name, (_, patched) in PATCH.RELEASES[release].items() if patched]
+    assert len(changed) == {"2026.11.1": 6, "2026.12.3": 7}[release]
     assert sorted(registered) == sorted(f"src/esphome/{name}" for name in changed)
-    assert "Verified Verdify fallible DeferredBatch/overflow patch for ESPHome2026.11.1" in caplog.text
+    assert "Verified Verdify fallible DeferredBatch/overflow patch for ESPHome" + release in caplog.text
     # ESPHome copies its own sources into the project first and the registered files after them.
     project = tmp_path / "project"
-    _upstream_2026_11_1(project / "src/esphome")
+    _upstream(project / "src/esphome", release)
     for name, path in registered.items():
         shutil.copyfile(path, project / name)
-    PATCH.verify(project)
+    assert PATCH.verify(project) == release
     root = project / "src/esphome/components/api"
     deferred = (root / "api_deferred_batch.h").read_text()
-    assert PATCH.replacement_batch_2026_11_1().rstrip() in deferred and "push_back" not in deferred
+    assert PATCH.replacement_batch().rstrip() in deferred and "push_back" not in deferred
     assert "recorder_snapshot(" in (root / "api_server.h").read_text()
     assert "verdify_connection_id_" in (root / "api_connection.h").read_text()
 
@@ -539,8 +535,8 @@ def test_an_unreviewed_release_or_source_is_refused_before_anything_is_written(m
         assert not registered
         return tmp_path / folder / ".esphome"
 
-    # 2026.6.5 was retired in #1990; 2026.12.2 is not reviewed yet.
-    for version in ("2026.6.5", "2026.12.2"):
+    # One retired in #1990 and two that were never reviewed.
+    for version in ("2026.6.5", "2026.12.2", "2026.12.4"):
         assert not refused(version, "version mismatch", version=version).exists()
     # One more byte, in a file that is only verified and in one that is corrected.
     for change in ("core/component_iterator.h", "components/api/api_connection.h"):
@@ -548,9 +544,10 @@ def test_an_unreviewed_release_or_source_is_refused_before_anything_is_written(m
     refused("taken", "another component replaces", free=False)
 
 
-def test_a_build_without_the_correction_is_refused(tmp_path):
+@each_release
+def test_a_build_without_the_correction_is_refused(tmp_path, release):
     # What a build has when the configuration does not name the component, whichever toolchain compiles it (#2223).
-    root = _upstream_2026_11_1(tmp_path / "src/esphome")
+    root = _upstream(tmp_path / "src/esphome", release)
 
     def check():
         return subprocess.run([sys.executable, COMPONENT / "patch.py", tmp_path], capture_output=True, text=True)
@@ -558,10 +555,12 @@ def test_a_build_without_the_correction_is_refused(tmp_path):
     result = check()
     assert result.returncode != 0
     assert "built without the verified API correction: components/api/api_server.h" in result.stderr
-    corrected = PATCH.corrected_sources(root, "2026.11.1")
+    corrected = PATCH.corrected_sources(root, release)
     for name, data in corrected.items():
         (root / name).write_bytes(data)
-    assert check().stdout == "The compiled API sources are the corrected ones of ESPHome 2026.11.1\n"
+    assert check().stdout == f"The compiled API sources are the corrected ones of ESPHome {release}\n"
     # One file less than all of them is no correction either.
-    shutil.copyfile(FIXTURE_2026_11_1 / "api_connection.cpp", root / "components/api/api_connection.cpp")
-    assert "components/api/api_connection.cpp" in check().stderr
+    for name in corrected:
+        shutil.copyfile(FIXTURES / release / Path(name).name, root / name)
+        assert f"built without the verified API correction: {name}" in check().stderr
+        (root / name).write_bytes(corrected[name])

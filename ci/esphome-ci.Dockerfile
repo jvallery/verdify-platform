@@ -15,10 +15,10 @@
 # (path impact, profile esphome-ci); repin the ci-esphome job_image in estate-ci
 # runners.yaml.
 #
-# Base: ESPHome 2026.11.1 (#1989), the zot mirror of the upstream index digest
+# Base: ESPHome 2026.12.3 (#1989), the zot mirror of the upstream index digest
 # (estate-ci mirrors.txt). Copies nothing from the repository.
 # ============================================================================
-FROM registry.vallery.net/jvallery/estate-ci/mirror/ghcr.io/esphome/esphome@sha256:eb1a5383cb1ce62df8683d7d728deaa5d8d78f0de0c6dccc9e3215cda53a1c6f
+FROM registry.vallery.net/jvallery/estate-ci/mirror/ghcr.io/esphome/esphome@sha256:0031eae10309bf8c5afaac5648098f10462d6641ac79c2b3af9fd17cf0232cad
 
 # #1965: take the Debian security updates the base image lacks (it ships none
 # of its own), and fail the build if linux-libc-dev or passwd is older than the
@@ -31,12 +31,12 @@ RUN set -eux; \
     dpkg --compare-versions "$(dpkg-query -W -f='${Version}' linux-libc-dev)" ge 6.12.122-1; \
     dpkg --compare-versions "$(dpkg-query -W -f='${Version}' passwd)" ge 1:4.17.5-0+deb13u1
 
-# #1965: the fixed releases of the ESPHome environment's packages. The 2026.11.1
+# #1965: the fixed releases of the ESPHome environment's packages. The ESPHome
 # base already ships them or later (its build read anyio 4.16.0, certifi
 # 2026.11.20, aiohttp 3.14.5), so forcing the #1965 versions would downgrade them:
 # the image now checks them as floors and installs only uv, which the base pins
 # at 0.10.1. pillow 13.0.0, cryptography 50.0.2 and py7zr 1.1.4 are ESPHome
-# 2026.11.1's own pins. tornado is no longer part of ESPHome (the dashboard moved
+# 2026.12.3's own pins. tornado is no longer part of ESPHome (the dashboard moved
 # out), so it is not installed. No firmware config uses a pillow-backed component
 # (image, font, animation, display, online_image, qr_code, lvgl).
 RUN set -eux; \

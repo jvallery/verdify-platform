@@ -10,7 +10,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "deploy/k8s/components/firmware-builder/firmware-builder.yaml"
 FLASHER = ROOT / "deploy/k8s/components/firmware-builder/firmware-flasher.yaml"
-# The compile check's job image (#1990), built by ci/esphome-ci.Dockerfile on the upstream index below.
+# The compile check's job image (#1990), built by ci/esphome-ci.Dockerfile. It follows that image after a move.
 ESPHOME_IMAGE = (
     "registry.vallery.net/verdifyconsultancy/verdify-esphome-ci"
     "@sha256:2394457fee0e7261d71a3b66cade92f4d55f62a42c8ef1455f0687b2a2c411c0"
@@ -19,7 +19,6 @@ COSIGN_IMAGE = (
     "registry.vallery.net/jvallery/mirror-ghcr-io-sigstore-cosign-cosign:v3.1.7-311272447182"
     "@sha256:31127244718217cd2d148c59cdc48a4710c9f597134663975243809cb9d873f4"
 )
-UPSTREAM_INDEX = "eb1a5383cb1ce62df8683d7d728deaa5d8d78f0de0c6dccc9e3215cda53a1c6f"
 
 
 def cronjob(path: Path) -> dict:
@@ -49,13 +48,14 @@ def test_builder_compiles_with_the_esp_idf_of_the_image_and_checks_the_api_corre
     assert 'test "${ESPHOME_VERSION}" = "2026.11.1"' in script
     compiles = [line.strip() for line in script.splitlines() if "esphome " in line and " compile " in line]
     assert compiles == ['esphome -s fw_version "${FW_VERSION}" compile greenhouse.yaml']
+    # A release is built only with an ESPHome that the compile check accepts too.
+    assert '    "2026.11.1": "ghcr.io/esphome/' in (ROOT / "ci/gha/firmware_secretless_compile.py").read_text()
     # The program is part of the revision that is built; without the correction it ends the Job.
     assert 'python3 components/api_batch_patch/patch.py "${ESPHOME_DATA_DIR}/build/greenhouse"' in script
     assert (ROOT / "firmware/components/api_batch_patch/patch.py").is_file()
     assert f'--toolchain "{ESPHOME_IMAGE}"' in script
     # The folder of the job image, not a download in each Job.
     dockerfile = (ROOT / "ci/esphome-ci.Dockerfile").read_text()
-    assert f"esphome@sha256:{UPSTREAM_INDEX}" in dockerfile
     assert f"ENV ESPHOME_ESP_IDF_PREFIX={env['ESPHOME_ESP_IDF_PREFIX']}\n" in dockerfile
 
 

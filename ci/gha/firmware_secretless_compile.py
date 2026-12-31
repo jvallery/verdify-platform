@@ -8,11 +8,14 @@ import sys
 import tempfile
 from pathlib import Path
 
-VERSION = "2026.11.1"
-IMAGE = "ghcr.io/esphome/esphome@sha256:eb1a5383cb1ce62df8683d7d728deaa5d8d78f0de0c6dccc9e3215cda53a1c6f"
-# The one accepted toolchain (#1990): the upstream index the job image is built on. The report
-# records it with the installed version.
-ACCEPTED_TOOLCHAINS = {VERSION: IMAGE}
+VERSION = "2026.12.3"
+IMAGE = "ghcr.io/esphome/esphome@sha256:0031eae10309bf8c5afaac5648098f10462d6641ac79c2b3af9fd17cf0232cad"
+# Each accepted toolchain and the upstream index its job image is built on. The report records the installed one.
+# 2026.11.1 stays until the job image and the release builder have moved to VERSION: they move after this merges.
+ACCEPTED_TOOLCHAINS = {
+    "2026.11.1": "ghcr.io/esphome/esphome@sha256:eb1a5383cb1ce62df8683d7d728deaa5d8d78f0de0c6dccc9e3215cda53a1c6f",
+    VERSION: IMAGE,
+}
 # The reviewed correction of ESPHome's API sources. As a program it refuses a build that was compiled without it.
 CORRECTION = "firmware/components/api_batch_patch/patch.py"
 TARGET = "greenhouse"  # firmware/greenhouse.yaml, the one image
@@ -51,6 +54,8 @@ BOOT_SETTINGS = {
     "CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT": None,
     "CONFIG_SECURE_FLASH_ENC_ENABLED": None,
     "CONFIG_NVS_ENCRYPTION": None,
+    # Without it, 2026.12 stores small settings in a form that the build before it cannot read (greenhouse.yaml).
+    "CONFIG_NVS_LEGACY_DUP_KEYS_COMPATIBILITY": "y",
     # An older boot loader does not start an application with code in this memory.
     "CONFIG_ESP_SYSTEM_ESP32_SRAM1_REGION_AS_IRAM": None,
 }
@@ -113,7 +118,7 @@ def sdkconfig_gate(path):
 
 # CI dummy API key: it protects nothing and is never flashed (this check builds non-deployable
 # firmware only). It is the base64 of the 32 ASCII bytes below, so anyone can see what it is.
-# ESPHome 2026.11.1 rejects the all-zeros key as reserved, which the old dummy was (#1989).
+# ESPHome rejects the all-zeros key as reserved, which the old dummy was (#1989).
 DUMMY_API_KEY_TEXT = b"CI-NONDEPLOYABLE-DUMMY-API-KEY!!"
 DUMMY_API_KEY = base64.b64encode(DUMMY_API_KEY_TEXT).decode()
 DUMMY = (
@@ -145,7 +150,7 @@ def source_files(root):
         result[path] = subprocess.check_output(["git", "cat-file", "blob", oid.decode()], cwd=root)
     if "firmware/" + TARGET + ".yaml" not in result:
         raise RuntimeError("declared firmware target missing")
-    # The correction is made for exactly this ESPHome.
+    # The correction is made for exactly these releases of ESPHome.
     if not all(version.encode() in result.get(CORRECTION, b"") for version in ACCEPTED_TOOLCHAINS):
         raise RuntimeError("firmware/toolchain contract mismatch")
     return result

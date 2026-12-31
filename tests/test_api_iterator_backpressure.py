@@ -5,6 +5,8 @@ import importlib.util
 import subprocess
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests/fixtures/esphome_api_batch"
 SPEC = importlib.util.spec_from_file_location("patch", ROOT / "firmware/components/api_batch_patch/patch.py")
@@ -12,24 +14,23 @@ PATCH = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PATCH)
 
 
-FIXTURE_2026_11_1 = FIXTURE / "2026.11.1"
-
-
-def test_2026_11_1_actual_iterator_service_backpressure_resume_and_full_success(tmp_path):
-    # ESPHome 2026.11.1 provides the progress guard itself (try_advance stops at a
+@pytest.mark.parametrize("release", sorted(PATCH.RELEASES))
+def test_actual_iterator_service_backpressure_resume_and_full_success(tmp_path, release):
+    fixture = FIXTURE / release
+    # ESPHome provides the progress guard itself (try_advance stops at a
     # refused step), so its component_iterator.h is verified, not transformed. This
     # compiles the exact upstream iterator, the upstream service callback and the
     # patched process_iterator_batch_ to prove a refused send returns to the loop,
     # resumes at the same service, completes, and that a removed peer never advances.
-    header = (FIXTURE_2026_11_1 / "component_iterator.h").read_bytes()
-    assert hashlib.sha256(header).hexdigest() == PATCH.UPSTREAM_HASHES_2026_11_1["core/component_iterator.h"]
-    assert PATCH.transform_2026_11_1("core/component_iterator.h", header.decode()) == header.decode()
+    header = (fixture / "component_iterator.h").read_bytes()
+    assert hashlib.sha256(header).hexdigest() == PATCH.RELEASES[release]["core/component_iterator.h"][0]
+    assert PATCH.transform("core/component_iterator.h", header.decode()) == header.decode()
     core = tmp_path / "esphome/core"
     api = tmp_path / "esphome/components/api"
     core.mkdir(parents=True)
     api.mkdir(parents=True)
     (core / "component_iterator.h").write_bytes(header)
-    (core / "component_iterator.cpp").write_bytes((FIXTURE_2026_11_1 / "component_iterator.cpp").read_bytes())
+    (core / "component_iterator.cpp").write_bytes((fixture / "component_iterator.cpp").read_bytes())
     for name in ["component.h", "entity_includes.h", "entity_types.h", "application.h"]:
         (core / name).write_text("#pragma once\n")
     (core / "helpers.h").write_text(
@@ -39,18 +40,14 @@ def test_2026_11_1_actual_iterator_service_backpressure_resume_and_full_success(
     )
     (api / "api_server.h").write_text("#pragma once\n")
     (api / "user_services.h").write_text("#pragma once\n")
-    fixed = PATCH.transform_2026_11_1(
-        "components/api/api_connection.cpp", (FIXTURE_2026_11_1 / "api_connection.cpp").read_text()
-    )
+    fixed = PATCH.transform("components/api/api_connection.cpp", (fixture / "api_connection.cpp").read_text())
 
     def method(text, name):
         a, b = PATCH.function_span(text, name)
         return text[a:b]
 
-    on_service = method((FIXTURE_2026_11_1 / "list_entities.cpp").read_text(), "bool ListEntitiesIterator::on_service")
-    assert (
-        "static constexpr uint8_t SERVICE_YIELD_INTERVAL = 3;" in (FIXTURE_2026_11_1 / "list_entities.cpp").read_text()
-    )
+    on_service = method((fixture / "list_entities.cpp").read_text(), "bool ListEntitiesIterator::on_service")
+    assert "static constexpr uint8_t SERVICE_YIELD_INTERVAL = 3;" in (fixture / "list_entities.cpp").read_text()
     prelude = r"""
 #define USE_API
 #define USE_API_USER_DEFINED_ACTIONS
