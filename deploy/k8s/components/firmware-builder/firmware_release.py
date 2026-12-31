@@ -53,8 +53,12 @@ NETWORK_KEYS = {
 }
 # ESPHome setter in the generated main.cpp -> the environment variable it must carry.
 CREDENTIAL_SETTERS = {"set_ssid": "WIFI_SSID", "set_password": "WIFI_PASSWORD", "set_auth_password": "OTA_PASSWORD"}
-# The API input is no string in main.cpp: ESPHome decodes it to one byte array and passes that to this setter.
+# The API input is no string in main.cpp: ESPHome decodes it to one byte array and passes that to this setter, of the
+# API component (its id in greenhouse.yaml) and of the OTA component, which inherits it.
 API_SETTER = "set_noise_psk"
+API_COMPONENT = b"ha_api"
+# The verdify-app-secrets fields it may come from (scripts/firmware-release-job.py --api-key). The first is the default.
+API_FIELDS = ("ESP32_API_KEY", "ESP32_API_KEY_NEXT")
 API_INPUT = "API_ENCRYPTION_KEY"
 API_INPUT_BYTES = 32
 GENERATED_MAIN_CPP = "generated-src/firmware/.esphome/build/greenhouse/src/main.cpp"
@@ -223,36 +227,38 @@ def check_credentials(main_cpp: Path, binary: Path, environ: Mapping[str, str]) 
     return report
 
 
-def byte_arrays(source: bytes, setter: str) -> list[bytes]:
-    """The byte array behind each call of the setter. An argument that is no single plain array gives b""."""
+def byte_arrays(source: bytes, setter: str) -> list[tuple[bytes, bytes]]:
+    """The object and the byte array of each call of the setter. An argument that is no single plain array gives b""."""
     arrays = []
-    for name in re.findall(rb"(?:\.|->)" + setter.encode() + rb"\(([^;]*)\);", source):
+    for owner, name in re.findall(rb"(\w*)(?:\.|->)" + setter.encode() + rb"\(([^;]*)\);", source):
         declared = re.findall(
             rb"\buint8_t (?:const )?" + re.escape(name) + rb"\[\] PROGMEM = \{([0-9A-Fa-fxX,\s]*)\};", source
         )
         try:
             (body,) = declared
-            arrays.append(bytes(int(item, 0) for item in body.decode("ascii").split(",")))
+            arrays.append((owner, bytes(int(item, 0) for item in body.decode("ascii").split(","))))
         except ValueError:
-            arrays.append(b"")
+            arrays.append((owner, b""))
     return arrays
 
 
 def check_api_input(main_cpp: Path, binary: Path, environ: Mapping[str, str]) -> dict:
-    """Prove, value-blind, that the build carries exactly the selected API input, once in main.cpp and in the binary.
+    """Prove, value-blind, that the API component got the selected input, that no component got another, and that the
+    binary carries it.
 
     Separate from CREDENTIAL_SETTERS, which also fixes the location index and the parity check of signed releases:
     a way back that was signed before this check stays usable.
     """
     expected = api_input(environ)
-    arrays = byte_arrays(main_cpp.read_bytes(), API_SETTER)
+    calls = byte_arrays(main_cpp.read_bytes(), API_SETTER)
     entry = {
-        "arrays": len(arrays),
-        "equals_secret": arrays == [expected],
+        "calls": len(calls),
+        "api_calls": sum(owner == API_COMPONENT for owner, _ in calls),
+        "equals_secret": bool(calls) and all(value == expected for _, value in calls),
         "in_binary": binary.read_bytes().count(expected),
     }
     report = {API_SETTER: entry}
-    if not (entry["equals_secret"] and entry["in_binary"]):
+    if not (entry["api_calls"] == 1 and entry["equals_secret"] and entry["in_binary"]):
         raise ValueError("compile-time API input check failed: " + json.dumps(report, sort_keys=True))
     return report
 
@@ -373,8 +379,12 @@ def credential_parity(root: Path, candidate: str, running: str, rotate_ota: bool
     return report
 
 
-def write_manifest(root: Path, revision: str, firmware_version: str, toolchain: str) -> dict:
+def write_manifest(
+    root: Path, revision: str, firmware_version: str, toolchain: str, api_field: str = API_FIELDS[0]
+) -> dict:
     directory = release_directory(root, revision)
+    if api_field not in API_FIELDS:
+        raise ValueError("invalid API input field")
     if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", firmware_version):
         raise ValueError("invalid firmware version")
     if not re.fullmatch(r"[^\s]+@sha256:[0-9a-f]{64}", toolchain):
@@ -400,6 +410,9 @@ def write_manifest(root: Path, revision: str, firmware_version: str, toolchain: 
         "toolchain": toolchain,
         "files": files,
     }
+    if api_field != API_FIELDS[0]:
+        # Signed with the rest: such an image cuts off every client that still uses the default field.
+        result["api_input_field"] = api_field
     with (directory / "release.json").open("x") as stream:
         json.dump(result, stream, sort_keys=True, separators=(",", ":"))
         stream.write("\n")
@@ -508,19 +521,17 @@ def finish(directory: Path, revision: str, expected: str, public_key: Path, flas
         )
         if rc:
             raise RuntimeError("OTA transport failed")
-    print(
-        json.dumps(
-            {
-                "source_revision": revision,
-                "firmware_version": manifest["firmware_version"],
-                "manifest_sha256": expected,
-                "elf_sha256": manifest["files"]["firmware.elf"]["sha256"],
-                "verified_artifact_bytes": True,
-                "device_contact": flash,
-            },
-            sort_keys=True,
-        )
-    )
+    receipt = {
+        "source_revision": revision,
+        "firmware_version": manifest["firmware_version"],
+        "manifest_sha256": expected,
+        "elf_sha256": manifest["files"]["firmware.elf"]["sha256"],
+        "verified_artifact_bytes": True,
+        "device_contact": flash,
+    }
+    if "api_input_field" in manifest:
+        receipt["api_input_field"] = manifest["api_input_field"]
+    print(json.dumps(receipt, sort_keys=True))
 
 
 def main() -> int:
@@ -589,7 +600,8 @@ def main() -> int:
                 )
             )
         elif args.action == "manifest":
-            write_manifest(args.root, args.revision, args.firmware_version, args.toolchain)
+            field = os.environ.get("API_KEY_FIELD", API_FIELDS[0])
+            write_manifest(args.root, args.revision, args.firmware_version, args.toolchain, field)
             print(
                 json.dumps(
                     {

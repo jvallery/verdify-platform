@@ -688,10 +688,11 @@ API_BYTES = base64.b64decode(CREDENTIALS["API_ENCRYPTION_KEY"])
 
 
 def generated_api(value=API_BYTES, name=b"noise_psk") -> bytes:
-    """What ESPHome generates for the API input: one global array and the setter that points at it."""
+    """What ESPHome generates for the API input: one global array, for the OTA component and for the API."""
     items = ", ".join(str(b) for b in value).encode()
     return (
         b"static constexpr uint8_t " + name + b"[] PROGMEM = {" + items + b"};\n"
+        b"  esphome_esphomeotacomponent_id->set_noise_psk(" + name + b");\n"
         b"  ha_api->set_noise_psk(" + name + b");\n"
     )
 
@@ -804,7 +805,7 @@ def test_check_credentials_command_reports_and_refuses_with_its_exit_code(tmp_pa
     assert release.main() == 0
     report = json.loads(capsys.readouterr().out)
     assert report["set_auth_password"]["equals_secret"] is True
-    assert report["set_noise_psk"] == {"arrays": 1, "equals_secret": True, "in_binary": 1}
+    assert report["set_noise_psk"] == {"calls": 2, "api_calls": 1, "equals_secret": True, "in_binary": 1}
     # The API input alone is wrong: the command the builder runs before the signature still stops.
     binary.write_bytes(image_of(*encoded))
     assert release.main() == 64
@@ -836,6 +837,13 @@ def assert_no_api_value(text):
         pytest.param(b"ha_api->set_noise_psk(noise_psk);\n", API_BYTES, id="no array"),
         pytest.param(generated_api().replace(b"psk(noise_psk)", b"psk(f(noise_psk))"), API_BYTES, id="unknown form"),
         pytest.param(generated_api(), OTHER_API_BYTES, id="not in the binary"),
+        pytest.param(generated_api().replace(b"ha_api->", b"another->"), API_BYTES, id="not for the API"),
+        pytest.param(
+            generated_api() + b"static constexpr uint8_t noise_psk_2[] PROGMEM = {1, 2};\n"
+            b"another->set_noise_psk(noise_psk_2);\n",
+            API_BYTES,
+            id="one component got another input",
+        ),
     ],
 )
 def test_the_api_input_check_refuses_a_missing_or_wrong_input_without_its_value(tmp_path, generated, compiled):
@@ -850,10 +858,11 @@ def test_the_api_input_check_passes_the_selected_input(tmp_path, other_form):
     generated = generated_api()
     if other_form:
         items = ", ".join(f"0x{b:02X}" for b in API_BYTES).encode()
-        generated = b"static uint8_t const psk_2[] PROGMEM = {" + items + b"};\nid.set_noise_psk(psk_2);\n"
+        generated = b"static uint8_t const psk_2[] PROGMEM = {" + items + b"};\n"
+        generated += b"ota.set_noise_psk(psk_2);\nha_api.set_noise_psk(psk_2);\n"
     main_cpp, binary = write_build(tmp_path, generated, image_of(API_BYTES))
     report = release.check_api_input(main_cpp, binary, CREDENTIALS)
-    assert report == {"set_noise_psk": {"arrays": 1, "equals_secret": True, "in_binary": 1}}
+    assert report == {"set_noise_psk": {"calls": 2, "api_calls": 1, "equals_secret": True, "in_binary": 1}}
 
 
 @pytest.mark.parametrize("value", ["", "not base64!", base64.b64encode(b"short").decode(), "A" * 43 + "="])
@@ -1112,6 +1121,29 @@ def test_ota_key_selects_the_rotation_key_and_refuses_others(action, component):
     assert ota_keys(jobs.make_job(template, action, SHA, expected, "fixture")) == {"ota_password"}
     with pytest.raises(ValueError, match="invalid OTA key"):
         jobs.make_job(template, action, SHA, expected, "fixture", "wifi_password")
+
+
+@pytest.mark.parametrize("field", [None, "ESP32_API_KEY", "ESP32_API_KEY_NEXT"])
+def test_only_a_staged_release_names_its_field_in_the_manifest_and_the_receipt(tmp_path, monkeypatch, capsys, field):
+    directory = tmp_path / SHA
+    write_files(directory, SIX)
+    argv = ["firmware_release.py", "manifest", "--root", str(tmp_path), "--revision", SHA]
+    monkeypatch.setattr("sys.argv", [*argv, "--firmware-version", "test-only", "--toolchain", TOOLCHAIN])
+    monkeypatch.setenv("API_KEY_FIELD", "ANOTHER_FIELD")
+    assert release.main() == 64 and not (directory / "release.json").exists()
+    monkeypatch.setenv("API_KEY_FIELD", field) if field else monkeypatch.delenv("API_KEY_FIELD")
+    assert release.main() == 0
+    digest = json.loads(capsys.readouterr().out)["manifest_sha256"]
+    monkeypatch.setattr(release, "verify_signature", lambda *args: None)
+    release.finish(directory, SHA, digest, tmp_path / "unused.pub", False, tmp_path)
+    receipt = json.loads(capsys.readouterr().out)
+    named = "ESP32_API_KEY_NEXT" if field == "ESP32_API_KEY_NEXT" else None
+    assert receipt.get("api_input_field") == named
+    assert json.loads((directory / "release.json").read_text()).get("api_input_field") == named
+
+
+def test_the_helper_and_the_builder_know_the_same_fields():
+    assert jobs.API_KEYS == release.API_FIELDS
 
 
 def job_template(component):

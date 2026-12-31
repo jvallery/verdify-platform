@@ -94,7 +94,7 @@ class FirmwareProfileTest(unittest.TestCase):
         ).format(**MODULE.DUMMY_CREDENTIALS)
         self.main_cpp += (
             f"static constexpr uint8_t noise_psk[] PROGMEM = {{{', '.join(map(str, MODULE.DUMMY_API_KEY_TEXT))}}};\n"
-            "ha_api->set_noise_psk(noise_psk);\n"
+            "esphome_esphomeotacomponent_id->set_noise_psk(noise_psk);\nha_api->set_noise_psk(noise_psk);\n"
         )
 
     def tearDown(self):
