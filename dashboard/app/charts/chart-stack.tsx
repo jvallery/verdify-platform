@@ -2,7 +2,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactNode } from "react";
 import type uPlot from "uplot";
 import { cssVars, rovingKeys } from "../components/data/viz";
-import { formatValue } from "../lib/format";
+import { dayTitle, formatValue } from "../lib/format";
 import { usePhone } from "../lib/narrow";
 import { csvFilename, windowCsv } from "./csv";
 import { ChartFoot } from "./data-table";
@@ -15,7 +15,7 @@ import { gapCount } from "./summary";
 import { clockTime, localDay } from "./time-axis";
 import { cursorX } from "./tooltip";
 import {
-  buildTimeSeriesModel, chartLabel, csvBlock, dataTables, forecastCsvBlocks, timeSeriesOptions, traceExtent, valueRange, type SeriesLayers, type TimeSeriesModel,
+  buildTimeSeriesModel, chartLabel, csvBlock, dataTables, dayReason, forecastCsvBlocks, timeSeriesOptions, traceExtent, valueRange, type SeriesLayers, type TimeSeriesModel, type Trace,
 } from "./time-series";
 import type { BandTimeline, MetricDef, Series, SettingSteps, XRange } from "./types";
 import { UPlotChart, resetZoom, useStableArray } from "./uplot-chart";
@@ -120,10 +120,18 @@ function valueAt(model: TimeSeriesModel, values: readonly (number | null)[], x: 
   if (index < 0 || Math.abs(x - model.t[index]) > model.bucketSeconds) return null;
   return values[index] ?? null;
 }
+/** The value at the cursor in words: a day without one says why ("— (the day is not over yet)"), never only "—". */
+function valueWords(model: TimeSeriesModel, trace: Trace, x: number): string {
+  const text = bare(valueAt(model, trace.values, x), model.unit);
+  const index = lastAtOrBefore(model.t, x);
+  const reason = index >= 0 && Math.abs(x - model.t[index]) <= model.bucketSeconds ? dayReason(trace, index) : null;
+  return reason ? `${text} (${reason})` : text;
+}
 
 /**
  * The header row's words while nothing is under the cursor: "in band 98% · low 61.2 (05:10) · mean 66.0 · high 71.9
  * (14:22) · 1 gap", with "· yesterday's mean 65.2 · ▲ 0.8" when a compare line is drawn. They describe the primary trace.
+ * When the newest day of a daily key has no value, they end with its reason: "Dec 31: the day is not over yet".
  */
 export function panelStats(model: TimeSeriesModel, compare: CompareLine | null): string {
   if (model.primary < 0) return model.steps.length ? "setting steps" : "no data in this window";
@@ -148,6 +156,9 @@ export function panelStats(model: TimeSeriesModel, compare: CompareLine | null):
     const size = bare(Math.abs(change), model.unit);
     parts.push(`${compare.label}'s mean ${bare(compare.mean, model.unit)}`, /^0(?:\.0+)?$/.test(size) ? `no change vs ${compare.label}` : `${change > 0 ? "▲" : "▼"} ${size} vs ${compare.label}`);
   }
+  const newest = model.t.length - 1;
+  const reason = newest >= 0 ? dayReason(trace, newest) : null;
+  if (reason) parts.push(`${dayTitle(localDay(model.t[newest]), "short")}: ${reason}`);
   return parts.join(" · ");
 }
 
@@ -166,7 +177,7 @@ export function panelReadout(model: TimeSeriesModel, hidden: ReadonlySet<string>
     return hour ? [`${line.label} ${bare(hour.value, model.unit)}`] : [];
   });
   const several = shown.length > 1 || forecast.length > 0;
-  const parts = [...shown.map((trace) => `${several ? `${trace.label} ` : ""}${bare(valueAt(model, trace.values, x), model.unit)}`), ...forecast];
+  const parts = [...shown.map((trace) => `${several ? `${trace.label} ` : ""}${valueWords(model, trace, x)}`), ...forecast];
   const band = bandAt(model.runs, x);
   if (band) {
     parts.push(`band ${bare(band.low, model.unit)}–${bare(band.high, model.unit)}`);
