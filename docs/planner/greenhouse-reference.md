@@ -159,9 +159,9 @@ measured watts are from October 21 to December 23, 2026
   after. After dark all lamps together add only about 1 umol/m2/s there.
 - **Older light meter** (analog, `climate.lux`), which decides nothing: lux = volts at the pin x 5/3.3 x 65,535/5. A
   reading of 0 means 2,820 lx or less, because its input cannot show less. It can be off by about 1,200 lx plus 20%.
-  Stored values above 0 are 2,820 lx too low from 2026-03-16 00:30 UTC until the first firmware that reports
-  `gl_light_source`. Before that time the lowest value is 2,820 instead of 0; with the new firmware no value lies between
-  0 and 2,820.
+  Stored values above 0 are 2,820 lx too low from 2026-03-16 00:30 UTC until 2026-12-30 18:06 UTC, when the controller
+  restarted on firmware `2026.12.29.0148.d444b271`, the first that reports `gl_light_source`. Before March 16 the lowest
+  value is 2,820 instead of 0. Since December 30 no value lies between 0 and 2,820.
 
 ## Utility Rates
 
