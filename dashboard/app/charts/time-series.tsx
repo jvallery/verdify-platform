@@ -203,7 +203,7 @@ function visibleRetention(model: TimeSeriesModel, hidden: ReadonlySet<string>): 
 }
 
 /** The daily view's reason for a day without a value, in words. It goes before "No data", which is untrue for a day on which the meter reported, only not for long enough. */
-function dayReason(trace: Trace, index: number): string | null {
+export function dayReason(trace: Trace, index: number): string | null {
   const code = trace.values[index] === null ? trace.columns?.reason?.[index] : null;
   return code ? words("day_reason", code) : null;
 }

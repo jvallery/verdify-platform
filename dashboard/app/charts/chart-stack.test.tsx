@@ -340,3 +340,21 @@ test("ChartGrid: one y range per row, the y axis on the first column and the tim
   expect([...table.querySelectorAll("table")[0].querySelectorAll("thead th")].map((cell) => cell.textContent)).toEqual(["Time", "North (°F)", "South (°F)"]);
   expect([...table.querySelectorAll("table")[0].querySelectorAll("tbody tr")[0].querySelectorAll("td")].map((cell) => cell.textContent?.replaceAll("\u00a0", " "))).toEqual(["64.0 °F", "67.0 °F"]);
 });
+
+test("a daily light sum's header says why today has no value, at rest and under the cursor", () => {
+  const day = 86_400, t = [FROM, FROM + day, FROM + 2 * day];
+  const sum: MetricDef = { ...metric("daily.dli_mol_m2_day", "Daily light sum (DLI)", "mol/m²/d"), cadence_s: day };
+  const avg = [3.14, null, null], reason = [null, "source_coverage_low", "source_day_incomplete"];
+  const answer: Series = {
+    from: iso(FROM), to: iso(FROM + 3 * day), bucket_s: day, t, gaps: [], watermark: null, server_time: iso(FROM + 2 * day + 11 * HOUR),
+    series: { [sum.key]: { avg, min: avg, max: avg, count: [1, 0, 0], source: "scorecard", retained_from: null, reason } },
+  };
+  const model = buildTimeSeriesModel({ series: answer, metrics: [sum], unit: sum.unit, now: FROM + 2 * day + 11 * HOUR, xRange: { from: FROM, to: FROM + 3 * day } });
+  expect(panelStats(model, null)).toMatch(/ · Nov 4: the day is not over yet$/);
+  expect(panelReadout(model, new Set(), null, FROM + 2 * day + HOUR)).toBe("— (the day is not over yet)");
+  expect(panelReadout(model, new Set(), null, FROM + HOUR)).toBe("3.1");
+  expect(panelReadout(model, new Set(), null, FROM + day + HOUR)).toMatch(/^— \(.+\)$/);
+  // A whole last day has nothing to explain.
+  const whole = buildTimeSeriesModel({ series: { ...answer, to: iso(FROM + day), t: [FROM], series: { [sum.key]: { ...answer.series[sum.key], avg: [3.14], min: [3.14], max: [3.14], count: [1], reason: [null] } } }, metrics: [sum], unit: sum.unit, now: FROM + day, xRange: { from: FROM, to: FROM + day } });
+  expect(panelStats(whole, null)).not.toContain("Nov");
+});
