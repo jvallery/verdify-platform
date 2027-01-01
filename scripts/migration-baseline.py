@@ -87,11 +87,20 @@ def inventory(root=ROOT):
     require(hashlib.sha256(lines.encode()).hexdigest() == MANIFEST_SHA256, "the manifest differs from its pin")
 
     register = entries(read(root / "scripts/migration-register.json"), "the register")
-    for name in known:
-        require(number(name) < REGISTERED_FROM or name in register, f"{name} is not registered")
+    expected = MANIFEST_LAST + 1
     for name, sha in register.items():
-        require(number(name) > MANIFEST_LAST or name in known, f"{name} is registered but not in the manifest")
+        seq = number(name)
+        require(seq == 249 or seq >= REGISTERED_FROM, f"{name} is outside the register")
+        if seq > MANIFEST_LAST:
+            # Both a file and its register entry can be lost. The schema header anchors the end of this sequence.
+            require(seq == expected, f"expected migration {expected}, found {name}")
+            expected += 1
+        else:
+            require(name in known, f"{name} is registered but not in the manifest")
         require(known.setdefault(name, sha) == sha, f"{name} has two hashes")
+    for name in known:
+        if number(name) == 249 or number(name) >= REGISTERED_FROM:
+            require(name in register, f"{name} is not registered")
 
     absent = manifest["not_carried"]
     require(isinstance(absent, list) and all(isinstance(name, str) for name in absent), "not_carried is not a list")
@@ -109,6 +118,10 @@ def inventory(root=ROOT):
         path = files[name]
         require(path.is_file() and not path.is_symlink(), f"{name} is not a regular file")
         require(hashlib.sha256(path.read_bytes()).hexdigest() == sha, f"{name} differs from its hash")
+    last = max(known)
+    with (root / "db/schema.sql").open("rb") as schema:
+        header = f"-- Campaign schema: db/migrations/{last} {known[last]}\n"
+        require(schema.readline() == header.encode(), "renew the campaign schema before building the database")
     return dict(sorted(known.items()))
 
 

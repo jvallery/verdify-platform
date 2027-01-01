@@ -32,7 +32,7 @@ Edit the source, then regenerate.
 
 A migration of the production database is registered in the pull request that adds it. `tests/test_migration_inventory.py` checks all of them alike, so a migration needs no test file about its own text. Test what it does in a `tests/test_dashboard_db_*.py` file, on the renewed schema (below).
 
-1. Register the file at the end of `scripts/migration-register.json`: its name, its SHA-256 and, under `seals`, only the seals (`api`, `ingestor`, `mcp`) that it moves. The delivery runner and both role hooks read this one file.
+1. Use the next consecutive number after the newest migration. From 362 onward the snapshot checker requires one file per number so it detects a missing file even if its register entry is lost too. Register the file at the end of `scripts/migration-register.json`: its name, its SHA-256 and, under `seals`, only the seals (`api`, `ingestor`, `mcp`) that it moves. The delivery runner and both role hooks read this one file.
 2. Measure the seals with `scripts/qualify-migration-successor.py` on a disposable copy ([laptop-operator.md](../runbooks/laptop-operator.md)). It writes the record `tests/fixtures/<file>-native-qualification.json`; without a record that matches the file the pull request fails. The records up to migration 349 were deleted; Git keeps them. Once production has applied a migration, its record can go too: raise `LAST_WITHOUT_RECORD` in the inventory test.
 3. Renew the schema of the database tests.
 

@@ -88,6 +88,7 @@ SPEC.loader.exec_module(baseline)
 MANIFEST = "db/ledger/baseline-manifest.json"
 REGISTER = "scripts/migration-register.json"
 ALL = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
+FIRST_SUCCESSOR = next(n for n in ALL if n.startswith("254-"))
 AUDITED = [name for name in ALL if int(name[:3]) <= 206]
 SAMPLE = AUDITED[20::35]  # files of the baseline, from all over it
 
@@ -261,8 +262,14 @@ def swap_hashes(data):
             for n in ALL
             if n[:3] in ("207", "253", "310")
         ),
-        (REGISTER, lambda data: data.pop(), f"{ALL[-1]} is not registered"),
-        (REGISTER, lambda data: data[-1].update(sha256="0" * 64), f"{ALL[-1]} has two hashes"),
+        (REGISTER, lambda data: data.pop(0), "249-observed-minute-runtime-write-grant.sql is not registered"),
+        (REGISTER, lambda data: data.pop(1), f"{FIRST_SUCCESSOR} is not registered"),
+        (REGISTER, lambda data: data[1].update(sha256="0" * 64), f"{FIRST_SUCCESSOR} has two"),
+        (
+            REGISTER,
+            lambda data: data.insert(1, {"file": "250-extra.sql", "sha256": "0" * 64}),
+            "250-extra.sql is outside",
+        ),
         (REGISTER, lambda data: data.append(data[-1]), "the register is out of order or repeats"),
         (REGISTER, lambda data: data[0].update(sha256="0" * 64), "249-observed-minute-runtime-write-grant.sql has two"),
         (REGISTER, lambda data: data[0].update(file="249-other.sql"), "249-other.sql is registered but not"),
@@ -280,18 +287,34 @@ def test_a_migration_that_left_both_the_folder_and_the_register_is_refused(check
     assert_both_refuse(checkout, f"{name} is not registered")
 
 
+def test_a_gap_after_the_manifest_is_refused_even_if_both_copies_are_missing(checkout):
+    later = checkout / f"db/migrations/{int(ALL[-1][:3]) + 2}-later.sql"
+    later.write_text("SELECT 1;\n")
+    sha = hashlib.sha256(later.read_bytes()).hexdigest()
+    change_json(checkout, REGISTER, lambda data: data.append({"file": later.name, "sha256": sha}))
+    schema = checkout / "db/schema.sql"
+    schema.write_text(f"-- Campaign schema: db/migrations/{later.name} {sha}\n" + schema.read_text())
+    assert_both_refuse(checkout, "expected migration")
+
+
 def test_a_new_migration_needs_only_the_register(checkout):
-    new = checkout / "db/migrations/999-new.sql"
+    new = checkout / f"db/migrations/{int(ALL[-1][:3]) + 1}-new.sql"
     new.write_text("SELECT 1;\n")
-    assert_both_refuse(checkout, "999-new.sql is in no list")
+    assert_both_refuse(checkout, f"{new.name} is in no list")
     sha = hashlib.sha256(new.read_bytes()).hexdigest()
     change_json(checkout, REGISTER, lambda data: data.append({"file": new.name, "sha256": sha}))
+    assert_both_refuse(checkout, "renew the campaign schema")
+    schema = checkout / "db/schema.sql"
+    schema.write_text(f"-- Campaign schema: db/migrations/{new.name} {sha}\n" + schema.read_text())
+    result, sql = build(checkout)
+    assert result.returncode == 0 and snapshot_rows(sql) == [*true_rows(), (new.name, new.name[:3], sha)]
     assert generate(checkout).returncode == 0
     assert (checkout / "db/ledger/backfill_ledger.sql").read_bytes() == BACKFILL_SQL.read_bytes()
-    result, sql = build(checkout)
-    assert result.returncode != 0 and sql is None and "renew the campaign schema" in result.stderr
     new.write_text("SELECT 2;\n")
-    assert_both_refuse(checkout, "999-new.sql differs from its hash")
+    assert_both_refuse(checkout, f"{new.name} differs from its hash")
+    new.unlink()
+    change_json(checkout, REGISTER, lambda data: data.pop())
+    assert_both_refuse(checkout, "renew the campaign schema")
 
 
 @pytest.mark.parametrize("name", [MANIFEST, REGISTER])

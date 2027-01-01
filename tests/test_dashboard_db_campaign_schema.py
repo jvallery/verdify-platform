@@ -156,7 +156,8 @@ def test_migrate_builds_the_campaign_schema_and_stamps_every_file(campaign_dsn, 
                 .read_text()
                 .replace("/usr/local/bin/apply-migrations.sh", str(db / "apply-migrations.sh"))
             )
-            extra = copy / "migrations/999-next.sql"
+            latest = max((copy / "migrations").glob("*.sql"))
+            extra = latest.with_name(f"{int(latest.name[:3]) + 1}-next.sql")
             extra.write_text("SELECT 1;")
             register = tmp_path / "scripts/migration-register.json"
             registered = register.read_text()
