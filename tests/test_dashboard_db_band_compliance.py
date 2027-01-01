@@ -325,25 +325,28 @@ def test_an_old_day_whose_probe_grade_fails_does_not_stop_today(dsn, probe_windo
     stored = "SELECT computed_at FROM public.daily_band_compliance WHERE date = $1"
     probes = "SELECT count(*) AS n FROM public.daily_band_compliance_probe WHERE date = $1"
     today = datetime.now(DENVER).date()
-    # The backfill begins on the day after the first audit row. This one, a day earlier, takes DAY into it.
+    old = today - timedelta(days=10)
+    window = datetime.combine(today - timedelta(days=probe_window), datetime.min.time(), DENVER)
+    assert probe_window == 120 or window > END + timedelta(days=1)
+    # The backfill begins on the day after the first audit row in the window. This one, a day earlier, takes old into it.
     run(
         fetch(
             dsn,
             "INSERT INTO public.setpoint_snapshot (ts, parameter, value, greenhouse_id, zone, band_role) "
-            "SELECT ts - interval '1 day', parameter, value, greenhouse_id, zone, band_role FROM public.setpoint_snapshot "
-            "WHERE parameter = 'band_house_temp_low' ORDER BY ts LIMIT 1",
+            "VALUES ($1, 'band_house_temp_low', 62, 'vallery', 'house', 'temp_low') ON CONFLICT DO NOTHING",
+            datetime.combine(old - timedelta(days=1), datetime.min.time(), DENVER) + timedelta(hours=12),
         )
     )
     while run(fetch(dsn, refresh, user=LOGIN))[0]["n"] > 2:
         pass
-    [had] = run(fetch(dsn, probes, DAY))
+    [had] = run(fetch(dsn, probes, old))
     assert had["n"] > 0
-    run(fetch(dsn, "DELETE FROM public.daily_band_compliance_probe WHERE date = $1", DAY))
+    run(fetch(dsn, "DELETE FROM public.daily_band_compliance_probe WHERE date = $1", old))
     run(
         fetch(
             dsn,
             "CREATE OR REPLACE FUNCTION public.test_refuse_probe() RETURNS trigger LANGUAGE plpgsql AS "
-            f"$$ BEGIN IF NEW.date = '{DAY}' THEN RAISE EXCEPTION 'refused by the test'; END IF; RETURN NEW; END $$",
+            f"$$ BEGIN IF NEW.date = '{old}' THEN RAISE EXCEPTION 'refused by the test'; END IF; RETURN NEW; END $$",
         )
     )
     run(
@@ -360,5 +363,5 @@ def test_an_old_day_whose_probe_grade_fails_does_not_stop_today(dsn, probe_windo
         assert after["computed_at"] > before["computed_at"]
     finally:
         run(fetch(dsn, "DROP TRIGGER test_refuse_probe ON public.daily_band_compliance_probe"))
-    assert run(fetch(dsn, refresh, user=LOGIN))[0]["n"] == 3  # the backfill takes DAY again
-    assert run(fetch(dsn, probes, DAY)) == [had]
+    assert run(fetch(dsn, refresh, user=LOGIN))[0]["n"] == 3  # the backfill takes the day again
+    assert run(fetch(dsn, probes, old)) == [had]
