@@ -305,7 +305,21 @@ def test_an_old_day_that_fails_does_not_stop_today_and_a_failing_yesterday_does(
     assert dict(run(fetch(dsn, state, [DAY])))[DAY] > noon
 
 
-def test_an_old_day_whose_probe_grade_fails_does_not_stop_today(dsn):
+@pytest.fixture(params=[120, 20])
+def probe_window(dsn, request):
+    """The refresh looks for the first audit row in the last 120 days. With 20 days the audit rows of DAY are out of
+    its reach, as they are for the real function from March 2027 on. Only this private database gets that function."""
+    definition = (
+        "SELECT pg_get_functiondef('verdify_matview_refresh_runtime.fn_refresh_band_compliance()'::regprocedure) AS d"
+    )
+    [shipped] = run(fetch(dsn, definition))
+    assert shipped["d"].count("v_today - 120") == 1
+    run(fetch(dsn, shipped["d"].replace("v_today - 120", f"v_today - {request.param}")))
+    yield request.param
+    run(fetch(dsn, shipped["d"]))
+
+
+def test_an_old_day_whose_probe_grade_fails_does_not_stop_today(dsn, probe_window):
     """361: the probe backfill of old days warns, as the older days do since 358."""
     refresh = "SELECT verdify_matview_refresh_runtime.fn_refresh_band_compliance() AS n"
     stored = "SELECT computed_at FROM public.daily_band_compliance WHERE date = $1"
@@ -328,7 +342,7 @@ def test_an_old_day_whose_probe_grade_fails_does_not_stop_today(dsn):
     run(
         fetch(
             dsn,
-            "CREATE FUNCTION public.test_refuse_probe() RETURNS trigger LANGUAGE plpgsql AS "
+            "CREATE OR REPLACE FUNCTION public.test_refuse_probe() RETURNS trigger LANGUAGE plpgsql AS "
             f"$$ BEGIN IF NEW.date = '{DAY}' THEN RAISE EXCEPTION 'refused by the test'; END IF; RETURN NEW; END $$",
         )
     )
