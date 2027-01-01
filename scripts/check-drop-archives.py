@@ -14,7 +14,8 @@ What counts as a drop:
   ``$ddl$`` blocks).
 - ``DROP SCHEMA ... CASCADE`` needs the schema listed. Without CASCADE it drops only an empty schema.
 - ``DELETE FROM`` and ``drop_chunks()`` need the table listed, because its rows are gone. A DELETE in the body of a
-  function that the file creates counts only when the file also calls that function.
+  function that the file creates counts only when the file also calls that function, directly or through other
+  functions that it creates.
 - TRUNCATE needs each table listed, and ALTER TABLE ... DROP COLUMN needs each column listed as ``table.column``.
 - Not an object the same file created before dropping it (a scratch object).
 - Not a view, materialized view or function the same file creates again: its definition is in Git and it holds
@@ -66,10 +67,16 @@ DELETE_FROM = re.compile(rf"\bDELETE\s+FROM\b(?:\s+(?:ONLY\s+)?({PLAIN}))?", re.
 # The table is the first argument, or the one named relation; in a string literal the quotes are doubled.
 DROP_CHUNKS = re.compile(rf"\bdrop_chunks\s*\(\s*(?:relation\s*(?:=>|:=)\s*)?(?:'+({NAME})'+)?", re.IGNORECASE)
 FUNCTION_BODY = re.compile(
-    rf"\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\s+(?P<name>{NAME})[^;$]*?\bAS\s+(?P<tag>\$(?:[A-Za-z_]\w*)?\$).*?(?P=tag)",
+    rf"\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\s+(?P<name>{NAME})[^;$]*?\bAS\s+(?P<tag>\$(?:[A-Za-z_]\w*)?\$)(?P<body>.*?)(?P=tag)",
     re.IGNORECASE | re.DOTALL,
 )
-CALL = re.compile(rf"\b(?:SELECT|PERFORM|CALL|FROM)\s+({NAME})\s*\(", re.IGNORECASE)
+# Any name before a parenthesis, so `n := f()` and `SELECT 1, f()` count. A quote before it makes it a name in a
+# string literal, as in 'public.f(date)'::regprocedure.
+CALL = re.compile(rf"""(?<![\w$.'"])({NAME})\s*\(""", re.IGNORECASE)
+# These name a function with its arguments and do not call it.
+FUNCTION_DDL = re.compile(
+    r"\b(?:(?:GRANT|REVOKE|ALTER|DROP|COMMENT\s+ON)\b[^;']*?|EXECUTE\s+)\b(?:FUNCTION|PROCEDURE)\b[^;']*", re.IGNORECASE
+)
 CREATES = (
     (
         "table",
@@ -161,6 +168,24 @@ def normalize(name: str) -> str:
     return name.removeprefix("public.")
 
 
+def reachable_functions(text: str) -> set[str]:
+    """The functions created in text that its statements call, directly or through one another."""
+    bodies: dict[str, str] = {}
+    for match in FUNCTION_BODY.finditer(text):
+        name = normalize(match.group("name"))
+        bodies[name] = bodies.get(name, "") + "\n" + match.group("body")
+
+    def calls(sql: str) -> set[str]:
+        return {normalize(name) for name in CALL.findall(FUNCTION_DDL.sub(" ", sql))} & bodies.keys()
+
+    reached: set[str] = set()
+    found = calls(FUNCTION_BODY.sub(" ", text))
+    while found:
+        reached |= found
+        found = set().union(*(calls(bodies[name]) for name in found)) - reached
+    return reached
+
+
 def dropped_objects(sql: str, *, include_data_loss: bool = False) -> list[tuple[str, str]]:
     """The (kind, name) pairs a migration drops for good."""
     text = strip_comments(sql)
@@ -203,8 +228,7 @@ def dropped_objects(sql: str, *, include_data_loss: bool = False) -> list[tuple[
             start = target.end()
     for match in DROP_SCHEMA.finditer(text):
         dropped.extend(("schema", normalize(raw)) for raw in split_names(match.group("names")))
-    outside = FUNCTION_BODY.sub(lambda match: " " * len(match.group(0)), text)
-    called = {normalize(name) for name in CALL.findall(outside)}
+    called = reachable_functions(text)
     executed = FUNCTION_BODY.sub(
         lambda match: match.group(0) if normalize(match.group("name")) in called else " " * len(match.group(0)), text
     )
