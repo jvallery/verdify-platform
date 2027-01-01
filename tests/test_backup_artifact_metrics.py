@@ -260,7 +260,7 @@ def test_observers_are_bounded_readers_with_narrow_receipt_ownership():
         pod = template["template"]["spec"]
         assert "fsGroup" not in pod["securityContext"]  # No recursive ownership change on the NAS.
         assert all(mount["readOnly"] for mount in pod["containers"][0]["volumeMounts"])
-        # The mount keeps the pod from writing. On the claim, readOnly failed the first mount of every run.
+        # The mount keeps the pod from writing, so the claim does not say it again.
         assert not any(
             volume["persistentVolumeClaim"].get("readOnly")
             for volume in pod["volumes"]
