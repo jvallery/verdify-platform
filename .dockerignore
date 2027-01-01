@@ -87,6 +87,7 @@ db/migrations/*
 !db/ledger
 db/ledger/*
 !db/ledger/*.sql
+!db/ledger/baseline-manifest.json
 
 # --- secrets / local env (NEVER bake into an image; secrets come from k8s) ---
 .env

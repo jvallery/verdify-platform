@@ -8,6 +8,7 @@ to name it. test_dashboard_db_compressed_readers.py reads such a chunk as each l
 
 import asyncio
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -143,20 +144,31 @@ def test_migrate_builds_the_campaign_schema_and_stamps_every_file(campaign_dsn, 
         conn = await asyncpg.connect(dsn, user=campaign.OWNER)
         try:
             await conn.execute(f"CREATE EXTENSION timescaledb VERSION '{version}'")
-            script = tmp_path / "migrate.sh"
+            copy = tmp_path / "db"
+            shutil.copytree(db / "migrations", copy / "migrations")
+            shutil.copytree(db / "ledger", copy / "ledger")
+            (tmp_path / "scripts").mkdir()
+            for helper in ("migration-baseline.py", "migration-register.json"):
+                shutil.copyfile(db.parent / "scripts" / helper, tmp_path / "scripts" / helper)
+            script = copy / "migrate.sh"
             script.write_text(
                 (db / "migrate.sh")
                 .read_text()
                 .replace("/usr/local/bin/apply-migrations.sh", str(db / "apply-migrations.sh"))
             )
-            shutil.copytree(db / "migrations", tmp_path / "migrations")
-            extra = tmp_path / "migrations/999-next.sql"
+            latest = max((copy / "migrations").glob("*.sql"))
+            extra = latest.with_name(f"{int(latest.name[:3]) + 1}-next.sql")
             extra.write_text("SELECT 1;")
-            (tmp_path / "schema.sql").write_text(schema)
+            register = tmp_path / "scripts/migration-register.json"
+            registered = register.read_text()
+            entry = {"file": extra.name, "sha256": hashlib.sha256(extra.read_bytes()).hexdigest()}
+            register.write_text(json.dumps([*json.loads(registered), entry]))
+            (copy / "schema.sql").write_text(schema)
             stale = migrate(script)
             assert stale.returncode and "renew the campaign schema" in stale.stderr
             extra.unlink()
-            (tmp_path / "schema.sql").write_text(schema + "SELECT 1/0;\n")
+            register.write_text(registered)
+            (copy / "schema.sql").write_text(schema + "SELECT 1/0;\n")
             broken = migrate(script)
             assert broken.returncode and "division by zero" in broken.stderr, broken.stderr
             assert await conn.fetchval("SELECT to_regclass('public.climate') IS NULL")

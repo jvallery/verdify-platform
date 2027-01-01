@@ -57,11 +57,11 @@ fi
 
 # Image layout or repository checkout. Collect the entire stamp before psql
 # starts so a missing file or read error cannot commit a partial ledger.
+# scripts/migration-baseline.py names every migration and refuses an inventory
+# that is not complete and exact.
 db_dir=$(dirname "$0")
 [ -f "$db_dir/schema.sql" ] || db_dir=/db
 python3 - "$db_dir" $PSQL <<'PY'
-import hashlib
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -69,12 +69,15 @@ from pathlib import Path
 db = Path(sys.argv[1])
 schema = (db / "schema.sql").read_text()
 rows = []
-for path in sorted((db / "migrations").glob("*.sql")):
-    if not re.fullmatch(r"[0-9]{3}[a-zA-Z]?-[a-zA-Z0-9._-]+\.sql", path.name):
-        sys.exit("unexpected migration filename")
-    filename = f"db/migrations/{path.name}"
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    rows.append(f"('{filename}', {int(path.name[:3])}, '{digest}', 'snapshot', current_user)")
+checked = subprocess.run(
+    [sys.executable, db / "../scripts/migration-baseline.py"], stdout=subprocess.PIPE, text=True
+)
+if checked.returncode:
+    sys.exit("the migration inventory is not complete: nothing was built")
+for line in checked.stdout.splitlines():
+    name, seq, digest = line.split()
+    filename = f"db/migrations/{name}"
+    rows.append(f"('{filename}', {seq}, '{digest}', 'snapshot', current_user)")
 if not rows or not schema.startswith(f"-- Campaign schema: {filename} {digest}\n"):
     sys.exit("renew the campaign schema before building the database")
 

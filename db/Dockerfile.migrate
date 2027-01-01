@@ -46,6 +46,8 @@ COPY db/apply-migrations.sh /usr/local/bin/apply-migrations.sh
 COPY scripts/check_migration_rollback_safety.py scripts/bootstrap-six-runtime-roles.py scripts/bootstrap-maintenance-runtime-roles.py /scripts/
 # Both role hooks and the delivery read the register of the migrations.
 COPY scripts/migration-register.json /scripts/migration-register.json
+# db/migrate.sh takes the ledger of a new database from the checked inventory.
+COPY scripts/migration-baseline.py /scripts/migration-baseline.py
 COPY scripts/c0-migration-delivery.py scripts/c0-boundary-transition.py scripts/ordinary-boundary-diff.py /scripts/
 # The guards db/apply-migrations.sh runs before a first-command migration (#1830).
 COPY scripts/first-command-guard.py /scripts/first-command-guard.py
