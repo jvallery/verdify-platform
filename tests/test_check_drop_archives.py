@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "check-drop-archives.py"
 SHA = "d02fbfdc710aec0cd65265997eb7c3a854fd2193ae8983c6fcaf47dd181f3a20"
@@ -233,4 +235,56 @@ def test_deletes_that_take_nothing_away_are_not_counted():
         DELETE FROM public.daily WHERE date = d;
     $body$;
     """
+    assert cda.dropped_objects(sql, include_data_loss=True) == []
+
+
+def function(name: str, body: str) -> str:
+    return f"CREATE OR REPLACE FUNCTION {name}() RETURNS int LANGUAGE plpgsql AS $$ BEGIN {body} END $$;\n"
+
+
+@pytest.mark.parametrize(
+    ("statement", "table"),
+    [("DELETE FROM public.samples;", "samples"), ("PERFORM drop_chunks('public.readings', now());", "readings")],
+)
+def test_rows_lost_in_a_helper_of_a_called_helper_need_a_record(tmp_path, statement, table):
+    sql = (
+        function("public.f", statement)
+        + function("g", "PERFORM public.f();")
+        + function("h", "PERFORM g();")
+        + "SELECT h();"
+    )
+    migrations, record = fixture(tmp_path, sql)
+    result = run(migrations, record)
+    assert result.returncode == 1
+    assert f"drops rows of {table} but" in result.stderr
+    record.write_text(HEADER + f"| 400 | `public.{table}` | archive/sample | {SHA} |\n")
+    assert run(migrations, record).returncode == 0
+
+
+@pytest.mark.parametrize(
+    "call", ["n := f();", "RETURN f();", "IF f() > 0 THEN NULL; END IF;", "SELECT 1, f() INTO a, n;"]
+)
+def test_a_helper_called_inside_an_expression_counts(call):
+    sql = function("f", "DELETE FROM samples;") + function("g", call) + "SELECT g();"
+    assert cda.dropped_objects(sql, include_data_loss=True) == [("rows of", "samples")]
+
+
+def test_helpers_that_call_each_other_end_and_count_only_when_called():
+    cycle = function("f", "DELETE FROM samples; PERFORM g();") + function("g", "PERFORM f(); PERFORM g();")
+    assert cda.dropped_objects(cycle, include_data_loss=True) == []
+    assert cda.dropped_objects(cycle + "SELECT g();", include_data_loss=True) == [("rows of", "samples")]
+
+
+def test_an_unused_helper_that_is_only_named_does_not_count():
+    sql = (
+        function("public.f", "DELETE FROM samples;")
+        + function("unused", "PERFORM f();")
+        + function("g", "RETURN 1;")
+        + """
+        REVOKE ALL ON FUNCTION public.f(), public.unused() FROM PUBLIC;
+        COMMENT ON FUNCTION public.f() IS 'f() deletes';
+        CREATE TRIGGER t BEFORE INSERT ON samples FOR EACH ROW EXECUTE FUNCTION public.f();
+        SELECT g(), 'public.f()'::regprocedure;
+        """
+    )
     assert cda.dropped_objects(sql, include_data_loss=True) == []
