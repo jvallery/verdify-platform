@@ -104,8 +104,8 @@ spec:
                 name: verdify-backup-observer
             - name: dumps
               persistentVolumeClaim:
-                # No readOnly here: the volume would then be mounted read-only, which failed on the first try of
-                # every run. The mount above is read-only.
+                # Read-only on the mount above. The first mount of each run still gives a FailedMount warning and the
+                # next one works: the volume's own record makes the driver chmod the directory, which the NAS refuses.
                 claimName: verdify-db-dumps
 ---
 apiVersion: batch/v1
