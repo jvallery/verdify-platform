@@ -12,6 +12,9 @@ Each file has to be there with its hash, and no other file may be. ``not_carried
 checkout to lack a file, and only for a file of the audited baseline: each database that gets a ledger row for one has its
 effect already, and the delivery never runs it again. Its ledger row keeps the original hash.
 
+``image_only`` names the files that only the migrate image has: db/Dockerfile.migrate takes them from an earlier image by
+digest. A checkout may lack them when it says --checkout. Without it, as in the image, each has to be there with its hash.
+
 Prints one line for each migration, in the order of the ledger: file name, number, SHA-256. With --audited only those of the
 audited baseline. An inconsistent inventory prints nothing and ends with 1. Standard library only; it runs in the image too.
 """
@@ -76,11 +79,12 @@ def entries(items, source):
     return {item["file"]: item["sha256"] for item in items}
 
 
-def inventory(root=ROOT):
-    """{file: SHA-256} of every migration, after each check."""
+def inventory(root=ROOT, checkout=False):
+    """{file: SHA-256} of every migration, after each check. Only a checkout may lack the files of ``image_only``."""
     manifest = read(root / "db/ledger/baseline-manifest.json")
     require(
-        isinstance(manifest, dict) and set(manifest) == {"files", "not_carried"}, "the manifest has unexpected fields"
+        isinstance(manifest, dict) and set(manifest) == {"files", "not_carried", "image_only"},
+        "the manifest has unexpected fields",
     )
     known = entries(manifest["files"], "the manifest")
     lines = "".join(f"{sha}  {name}\n" for name, sha in known.items())
@@ -107,13 +111,20 @@ def inventory(root=ROOT):
     require(len(set(absent)) == len(absent), "not_carried repeats a file")
     for name in absent:
         require(name in known and number(name) <= AUDITED_LAST, "not_carried names a file outside the audited baseline")
+    elsewhere = manifest["image_only"]
+    require(
+        isinstance(elsewhere, list) and all(isinstance(name, str) for name in elsewhere), "image_only is not a list"
+    )
+    require(len(set(elsewhere)) == len(elsewhere), "image_only repeats a file")
+    for name in elsewhere:
+        require(name in known and number(name) > AUDITED_LAST, "image_only names no file after the audited baseline")
 
     files = {path.name: path for path in (root / "db/migrations").glob("*.sql")}
     for name in sorted(files.keys() - known.keys()):
         raise InventoryError(f"{name} is in no list")
     for name, sha in known.items():
         if name not in files:
-            require(name in absent, f"{name} is missing")
+            require(name in absent or (checkout and name in elsewhere), f"{name} is missing")
             continue
         path = files[name]
         require(path.is_file() and not path.is_symlink(), f"{name} is not a regular file")
@@ -126,15 +137,15 @@ def inventory(root=ROOT):
 
 
 def main(argv):
-    if argv not in ([], ["--audited"]):
-        sys.exit("usage: migration-baseline.py [--audited]")
+    if len(set(argv)) != len(argv) or not set(argv) <= {"--audited", "--checkout"}:
+        sys.exit("usage: migration-baseline.py [--audited] [--checkout]")
     try:
-        known = inventory()
+        known = inventory(checkout="--checkout" in argv)
     except (InventoryError, OSError) as exc:
         reason = exc if isinstance(exc, InventoryError) else "a file cannot be read"
         sys.exit(f"migration inventory refused: {reason}")
     for name, sha in known.items():
-        if not argv or number(name) <= AUDITED_LAST:
+        if "--audited" not in argv or number(name) <= AUDITED_LAST:
             print(name, number(name), sha)
 
 

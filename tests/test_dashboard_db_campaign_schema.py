@@ -188,7 +188,7 @@ def test_migrate_builds_the_campaign_schema_and_stamps_every_file(campaign_dsn, 
             }
             manifest = json.loads((db / "ledger/baseline-manifest.json").read_text())
             for item in manifest["files"]:
-                if item["file"] in manifest["not_carried"]:
+                if item["file"] in manifest["not_carried"] + manifest["image_only"]:
                     expected[f"db/migrations/{item['file']}"] = item["sha256"]
             assert dict(rows) == expected
             dump = subprocess.check_output([binaries / "pg_dump", *campaign.DUMP, "--dbname", dsn], text=True)

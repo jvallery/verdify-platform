@@ -16,6 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from migration_texts import IMAGE_ONLY, image_tree, public_text, text
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
@@ -39,6 +40,13 @@ SOURCE = ROOT / "db/migrations" / NAME
 # A restored database has other seals than the migration left. Name the migration here when its registered seals were
 # measured again after a restore (docs/runbooks/db-backup-pair-restore.md, step 6).
 RESEALED_AFTER_RESTORE = frozenset()
+
+
+def inventory():
+    """What the delivery finds in the image: the files of the checkout, and the hashes of those that only the image has."""
+    files = delivery.inventory(ROOT / "db/migrations")
+    assert not files.keys() & IMAGE_ONLY.keys()
+    return dict(sorted({**files, **IMAGE_ONLY}.items()))
 
 
 def resource_inventory():
@@ -190,8 +198,10 @@ def test_delivery_hands_off_only_after_exact_c0_and_249(tmp_path, monkeypatch):
     }
     path = next((ROOT / "db/migrations").glob("250-*.sql"))
     files[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
-    calls = []
+    calls, checked = [], []
     monkeypatch.setattr(delivery, "inventory", lambda directory: files)
+    # It reads the bytes of 248, which only the image has; the next test has its refusals.
+    monkeypatch.setattr(delivery.transition, "checked_sources", checked.append)
     monkeypatch.setattr(delivery, "load_contract", lambda environment, *, plan: (contract, "reviewed-pin"))
     monkeypatch.setattr(
         delivery,
@@ -218,6 +228,7 @@ def test_delivery_hands_off_only_after_exact_c0_and_249(tmp_path, monkeypatch):
 
     monkeypatch.setattr(delivery, "run_post_249", run_later)
     delivery.deliver(tmp_path, environment={})
+    assert checked == [delivery.transition.RESOURCE_VERSION]
     assert calls == ["boundary", "later", "boundary"]
     delivery.deliver(tmp_path, environment={})
     assert calls == ["boundary", "later", "boundary", "boundary", "boundary"]  # read-only replay
@@ -230,6 +241,17 @@ def test_delivery_hands_off_only_after_exact_c0_and_249(tmp_path, monkeypatch):
     with pytest.raises(delivery.DeliveryError, match="partial C0 release"):
         delivery.deliver(tmp_path, environment={})
     assert calls == ["boundary", "later", "boundary", "boundary", "boundary"]
+
+
+def test_the_delivery_refuses_to_run_without_the_applied_bytes_of_248(tmp_path, monkeypatch):
+    name = next(iter(delivery.transition.RESOURCE_MIGRATION))
+    image_tree(tmp_path)
+    monkeypatch.setattr(delivery.transition, "ROOT", tmp_path)
+    with pytest.raises(FileNotFoundError, match=name):
+        delivery.transition.checked_sources(delivery.transition.RESOURCE_VERSION)
+    (tmp_path / "db/migrations" / name).write_text(text(name))
+    with pytest.raises(ValueError, match="migration source drift"):
+        delivery.transition.checked_sources(delivery.transition.RESOURCE_VERSION)
 
 
 def test_post_apply_readback_excludes_exact_later_stamps_but_refuses_predecessor_drift(monkeypatch):
@@ -272,7 +294,7 @@ def test_future_numbered_successor_is_not_hard_coded_to_253():
 
 
 def test_registered_successors_require_exact_order_bytes_and_seal_transitions():
-    files = delivery.inventory(ROOT / "db/migrations")
+    files = inventory()
     names = sorted(name for name in files if int(name[:3]) >= 254)
     delivery.reviewed_post_254(names, files)
     assert {name: sha for name, sha in files.items() if 250 <= int(name[:3]) <= 254} == BEFORE_255
@@ -285,7 +307,7 @@ def test_registered_successors_require_exact_order_bytes_and_seal_transitions():
                 delivery.reviewed_post_254(prefix, {**files, name: "0" * 64})
             with pytest.raises(delivery.DeliveryError, match="unreviewed"):
                 delivery.reviewed_post_254(prefix[:-2] + [name], files)
-            sql = (ROOT / "db/migrations" / name).read_text()
+            sql = text(name)
             # These older files rely on the runner for the exact predecessor stamp.
             if int(name[:3]) not in {262, 268, 269, 271, 272, 273, 278}:
                 predecessor = names[index - 1]
@@ -314,7 +336,7 @@ def test_the_register_is_in_order_and_names_only_seals_that_move():
 
 
 def registered():
-    return sorted(name for name in delivery.inventory(ROOT / "db/migrations") if int(name[:3]) >= 254)
+    return sorted(name for name in inventory() if int(name[:3]) >= 254)
 
 
 def seals(name):
@@ -329,9 +351,9 @@ def test_registered_migrations_run_in_one_transaction_and_hold_no_place_holder()
     sys.modules[spec.name] = safety
     spec.loader.exec_module(safety)
     for name in registered():
-        path = ROOT / "db/migrations" / name
+        path = public_text(int(name[:3])) if name in IMAGE_ONLY else ROOT / "db/migrations" / name
         assert not safety.classify(path).self_committing, name
-        assert "PENDING" not in path.read_text(), name
+        assert "PENDING" not in text(name), name
         for digest in seals(name).values():
             assert len(set(digest)) > 8, f"{name} still has a place holder for a seal"
 
@@ -371,10 +393,10 @@ def test_the_hook_accepts_the_seals_of_the_newest_stamped_migration_and_no_other
 
 def test_the_resource_contract_requires_the_timescaledb_version_that_the_ledger_says():
     """The hook compares it with the live version before the runner starts, so an update counts once it is stamped."""
-    files = delivery.inventory(ROOT / "db/migrations")
+    files = inventory()
     rows, stamped = {}, set()
     for name, sha, version in delivery.TIMESCALE_UPDATES:
-        assert files[name] == sha and f"UPDATE TO '{version}'" in (ROOT / "db/migrations" / name).read_text()
+        assert files[name] == sha and f"UPDATE TO '{version}'" in text(name)
         before = delivery.resource_timescale_version(rows)
         rows[("db/migrations", "db/migrations/" + name)] = {"sha256": sha}
         assert before != delivery.resource_timescale_version(rows) == version
@@ -385,8 +407,8 @@ def test_the_resource_contract_requires_the_timescaledb_version_that_the_ledger_
     updates = {
         name
         for name in registered()
-        if "\nALTER EXTENSION timescaledb UPDATE" in (ROOT / "db/migrations" / name).read_text()
-        or "first-command ALTER EXTENSION timescaledb" in (ROOT / "db/migrations" / name).read_text()
+        if "\nALTER EXTENSION timescaledb UPDATE" in text(name)
+        or "first-command ALTER EXTENSION timescaledb" in text(name)
     }
     assert updates == stamped
 

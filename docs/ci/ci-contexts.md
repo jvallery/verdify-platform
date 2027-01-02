@@ -124,7 +124,8 @@ whether the build works (`buildcheck()` in `ci/gha/verdify_path_impact.py`):
 - its Dockerfile or an ignore file;
 - a copied file that a `RUN` line depends on: the package and lock files, and for the lab publisher
   all of `site/`, whose type check (`tsc --noEmit`) and tests the build runs. `RUN_READS` lists the commands that do not depend on
-  every copied file; a command that is not in the list does;
+  every copied file; a command that is not in the list does. So a new migration builds the migrate image, whose build
+  checks every migration;
 - a copied file that is deleted, renamed or no longer a plain file.
 
 Every image is built when the base is missing, when the change or a Dockerfile cannot be read, and

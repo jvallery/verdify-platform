@@ -60,8 +60,10 @@ fi
 # scripts/migration-baseline.py names every migration and refuses an inventory
 # that is not complete and exact.
 db_dir=$(dirname "$0")
-[ -f "$db_dir/schema.sql" ] || db_dir=/db
-python3 - "$db_dir" $PSQL <<'PY'
+checkout=--checkout
+# The image has every file, so there nothing may be missing.
+[ -f "$db_dir/schema.sql" ] || { db_dir=/db; checkout=; }
+python3 - "$db_dir" "$checkout" $PSQL <<'PY'
 import subprocess
 import sys
 from pathlib import Path
@@ -70,7 +72,9 @@ db = Path(sys.argv[1])
 schema = (db / "schema.sql").read_text()
 rows = []
 checked = subprocess.run(
-    [sys.executable, db / "../scripts/migration-baseline.py"], stdout=subprocess.PIPE, text=True
+    [sys.executable, db / "../scripts/migration-baseline.py", *filter(None, sys.argv[2:3])],
+    stdout=subprocess.PIPE,
+    text=True,
 )
 if checked.returncode:
     sys.exit("the migration inventory is not complete: nothing was built")
@@ -96,7 +100,7 @@ SELECT 'public.climate'::regclass, 'public.setpoint_changes'::regclass, 'public.
 INSERT INTO public.schema_migrations (filename, seq, sha256, stamp_method, applied_by) VALUES
 """
 subprocess.run(
-    [*sys.argv[2:], "-X", "-v", "ON_ERROR_STOP=1", "--single-transaction", "-f", "-"],
+    [*sys.argv[3:], "-X", "-v", "ON_ERROR_STOP=1", "--single-transaction", "-f", "-"],
     input=guard + schema + stamp + ",\n".join(rows) + ";\n",
     text=True, check=True,
 )

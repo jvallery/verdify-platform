@@ -19,6 +19,11 @@ The CI job `pin-origin` proves that each digest was built from `main`
 No image copies `docs/`, `tests/` or `verdify_schemas/tests/`, so a merge that changes only these builds
 nothing and moves no pin pull request.
 
+The migrate image takes two applied migrations from an earlier migrate image, named by digest in `db/Dockerfile.migrate`,
+and its build checks every migration against its SHA-256. That digest stays when the image moves on. If the registry no
+longer has it, no migrate image can be built: any migrate image that production has run since then has the same two files,
+so put the digest of one there.
+
 Each lists every image that differs from `main`, with its digest, the commit that it was built from and the build run.
 A build in which one of its images failed leaves it as it was. Every other build of its images makes the branch new on
 top of `main`: a conflict ends, and a commit of your own is lost.
