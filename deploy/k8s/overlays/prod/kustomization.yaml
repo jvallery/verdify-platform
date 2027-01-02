@@ -279,7 +279,7 @@ images:
     digest: sha256:294ed4dc6ca85a08e742ed31b81aec24721d3b1a9f9a8121a155c05eb2e694f7
   - name: ghcr.io/verdifyconsultancy/verdify-migrate
     newName: registry.vallery.net/verdifyconsultancy/verdify-migrate
-    digest: sha256:3ee6cbdc253cfe7db8a52d7353c6650100e1f950ba326940e10e3d3c0cac8755
+    digest: sha256:2a9f07b6a64a8895c2b7a1a0edc79017d70dc15db7a2dcafc7087042697538cc
   # The grow-light writer. The #399 HA call allowlist confines this prod-only writer to the declared
   # main/grow light switches.
   # hermes-agent is deliberately ABSENT from this transformer — its upstream
