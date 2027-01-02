@@ -34,12 +34,6 @@ HOSTS_FILE = "deploy/external-hosts.yaml"
 APPLIED = "applied migration: the runner refuses a changed file"
 PLACEMENT = "places a workload by node, or says why"
 EXCEPTIONS: dict[str, tuple[set[str], str]] = {
-    "db/migrations/075-greenhouses-registry.sql": ({"address", "position"}, APPLIED),
-    "db/migrations/159-band-season-resolver-guard.sql": ({"address"}, APPLIED),
-    "db/migrations/160-orchid-vpd-band-realign-PROPOSAL.sql": ({"address"}, APPLIED),
-    "db/migrations/164-zone-vpd-targets-solar-repoint.sql": ({"position"}, APPLIED),
-    "db/migrations/165-band-solar-noon-repoint.sql": ({"position"}, APPLIED),
-    "db/migrations/186-noaa-solar-phase-parity.sql": ({"position"}, APPLIED),
     "db/migrations/248-shelly-source-interval-accounting.sql": ({"device"}, APPLIED),
     "db/migrations/291-energy-daily-load-magnitude.sql": ({"device"}, APPLIED),
     "deploy/k8s/overlays/prod/ingestor-resilience.patch.yaml": ({"host"}, PLACEMENT),

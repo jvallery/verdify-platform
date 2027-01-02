@@ -145,7 +145,7 @@ ceiling of band-only tuning here is ~60–65% in-ideal; chasing higher by wideni
 
 ### 3.2 Proposed migration
 
-`db/migrations/160-orchid-vpd-band-realign-PROPOSAL.sql` (in this PR, **commented header =
+Migration 160 (in this PR, **commented header =
 PROPOSAL, dev-apply only**) re-authors the 24 orchid VPD rows (both seasons) to candB,
 leaving `temp_ideal_*`, `temp_stress_*`, `vpd_stress_*`, `dli_target_mol` untouched.
 DELETE-then-UPDATE on the unique key (idempotent + reversible). It is NOT in any kustomize
@@ -155,7 +155,7 @@ overlay and is NOT auto-applied.
 
 ## 4. #253 season-resolver guard (migration `159-*`, idempotent ASSERTION)
 
-`db/migrations/159-band-season-resolver-guard.sql` adds a `DO $$` assertion block that raises
+Migration 159 adds a `DO $$` assertion block that raises
 if `fn_band_setpoints`, `fn_zone_band`, `fn_center_band_setpoints`, or `fn_zone_vpd_targets`
 ever loses its `fn_current_season()` reference (i.e. regresses to a hardcoded season). It
 mutates nothing. This converts the latent #253 risk into a CI/migration tripwire.

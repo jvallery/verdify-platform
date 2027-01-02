@@ -23,7 +23,7 @@ float solar_phase(int now_minute, const SolarTimes& st);  // [0,4): 0=SR 1=SM 2=
   from `ingestor/solar.py`, which re-exports it, by VD-37) is the
   single editable source for lat/lon/zenith. The mirrored literals in
   `firmware/lib/greenhouse_solar.h` (+ the vendored firmware-twin copy),
-  `db/migrations/186-noaa-solar-phase-parity.sql`, and the dumped
+  `db/migrations/356-coarser-site-constants.sql`, and the dumped
   `db/schema.sql` `fn_solar_*` bodies must carry the same numeric values.
   `make solar-constants-check` (`scripts/check-solar-constants.py`, run by
   `make ci`) parses the values out of every surface and fails on any

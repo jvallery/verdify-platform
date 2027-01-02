@@ -10,7 +10,7 @@ the files that happen to be there: a file that is missing would leave its row ou
 
 Each file has to be there with its hash, and no other file may be. ``not_carried`` in the manifest is the one way for a
 checkout to lack a file, and only for a file of the audited baseline: each database that gets a ledger row for one has its
-effect already, and the delivery never runs it again. The list is empty.
+effect already, and the delivery never runs it again. Its ledger row keeps the original hash.
 
 Prints one line for each migration, in the order of the ledger: file name, number, SHA-256. With --audited only those of the
 audited baseline. An inconsistent inventory prints nothing and ends with 1. Standard library only; it runs in the image too.
