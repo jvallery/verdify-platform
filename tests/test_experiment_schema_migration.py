@@ -7,9 +7,11 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
+from migration_texts import IMAGE_ONLY, text
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MIGRATIONS = REPO_ROOT / "db" / "migrations"
@@ -134,7 +136,7 @@ def snapshot_rows(sql):
 
 def true_rows():
     hashes = {name: hashlib.sha256((MIGRATIONS / name).read_bytes()).hexdigest() for name in ALL}
-    return [(name, str(int(name[:3])), sha) for name, sha in sorted((hashes | OMITTED).items())]
+    return [(name, str(int(name[:3])), sha) for name, sha in sorted((hashes | OMITTED | IMAGE_ONLY).items())]
 
 
 def change_json(root, name, change):
@@ -166,9 +168,10 @@ def test_the_manifest_has_the_ledger_that_the_release_contract_pins():
     """Independent of the manifest's own pin: production's ledger before 240, as the reviewed C0 contract has it."""
     manifest = json.loads((REPO_ROOT / MANIFEST).read_text())
     assert [name[:3] for name in manifest["not_carried"]] == ["075", "159", "160", "164", "165", "186"]
-    assert not OMITTED.keys() & set(ALL)
+    assert [name[:3] for name in manifest["image_only"]] == ["248", "291"]
+    assert not (OMITTED | IMAGE_ONLY).keys() & set(ALL)
     hashes = {item["file"]: item["sha256"] for item in manifest["files"]}
-    assert list(hashes) == sorted([name for name in ALL if int(name[:3]) <= 361] + list(OMITTED))
+    assert list(hashes) == sorted([name for name in ALL if int(name[:3]) <= 361] + [*OMITTED, *IMAGE_ONLY])
     stamps = re.findall(r"stamp_migration\('([^']+)', '([^']+)', (\d+), '(\w+)', '(\w+)'\)", BACKFILL_SQL.read_text())
     planner = [
         [source, name, int(seq), sha, how] for name, source, seq, sha, how in stamps if source != "db/migrations"
@@ -187,17 +190,78 @@ def test_a_checkout_gives_the_full_ledger(checkout):
     assert_both_give_the_full_ledger(checkout)
 
 
-@pytest.mark.parametrize("name", BASELINE["not_carried"])
-def test_each_omission_requires_an_explicit_entry(checkout, name):
-    change_json(checkout, MANIFEST, lambda data: data["not_carried"].remove(name))
+@pytest.mark.parametrize(
+    ("field", "name"), [(field, name) for field in ("not_carried", "image_only") for name in BASELINE[field]]
+)
+def test_each_omission_requires_an_explicit_entry(checkout, field, name):
+    change_json(checkout, MANIFEST, lambda data: data[field].remove(name))
     assert_both_refuse(checkout, f"{name} is missing")
+
+
+@pytest.mark.parametrize("name", IMAGE_ONLY)
+def test_an_image_only_file_that_is_in_the_checkout_is_checked(checkout, name):
+    (checkout / "db/migrations" / name).write_text(text(name))
+    assert_both_refuse(checkout, f"{name} differs from its hash")
+
+
+def check(root, *options):
+    return subprocess.run(
+        [sys.executable, root / "scripts/migration-baseline.py", *options], text=True, capture_output=True
+    )
+
+
+def test_only_a_checkout_that_says_so_may_lack_the_image_only_files(checkout):
+    assert check(checkout, "--checkout").stdout.count("\n") == len(true_rows())
+    for options in ((), ("--audited",)):
+        result = check(checkout, *options)
+        assert result.returncode == 1 and not result.stdout
+        assert f"migration inventory refused: {next(iter(IMAGE_ONLY))} is missing" in result.stderr
+    assert check(checkout, "--checkout", "--checkout").returncode and check(checkout, "--image").returncode
+
+
+def test_the_image_build_takes_the_image_only_files_by_digest_and_checks_them():
+    lines = [line for line in DOCKERFILE.read_text().splitlines() if line and not line.startswith("#")]
+    taken = [line for line in lines if line.startswith("COPY --from=")]
+    sources = {line.split()[1] for line in taken}
+    assert len(sources) == 1 and re.fullmatch(
+        r"--from=registry\.vallery\.net/verdifyconsultancy/verdify-migrate@sha256:[0-9a-f]{64}", sources.pop()
+    )
+    assert [line.split()[2:] for line in taken] == [[f"/db/migrations/{name}"] * 2 for name in IMAGE_ONLY]
+    checked = lines.index("RUN python3 /scripts/migration-baseline.py > /dev/null")
+    assert checked > max(number for number, line in enumerate(lines) if line.startswith("COPY "))
+
+
+def with_public_texts(image):
+    """The image with the public text of the two files, and lists and a pin that have the hashes of those texts.
+
+    The checkout cannot have the applied bytes. This runs the same checks on the same files; the build runs them on the
+    applied bytes with the lists as they are. Returns the hashes of the texts.
+    """
+    hashes = {}
+    for name in IMAGE_ONLY:
+        (image / "db/migrations" / name).write_text(text(name))
+        hashes[name] = hashlib.sha256(text(name).encode()).hexdigest()
+
+    def use_them(items):
+        for item in items:
+            item["sha256"] = hashes.get(item["file"], item["sha256"])
+
+    change_json(image, MANIFEST, lambda data: use_them(data["files"]))
+    change_json(image, REGISTER, use_them)
+    files = json.loads((image / MANIFEST).read_text())["files"]
+    pin = hashlib.sha256("".join(f"{item['sha256']}  {item['file']}\n" for item in files).encode()).hexdigest()
+    checker = image / "scripts/migration-baseline.py"
+    source = checker.read_text()
+    assert source.count(baseline.MANIFEST_SHA256) == 1
+    checker.write_text(source.replace(baseline.MANIFEST_SHA256, pin))
+    return hashes
 
 
 def test_the_image_gives_the_full_ledger(checkout, tmp_path):
     """The files where db/Dockerfile.migrate puts them. Only the image's absolute /db is changed."""
     image = tmp_path / "image"
     for line in DOCKERFILE.read_text().splitlines():
-        if not line.startswith("COPY "):
+        if not line.startswith("COPY ") or line.startswith("COPY --from="):
             continue
         *sources, target = line.split()[1:]
         for source in sources:
@@ -209,15 +273,26 @@ def test_the_image_gives_the_full_ledger(checkout, tmp_path):
             place.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(REPO_ROOT / source, place)
     script = image / "usr/local/bin/migrate.sh"
-    text = script.read_text()
-    assert text.count("|| db_dir=/db\n") == 1
-    script.write_text(text.replace("|| db_dir=/db\n", f"|| db_dir={image}/db\n"))
+    source = script.read_text()
+    assert source.count("|| { db_dir=/db; ") == 1
+    script.write_text(source.replace("|| { db_dir=/db; ", f"|| {{ db_dir={image}/db; "))
+    # Unlike a checkout, the image may lack nothing.
+    result, sql = build(image, "usr/local/bin/migrate.sh")
+    assert result.returncode != 0 and sql is None and f"{next(iter(IMAGE_ONLY))} is missing" in result.stderr
+    hashes = with_public_texts(image)
     result, sql = build(image, "usr/local/bin/migrate.sh")
     assert result.returncode == 0, result.stderr
-    assert snapshot_rows(sql) == true_rows()
-    (image / "db/migrations" / SAMPLE[0]).unlink()
-    result, sql = build(image, "usr/local/bin/migrate.sh")
-    assert result.returncode != 0 and sql is None
+    assert snapshot_rows(sql) == [(name, seq, hashes.get(name, sha)) for name, seq, sha in true_rows()]
+    for name in (*IMAGE_ONLY, SAMPLE[0]):
+        path = image / "db/migrations" / name
+        held = path.read_bytes()
+        path.write_bytes(held + b"\n")
+        result, sql = build(image, "usr/local/bin/migrate.sh")
+        assert result.returncode != 0 and sql is None and f"{name} differs from its hash" in result.stderr
+        path.unlink()
+        result, sql = build(image, "usr/local/bin/migrate.sh")
+        assert result.returncode != 0 and sql is None and f"{name} is missing" in result.stderr
+        path.write_bytes(held)
 
 
 def test_named_baseline_files_may_be_absent_and_keep_their_rows(checkout):
@@ -260,6 +335,11 @@ def swap_hashes(data):
         (MANIFEST, lambda data: data["files"].clear(), "the manifest has no list of files"),
         (MANIFEST, lambda data: data.update(note=""), "the manifest has unexpected fields"),
         (MANIFEST, lambda data: data.pop("not_carried"), "the manifest has unexpected fields"),
+        (MANIFEST, lambda data: data.pop("image_only"), "the manifest has unexpected fields"),
+        (MANIFEST, lambda data: data.update(image_only=ALL[-1]), "image_only is not a list"),
+        (MANIFEST, lambda data: data["image_only"].extend(ALL[-1:] * 2), "image_only repeats a file"),
+        (MANIFEST, lambda data: data["image_only"].append(SAMPLE[0]), "image_only names no file after"),
+        (MANIFEST, lambda data: data["image_only"].append("400-none.sql"), "image_only names no file after"),
         (MANIFEST, lambda data: data.update(not_carried=SAMPLE[0]), "not_carried is not a list"),
         (MANIFEST, lambda data: data["not_carried"].extend(SAMPLE[:1] * 2), "not_carried repeats a file"),
         (MANIFEST, lambda data: data["not_carried"].append("001-none.sql"), "not_carried names a file outside"),

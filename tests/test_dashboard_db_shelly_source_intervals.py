@@ -13,13 +13,16 @@ from pathlib import Path
 import pytest
 from c0_release_support import TIMESCALE_VERSION, attestation_probe, install_actual_attestation_probe
 from c0_release_support import owning as owning
+from migration_texts import IMAGE_ONLY, image_tree, public_text
 from test_scorecard_semantics import isolated_pg as plain_pg
 
 from ingestor import partial_energy
 from ingestor import shelly_energy as energy
 
 ROOT = Path(__file__).resolve().parents[1]
-MIGRATION = ROOT / "db/migrations/248-shelly-source-interval-accounting.sql"
+# The public text of 248: the same SQL with an invented meter name. It is no applied file.
+MIGRATION = public_text(248)
+NAME = next(name for name in IMAGE_ONLY if name.startswith("248-"))
 NOW = datetime(2026, 8, 14, 12, tzinfo=UTC)
 # What migration 194 needs. It stands here and not in an SQL file, so that nobody can send it to a real database.
 BEFORE_194 = """
@@ -562,13 +565,14 @@ def test_actual_attestation_refuses_changed_boundary_without_refresh(predecessor
         assert json.loads(q(digest_sql)) == current and q(receipt_sql) == before
 
 
-def test_seven_file_owning_runner_refuses_pending_248_without_mutation(owning):
+def test_seven_file_owning_runner_refuses_pending_248_without_mutation(owning, tmp_path):
     from c0_release_support import snapshot
 
-    query, directory, _, _, run = owning
-    shutil.copyfile(MIGRATION, directory / MIGRATION.name)
+    query, directory, _, env, _ = owning
+    shutil.copyfile(MIGRATION, directory / NAME)
+    runner = image_tree(tmp_path / "image", NAME)
     before = snapshot(query)
-    result = run()
+    result = subprocess.run(["sh", str(runner)], env=env, capture_output=True, text=True, timeout=60)
     assert result.returncode != 0
     assert "pending migration outside the qualified C0 bundle" in result.stderr
     assert "no per-file fallback" in result.stderr
@@ -593,7 +597,7 @@ def test_resource_only_inventory_cannot_reach_legacy_runner(predecessor, tmp_pat
     before = q(state_sql)
     directory = tmp_path / "resource-only"
     directory.mkdir()
-    shutil.copyfile(MIGRATION, directory / MIGRATION.name)
+    shutil.copyfile(MIGRATION, directory / NAME)
     env = {
         key: value
         for key, value in os.environ.items()
@@ -611,7 +615,7 @@ def test_resource_only_inventory_cannot_reach_legacy_runner(predecessor, tmp_pat
         VERDIFY_MIGRATIONS_DIR=str(directory),
         VERDIFY_MIGRATE_LEDGER="1",
     )
-    runner = ROOT / "db/apply-migrations.sh"
+    runner = image_tree(tmp_path / "image", NAME)
     if entrypoint:
         script = tmp_path / "relocated-entrypoint.sh"
         source = (ROOT / "db/migrate.sh").read_text()

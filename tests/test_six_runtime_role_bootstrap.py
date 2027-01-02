@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from migration_texts import IMAGE_ONLY
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("six_bootstrap", ROOT / "scripts/bootstrap-six-runtime-roles.py")
@@ -204,7 +205,8 @@ def test_the_check_reads_the_state_after_the_newest_migration_and_no_other():
     assert [row[0] for row in module.LEDGER] == sorted({row[0] for row in module.LEDGER})
     sql = module.sealed_sql()
     for seq, name, sha in module.LEDGER:
-        assert name.startswith(f"{seq}-") and hashlib.sha256(files[name].read_bytes()).hexdigest() == sha, name
+        held = IMAGE_ONLY.get(name) or hashlib.sha256(files[name].read_bytes()).hexdigest()
+        assert name.startswith(f"{seq}-") and held == sha, name
         assert sql.count(module.ledger_row_sql(seq, name, sha)) == 1, name
     assert {name for name in files if name >= "268"} <= {row[1] for row in module.LEDGER}
     assert re.findall(

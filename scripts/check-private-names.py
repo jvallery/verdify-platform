@@ -31,11 +31,8 @@ HOSTS_FILE = "deploy/external-hosts.yaml"
 
 # What stays, by file. No document and no example file may be here. A row without a finding is an error, so the list
 # only gets shorter.
-APPLIED = "applied migration: the runner refuses a changed file"
 PLACEMENT = "places a workload by node, or says why"
 EXCEPTIONS: dict[str, tuple[set[str], str]] = {
-    "db/migrations/248-shelly-source-interval-accounting.sql": ({"device"}, APPLIED),
-    "db/migrations/291-energy-daily-load-magnitude.sql": ({"device"}, APPLIED),
     "deploy/k8s/overlays/prod/ingestor-resilience.patch.yaml": ({"host"}, PLACEMENT),
     "tests/test_ingestor_setpoint_placement.py": ({"host"}, PLACEMENT),
     "tests/test_verdify_traefik_placement.py": ({"host"}, PLACEMENT),

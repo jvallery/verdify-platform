@@ -1,7 +1,5 @@
--- #781: forward-only source-qualified partial power diagnostics.
--- This changes the ordinary-role boundary. The seven-file C0 transition does
--- NOT authorize it; require a separate reviewed exact-state transition before
--- delivery. No receipt refresh, calibration, physical or scientific approval.
+-- Not an applied migration. The text of 248 for the tests, with an invented meter name and
+-- without its comments. The applied file is only in the migrate image (db/Dockerfile.migrate).
 SET LOCAL search_path = pg_catalog, public, pg_temp;
 LOCK TABLE public.energy IN ACCESS EXCLUSIVE MODE;
 
@@ -20,9 +18,6 @@ BEGIN
             RAISE EXCEPTION 'Shelly interval repair refuses missing or non-owner predecessor';
         END IF;
     END LOOP;
-    -- These exact existing table-level grants make all three public bodies
-    -- enter BOTH 217 fingerprints through its fixed ordinary-duty ACL branch.
-    -- Effective privilege inherited through an unrelated role is not enough.
     FOR relation_name,duty_name IN
         SELECT * FROM (VALUES
             ('v_energy_daily','verdify_ingestor_runtime'),
@@ -61,7 +56,6 @@ ALTER TABLE public.energy
     ADD COLUMN ch0_quality text,
     ADD COLUMN ch1_quality text;
 
--- Append to the existing owner-sealed projection, preserving OID/old column ACLs.
 CREATE OR REPLACE VIEW public.v_runtime_energy_write
 WITH (security_barrier=true, security_invoker=false) AS
 SELECT ts, watts_total, watts_heat, watts_fans, watts_other, kwh_today,
@@ -72,15 +66,14 @@ GRANT INSERT (measurement_revision,ch0_power_w,ch1_power_w,ch0_source_ts,ch1_sou
               ch0_entity_id,ch1_entity_id,ch0_quality,ch1_quality)
     ON public.v_runtime_energy_write TO verdify_ingestor_runtime;
 
--- Inline both copies into role-attested public views; no private callee or new SELECT grant.
 CREATE OR REPLACE VIEW public.v_energy_daily AS
 WITH intervals AS (
 WITH checked AS (
     SELECT e.ts,e.greenhouse_id,e.watts_total,e.ch0_source_ts,e.ch1_source_ts,
         COALESCE(measurement_revision='ha_shelly_power_v1'
           AND ch0_quality='ok' AND ch1_quality='ok'
-          AND ch0_entity_id='sensor.shellyproem50_ac15186daafc_energy_meter_0_power'
-          AND ch1_entity_id='sensor.shellyproem50_ac15186daafc_energy_meter_1_power'
+          AND ch0_entity_id='sensor.shellyproem50_example_energy_meter_0_power'
+          AND ch1_entity_id='sensor.shellyproem50_example_energy_meter_1_power'
           AND ch0_source_ts <= ts AND ch1_source_ts <= ts
           AND ch0_source_ts > ts-interval '300 seconds'
           AND ch1_source_ts > ts-interval '300 seconds'
@@ -93,14 +86,12 @@ WITH checked AS (
     FROM public.energy e
     WHERE isfinite(ts)
 ), grouped AS (
-    -- Duplicate timestamps are ambiguous, not an arbitrary winner's interval.
     SELECT COALESCE(greenhouse_id,'vallery') AS greenhouse_id, ts,
            count(*)=1 AND bool_and(qualified) AS qualified,
            min(watts_total) AS watts_total,
            min(LEAST(ch0_source_ts,ch1_source_ts)) AS source_through_ts
     FROM checked GROUP BY COALESCE(greenhouse_id,'vallery'),ts
 ), sequenced AS (
-    -- Keep invalid/null rows in LEAD: a missing poll is an actual boundary.
     SELECT *, lead(ts) OVER (PARTITION BY greenhouse_id ORDER BY ts) AS next_ts
     FROM grouped
 )
@@ -154,8 +145,8 @@ WITH checked AS (
     SELECT e.ts,e.greenhouse_id,e.watts_total,e.ch0_source_ts,e.ch1_source_ts,
         COALESCE(measurement_revision='ha_shelly_power_v1'
           AND ch0_quality='ok' AND ch1_quality='ok'
-          AND ch0_entity_id='sensor.shellyproem50_ac15186daafc_energy_meter_0_power'
-          AND ch1_entity_id='sensor.shellyproem50_ac15186daafc_energy_meter_1_power'
+          AND ch0_entity_id='sensor.shellyproem50_example_energy_meter_0_power'
+          AND ch1_entity_id='sensor.shellyproem50_example_energy_meter_1_power'
           AND ch0_source_ts <= ts AND ch1_source_ts <= ts
           AND ch0_source_ts > ts-interval '300 seconds'
           AND ch1_source_ts > ts-interval '300 seconds'
@@ -168,14 +159,12 @@ WITH checked AS (
     FROM public.energy e
     WHERE isfinite(ts)
 ), grouped AS (
-    -- Duplicate timestamps are ambiguous, not an arbitrary winner's interval.
     SELECT COALESCE(greenhouse_id,'vallery') AS greenhouse_id, ts,
            count(*)=1 AND bool_and(qualified) AS qualified,
            min(watts_total) AS watts_total,
            min(LEAST(ch0_source_ts,ch1_source_ts)) AS source_through_ts
     FROM checked GROUP BY COALESCE(greenhouse_id,'vallery'),ts
 ), sequenced AS (
-    -- Keep invalid/null rows in LEAD: a missing poll is an actual boundary.
     SELECT *, lead(ts) OVER (PARTITION BY greenhouse_id ORDER BY ts) AS next_ts
     FROM grouped
 )
@@ -273,7 +262,6 @@ WHERE resource='energy_partial_meter';
 COMMENT ON VIEW public.v_energy_meter_health IS
 'Compatibility projection from the attested public resource-health view. No public resource reader depends on this private projection; ordinary reader grants are unchanged.';
 
--- Keep every public column/type, but stop subtracting non-comparable scopes.
 CREATE OR REPLACE VIEW public.v_energy_estimate_reconciliation AS
 WITH days AS (
     SELECT date,greenhouse_id FROM public.v_runtime_energy_daily

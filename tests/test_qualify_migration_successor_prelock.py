@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from migration_texts import text
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location(
@@ -122,7 +123,7 @@ $view$;
 
 def test_the_291_chain_prelocks_the_view_that_deadlocked():
     files = [
-        (ROOT / "db/migrations" / name).read_text()
+        text(name)  # of 291 the public text
         for name in ("290-band-compliance.sql", "291-energy-daily-load-magnitude.sql")
     ]
     successor = "ALTER TABLE public.shelves ADD COLUMN x int;\n"

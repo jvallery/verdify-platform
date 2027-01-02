@@ -41,6 +41,10 @@ COPY db/migrations/000-fresh-schema-hypertable-repair.sql /db/000-fresh-schema-h
 # migration set + ledger DDL/backfill + the runner. Inert unless the Job sets
 # VERDIFY_MIGRATE_LEDGER=1 (Lane F flips that flag in GitOps, not this image).
 COPY db/migrations/ /db/migrations/
+# These two applied migrations are not in the checkout ("image_only" in db/ledger/baseline-manifest.json). An earlier
+# build of this image has their exact bytes, and the check below refuses any other. This digest never has to move.
+COPY --from=registry.vallery.net/verdifyconsultancy/verdify-migrate@sha256:3ee6cbdc253cfe7db8a52d7353c6650100e1f950ba326940e10e3d3c0cac8755 /db/migrations/248-shelly-source-interval-accounting.sql /db/migrations/248-shelly-source-interval-accounting.sql
+COPY --from=registry.vallery.net/verdifyconsultancy/verdify-migrate@sha256:3ee6cbdc253cfe7db8a52d7353c6650100e1f950ba326940e10e3d3c0cac8755 /db/migrations/291-energy-daily-load-magnitude.sql /db/migrations/291-energy-daily-load-magnitude.sql
 COPY db/ledger/ /db/ledger/
 COPY db/apply-migrations.sh /usr/local/bin/apply-migrations.sh
 COPY scripts/check_migration_rollback_safety.py scripts/bootstrap-six-runtime-roles.py scripts/bootstrap-maintenance-runtime-roles.py /scripts/
@@ -56,6 +60,8 @@ RUN chmod 0755 /usr/local/bin/migrate.sh /usr/local/bin/apply-migrations.sh \
     && chmod 0644 /db/*.sql \
     && find /db/migrations /db/ledger -type f -exec chmod 0644 {} + \
     && chmod 0644 /scripts/check_migration_rollback_safety.py /scripts/migration-register.json
+# Every migration is here with its SHA-256, or there is no image. Without --checkout nothing may be missing.
+RUN python3 /scripts/migration-baseline.py > /dev/null
 USER 1000:1000
 ENV PYTHONDONTWRITEBYTECODE=1 \
     VERDIFY_MIGRATIONS_DIR=/db/migrations \

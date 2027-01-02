@@ -37,7 +37,6 @@ COPIED = (
     "config/ai.yaml",
     "dashboard/app/root.tsx",
     "dashboard/bff/proxy.mjs",
-    "db/migrations/330-example.sql",
     "firmware/greenhouse/controls.yaml",
     "ingestor/ingestor.py",
     "mcp/server.py",
@@ -86,7 +85,7 @@ def repo(tmp_path_factory) -> Repo:
 
 
 def test_code_and_text_that_an_image_only_copies_build_nothing(repo):
-    new = {"db/migrations/331-new.sql": "", "verdify_services/new.py": "", "scripts/new.py": ""}
+    new = {"verdify_services/new.py": "", "scripts/new.py": ""}
     assert repo.builds(dict.fromkeys(COPIED, "x = 2\n") | new) == {}
     assert repo.builds({}) == {}
 
@@ -101,6 +100,8 @@ def test_a_change_of_the_recipe_builds_the_image(repo):
             "dashboard/pnpm-lock.yaml",
             "dashboard/vite.config.ts",
         ],
+        # The build checks every migration, and has two that the checkout lacks.
+        "migrate": ["db/migrations/331-new.sql", "db/schema.sql", "scripts/migration-baseline.py"],
         "esphome-ci": ["ci/esphome-ci.Dockerfile"],
         # The build runs Quartz's tests, and imports the package with a Python of its own.
         "lab-publisher": [
