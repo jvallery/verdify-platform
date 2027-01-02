@@ -208,7 +208,7 @@ def test_the_check_reads_the_state_after_the_newest_migration_and_no_other():
         held = IMAGE_ONLY.get(name) or hashlib.sha256(files[name].read_bytes()).hexdigest()
         assert name.startswith(f"{seq}-") and held == sha, name
         assert sql.count(module.ledger_row_sql(seq, name, sha)) == 1, name
-    assert {name for name in files if name >= "268"} <= {row[1] for row in module.LEDGER}
+    assert {name for name in files.keys() | IMAGE_ONLY.keys() if name >= "268"} <= {row[1] for row in module.LEDGER}
     assert re.findall(
         r"\(SELECT max\(seq\) FROM public.schema_migrations WHERE source='db/migrations'\)=(\d+)", sql
     ) == [newest[:3]]

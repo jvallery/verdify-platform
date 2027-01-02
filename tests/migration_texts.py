@@ -31,7 +31,7 @@ def image_tree(root: Path, *names: str) -> Path:
     """
     shutil.copytree(ROOT / "db/ledger", root / "db/ledger")
     shutil.copytree(MIGRATIONS, root / "db/migrations")
-    shutil.copyfile(ROOT / "db/apply-migrations.sh", root / "db/apply-migrations.sh")
+    shutil.copy(ROOT / "db/apply-migrations.sh", root / "db/apply-migrations.sh")  # with its execute bit
     (root / "scripts").mkdir()
     for path in (*(ROOT / "scripts").glob("*.py"), ROOT / "scripts/migration-register.json"):
         shutil.copyfile(path, root / "scripts" / path.name)
