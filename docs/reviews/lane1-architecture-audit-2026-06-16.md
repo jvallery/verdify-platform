@@ -281,7 +281,7 @@ blindly** — `test_drift_guards.py` covers them.
 
 Still worth a (separately-verified) look: `v_band_trace_latest`/`v_band_trace_recent` (API uses the
 function directly), `v_daily_oscillation*` (retained, no reader), `crops.target_vpd_low/high` (stale
-3rd band copy), and the never-applied `160-orchid-vpd-band-realign-PROPOSAL.sql`. **Dangling
+3rd band copy), and the never-applied proposal in migration 160. **Dangling
 reference:** `v_setpoint_compliance` was DROPped by mig 149 but
 `grafana/provisioning/dashboards/json/greenhouse-hvac-climate.json` still queries it (a dead
 dashboard, harmless, fix on cleanup). **Lesson:** verify DB-object liveness against the running DB,

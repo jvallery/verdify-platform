@@ -1,5 +1,5 @@
 {
-  "not_carried": [],
+  "not_carried": ["075-greenhouses-registry.sql", "159-band-season-resolver-guard.sql", "160-orchid-vpd-band-realign-PROPOSAL.sql", "164-zone-vpd-targets-solar-repoint.sql", "165-band-solar-noon-repoint.sql", "186-noaa-solar-phase-parity.sql"],
   "files": [
     {"file": "000-fresh-schema-hypertable-repair.sql", "sha256": "f1dff063bae1e5d8315eca08103eb7ef0d3e3d91aa935c6a0d0478abbb398d54"},
     {"file": "002-derived-metrics.sql", "sha256": "319703cc87ffaa8b1e501f150b29a28270cd868d36d4426c5aedf7029d40be5d"},

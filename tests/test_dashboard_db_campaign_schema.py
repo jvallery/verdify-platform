@@ -182,10 +182,15 @@ def test_migrate_builds_the_campaign_schema_and_stamps_every_file(campaign_dsn, 
             assert "verify-not-rebuild" not in delivery.stdout
 
             rows = await conn.fetch("SELECT filename, sha256 FROM public.schema_migrations")
-            assert dict(rows) == {
+            expected = {
                 f"db/migrations/{p.name}": hashlib.sha256(p.read_bytes()).hexdigest()
                 for p in (db / "migrations").glob("*.sql")
             }
+            manifest = json.loads((db / "ledger/baseline-manifest.json").read_text())
+            for item in manifest["files"]:
+                if item["file"] in manifest["not_carried"]:
+                    expected[f"db/migrations/{item['file']}"] = item["sha256"]
+            assert dict(rows) == expected
             dump = subprocess.check_output([binaries / "pg_dump", *campaign.DUMP, "--dbname", dsn], text=True)
             assert campaign.prepare(dump, campaign.migration_stamp(campaign.ROOT)) == schema
         finally:

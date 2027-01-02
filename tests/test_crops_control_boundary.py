@@ -3,7 +3,7 @@
 A planting is a record. These checks fail when a control path starts reading plantings or the planting service starts
 writing control state:
 
-- No database function defined by db/migrations reads crop_occupancy or shelf_water_lines.
+- No database function in the current schema reads crop_occupancy or shelf_water_lines.
 - The functions that read public.crops are exactly the classified set below. One is a control path today:
   fn_lighting_policy sets the grow-light window from the active crop with the highest DLI target (the Vandas: DLI 14,
   07:00-17:00). It is unchanged by 293 and is a decision for Jason; a new reader must be classified here.
@@ -13,6 +13,7 @@ writing control state:
 
 from __future__ import annotations
 
+import hashlib
 import re
 from pathlib import Path
 
@@ -22,14 +23,10 @@ MIGRATIONS = ROOT / "db/migrations"
 _CREATE = re.compile(
     r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:(\w+)\.)?(\w+)\s*\(.*?\bAS\s+(\$\w*\$)(.*?)\3", re.S | re.I
 )
-_DROP = re.compile(
-    r"DROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?((?:\w+\.)?\w+(?:\s*\([^)]*\))?(?:\s*,\s*(?:\w+\.)?\w+(?:\s*\([^)]*\))?)*)",
-    re.I,
-)
 _PLANTINGS = re.compile(r"\b(crop_occupancy|shelf_water_lines)\b")
 _CROPS = re.compile(r"\bcrops\b")
 
-# Every migration-defined function that reads public.crops, and why it may.
+# Every function that reads public.crops, and why it may.
 CROPS_READERS = {
     # Control: the grow-light window follows the active crops' DLI targets. Unchanged by 293; decision for Jason.
     "public.fn_lighting_policy": "control (decision for Jason)",
@@ -47,19 +44,19 @@ CONTROL_TASKS = (
 
 
 def _live_functions() -> dict[str, str]:
-    """The newest body of each function db/migrations creates and has not dropped, in file order."""
+    """The snapshot includes replacements from the baseline, including 164's fn_zone_vpd_targets."""
+    schema = (ROOT / "db/schema.sql").read_text()
+    last = max(MIGRATIONS.glob("*.sql"))
+    digest = hashlib.sha256(last.read_bytes()).hexdigest()
+    assert schema.startswith(f"-- Campaign schema: db/migrations/{last.name} {digest}\n")
     live: dict[str, str] = {}
-    for path in sorted(MIGRATIONS.glob("*.sql")):
-        text = path.read_text(errors="ignore")
-        events = [(m.start(), "create", m) for m in _CREATE.finditer(text)]
-        events += [(m.start(), "drop", m) for m in _DROP.finditer(text)]
-        for _, kind, match in sorted(events, key=lambda event: event[0]):
-            if kind == "create":
-                live[f"{(match.group(1) or 'public').lower()}.{match.group(2).lower()}"] = match.group(4)
-            else:
-                for name in re.split(r"\s*,\s*(?![^()]*\))", match.group(1)):
-                    bare = re.sub(r"\s*\(.*", "", name.strip()).lower()
-                    live.pop(bare if "." in bare else f"public.{bare}", None)
+    definitions = list(_CREATE.finditer(schema))
+    assert len(definitions) == len(re.findall(r"^CREATE FUNCTION ", schema, re.M))
+    for match in definitions:
+        name = f"{(match.group(1) or 'public').lower()}.{match.group(2).lower()}"
+        # Include every overload: a wrapper must not hide a reader with the same name.
+        live[name] = live.get(name, "") + "\n" + match.group(4)
+    assert "public.fn_zone_vpd_targets" in live
     return live
 
 

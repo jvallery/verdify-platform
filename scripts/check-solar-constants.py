@@ -2,8 +2,7 @@
 """check-solar-constants.py — cross-surface drift guard for solar site constants (#393).
 
 Compare the Python solar constants with firmware, current SQL definitions
-and both schema dumps. The applied migration 186 predates the current site
-constants and is immutable. Check later redefinitions for drift too.
+and both schema dumps. Check later redefinitions for drift too.
 
 Exit 0 = all surfaces agree. Exit 1 = divergence/parse failure; every mismatch
 names BOTH locations (the divergent surface and the canonical source).
@@ -132,7 +131,7 @@ def _surface_occurrences(errors: list[str]) -> list[Occurrence]:
 
     for path in sorted((ROOT / "db/migrations").glob("*.sql")):
         rel = path.relative_to(ROOT).as_posix()
-        if rel in (migration, "db/migrations/186-noaa-solar-phase-parity.sql"):
+        if rel == migration:
             continue
         text = path.read_text(encoding="utf-8")
         for patterns in (_SQL_PATTERNS, _TRIGGER_PATTERNS):

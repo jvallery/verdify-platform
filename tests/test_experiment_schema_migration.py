@@ -33,11 +33,7 @@ def test_the_baseline_stamps_each_file_up_to_206_and_no_later_one():
     stamps = re.findall(
         r"stamp_migration\('db/migrations/([^']+)', 'db/migrations', \d+, '([0-9a-f]{64})'", BACKFILL_SQL.read_text()
     )
-    assert sorted(stamps) == [
-        (path.name, hashlib.sha256(path.read_bytes()).hexdigest())
-        for path in sorted(MIGRATIONS.glob("*.sql"))
-        if int(path.name[:3]) <= 206
-    ]
+    assert sorted(stamps) == [(name, sha) for name, seq, sha in true_rows() if int(seq) <= 206]
 
 
 def test_the_baseline_file_is_what_its_generator_writes():
@@ -87,6 +83,8 @@ baseline = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(baseline)
 MANIFEST = "db/ledger/baseline-manifest.json"
 REGISTER = "scripts/migration-register.json"
+BASELINE = json.loads((REPO_ROOT / MANIFEST).read_text())
+OMITTED = {item["file"]: item["sha256"] for item in BASELINE["files"] if item["file"] in BASELINE["not_carried"]}
 ALL = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
 FIRST_SUCCESSOR = next(n for n in ALL if n.startswith("254-"))
 AUDITED = [name for name in ALL if int(name[:3]) <= 206]
@@ -135,7 +133,8 @@ def snapshot_rows(sql):
 
 
 def true_rows():
-    return [(name, str(int(name[:3])), hashlib.sha256((MIGRATIONS / name).read_bytes()).hexdigest()) for name in ALL]
+    hashes = {name: hashlib.sha256((MIGRATIONS / name).read_bytes()).hexdigest() for name in ALL}
+    return [(name, str(int(name[:3])), sha) for name, sha in sorted((hashes | OMITTED).items())]
 
 
 def change_json(root, name, change):
@@ -166,9 +165,10 @@ def assert_both_refuse(root, reason):
 def test_the_manifest_has_the_ledger_that_the_release_contract_pins():
     """Independent of the manifest's own pin: production's ledger before 240, as the reviewed C0 contract has it."""
     manifest = json.loads((REPO_ROOT / MANIFEST).read_text())
-    assert manifest["not_carried"] == []
+    assert [name[:3] for name in manifest["not_carried"]] == ["075", "159", "160", "164", "165", "186"]
+    assert not OMITTED.keys() & set(ALL)
     hashes = {item["file"]: item["sha256"] for item in manifest["files"]}
-    assert list(hashes) == [name for name in ALL if int(name[:3]) <= 361]
+    assert list(hashes) == sorted([name for name in ALL if int(name[:3]) <= 361] + list(OMITTED))
     stamps = re.findall(r"stamp_migration\('([^']+)', '([^']+)', (\d+), '(\w+)', '(\w+)'\)", BACKFILL_SQL.read_text())
     planner = [
         [source, name, int(seq), sha, how] for name, source, seq, sha, how in stamps if source != "db/migrations"
@@ -185,6 +185,12 @@ def test_the_manifest_has_the_ledger_that_the_release_contract_pins():
 
 def test_a_checkout_gives_the_full_ledger(checkout):
     assert_both_give_the_full_ledger(checkout)
+
+
+@pytest.mark.parametrize("name", BASELINE["not_carried"])
+def test_each_omission_requires_an_explicit_entry(checkout, name):
+    change_json(checkout, MANIFEST, lambda data: data["not_carried"].remove(name))
+    assert_both_refuse(checkout, f"{name} is missing")
 
 
 def test_the_image_gives_the_full_ledger(checkout, tmp_path):
